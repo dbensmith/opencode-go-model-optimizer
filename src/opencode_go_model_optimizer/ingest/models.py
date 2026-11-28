@@ -231,6 +231,8 @@ class SnapshotMetadata(BaseModel):
     catalogue_count: int = 0
     benchmark_source: str = "none"  # "aa_live", "aa_cache", or "none"
     benchmark_error: str | None = None
+    # True when the benchmark failure was transient (rate limit/cooldown, 5xx, network).
+    benchmark_error_transient: bool = False
     benchmark_stats: dict[str, Any] | None = None
     # Provenance per fetched source (catalogue, docs, models_dev): url, status, fetched_at,
     # sha256 and bytes of the raw body. Digests only; bodies are never stored.

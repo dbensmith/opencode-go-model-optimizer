@@ -1223,3 +1223,36 @@ def test_render_dual_issue_site_and_pareto_failure(tmp_path: Path) -> None:
     assert "*Source: Artificial Analysis (artificialanalysis.ai)*" in md_ok
     assert "Allowance Method: Full Ranked Catalog" in analysis_ok.read_text(encoding="utf-8")
     assert "pareto/rank.json" in data_ok.read_text(encoding="utf-8")
+
+
+def test_exit_four_renders_pareto_as_unavailable(tmp_path: Path) -> None:
+    allowance = {
+        "mode": "allowance",
+        "method": "allowance",
+        "tiers": {},
+        "explanations": {},
+        "settings": {},
+    }
+    err = tmp_path / "pareto.err"
+    err.write_text("HTTP 429\n", encoding="utf-8")
+    comment = _MOD.render_dual_optimizer_output_comment(
+        pareto_status=4,
+        allowance_status=0,
+        allowance_payload=allowance,
+        pareto_stderr=err,
+        benchmarks="live",
+    )
+    assert "UNAVAILABLE" in comment and "> [!NOTE]" in comment
+    assert "> [!CAUTION]" not in comment and "HTTP 429" in comment
+
+    # --pareto-status alone must not switch the CLI into PR-comment mode.
+    allowance_path = tmp_path / "allowance.json"
+    allowance_path.write_text(json.dumps(allowance), encoding="utf-8")
+    out = tmp_path / "issue.md"
+    assert (
+        _MOD.main(
+            ["--allowance-json", str(allowance_path), "--pareto-status", "4", "--output", str(out)]
+        )
+        == 0
+    )
+    assert "UNAVAILABLE" in out.read_text(encoding="utf-8")

@@ -43,7 +43,15 @@ def resolve_mode(mode: str, models: list[NormalizedModel]) -> str:
 
 
 class BenchmarksUnavailableError(ValueError):
-    """Raised when Pareto calculation is requested without benchmarked paid models and fallback is disabled."""
+    """Raised when Pareto is requested without benchmarked models and fallback is disabled.
+
+    ``transient`` marks a rate limit/cooldown, 5xx, or network failure so the CLI can
+    report it neutrally (exit 4) instead of treating it as a real failure (exit 1).
+    """
+
+    def __init__(self, message: str, *, transient: bool = False) -> None:
+        super().__init__(message)
+        self.transient = transient
 
 
 def resolve_calculation_method(
@@ -64,7 +72,7 @@ def resolve_calculation_method(
         raise BenchmarksUnavailableError(
             "Pareto mode requires Artificial Analysis benchmarks, but no eligible paid models "
             f"have benchmark data{detail}; pass --allow-fallback to fall back to allowance mode, "
-            "or use --mode allowance"
+            "or use --mode allowance",
         )
     raise ValueError(f"unknown mode {c.mode!r}")
 
