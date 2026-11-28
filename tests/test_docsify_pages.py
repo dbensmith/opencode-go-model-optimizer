@@ -525,10 +525,11 @@ def test_pareto_check_exit_four_is_neutral_and_non_fatal(tmp_path) -> None:
 
 
 def test_pareto_check_other_statuses_and_api_failures(tmp_path) -> None:
-    ok, ok_log, _ = _run_pareto_check(tmp_path, 0)
+    ok, ok_log, ok_summary = _run_pareto_check(tmp_path, 0)
     assert ok.returncode == 0
     assert "::warning" not in ok.stdout
     assert "conclusion=success" in ok_log
+    assert "Reason:" not in ok_summary
 
     bad, bad_log, _ = _run_pareto_check(tmp_path, 1)
     assert bad.returncode == 0

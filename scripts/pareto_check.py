@@ -85,7 +85,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--repo", default=None, help="owner/repo for the check-run API")
     args = parser.parse_args(argv)
 
-    reason = _read_reason(args.reason_file)
+    # A successful run writes method telemetry to stderr; that is not a failure reason.
+    reason = _read_reason(args.reason_file) if args.status not in (None, "0") else ""
     conclusion, base_summary = _conclusion(args.status)
     summary = f"{base_summary}\n\nReason: {reason}" if reason else base_summary
 
