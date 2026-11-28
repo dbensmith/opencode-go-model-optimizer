@@ -366,10 +366,6 @@ flowchart LR
 
 Paid ranking requires a free Artificial Analysis key in `AA_API_KEY`; it stays on your machine and only your own runs use it. The free tier does not use AA data. When you display AA-derived values (`aa_iq`, `aa_coding`, `speed_tps`), attribute them: "Source: Artificial Analysis (artificialanalysis.ai)". `aa_coding` is taken from the `artificial_analysis_engineering_index` Capability Index. When AA lists multiple reasoning-effort rows for the same model family (`Max`, `High`, `Low`, `Non-reasoning`), the canonical flagship entry is matched rather than letting lower-effort variants overwrite it.
 
-### Breaking change: Pareto-only ranking
-
-Consumers must drop `--mode`/`--allow-fallback` and stop reading JSON `mode`, `method`, `fallback`, or `requested_mode`, settings `mode`/`allow_fallback`, `OPENCODE_MODEL_METHOD`/`OPENCODE_MODEL_FALLBACK`, GitHub outputs `method`/`fallback`, and the table calculation-method header. Provide eligible paid AA benchmarks through `AA_API_KEY` or a benchmark-containing snapshot; missing or failed AA data now exits non-zero. Plan allowance data remains for quota burn, and `--top-n` candidate chains remain available under their existing `fallbacks` keys.
-
 ### Offline Usage
 
 - `--snapshot <file>` reads a local snapshot JSON and makes no network calls, so it works fully offline. Use it with your own `fetch` output.
