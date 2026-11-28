@@ -5,19 +5,22 @@ name: Run Optimizer
 # AA_API_KEY from 1Password via a service account token, and uploads the
 # rendered Docsify site as a `docs-site` artifact. The site includes the
 # canonical consumer `select.json`, the ranked catalog, an all-models status
-# table, analysis pages, and the Actions step summary. To protect Artificial
-# Analysis's 100 req/day free tier, live AA fetches are cached daily (22h TTL
-# on cron so 07:00 UTC refreshes AA once per day while 15:00/23:00 UTC reuse
-# that day's AA cache for 4 req/day total; 24h TTL on push/default manual runs;
-# pass `refresh_aa=true` to force a live AA refresh), and 429 cooldown state is
-# persisted across runs. If a live AA fetch fails, the CLI serves the last
-# cached benchmarks of any age (`benchmark_source: aa_stale`) and the site
-# still publishes with a stale-intelligence banner; if no AA data exists at
-# all, the optimizer step fails and Pages keeps its last good deploy. Publishing
-# the artifact to GitHub Pages is handled by `publish-pages.yml`. Offline tests
-# run on every trigger; non-blocking live contract tests run on schedule and
-# manual dispatch. Pull request checks live in pr-ci.yml; this workflow never
-# runs on a PR.
+# table, analysis pages, and the Actions step summary.
+#
+# AA cache policy: cache keys use a fixed `aa-benchmarks-v2-` prefix plus
+# run_id/run_attempt (no hashFiles), so source edits cannot invalidate restores.
+# Pushes reuse the AA cache (24h TTL). Scheduled and manual runs restore it but
+# fetch live (TTL 0) and overwrite it on save. PR CI is cache-first with live
+# fallback at any age (see pr-ci.yml). If a live AA fetch fails, the CLI serves
+# the last cached benchmarks of any age (`benchmark_source: aa_stale`) and the
+# site still publishes with a stale-intelligence banner; exit 4 marks a
+# transient AA outage. With no AA data at all the optimizer step fails on main
+# and Pages keeps its last good deploy.
+#
+# Publishing the artifact to GitHub Pages is handled by `publish-pages.yml`.
+# Offline tests run on every trigger; non-blocking live contract tests run on
+# schedule and manual dispatch. Pull request checks live in pr-ci.yml; this
+# workflow never runs on a PR.
 #
 # CI privacy policy: pass --allow-global-region and --allow-free-training so Global-region
 # models and free models that train are eligible. Paid and consent-required training remain
@@ -43,11 +46,6 @@ on:
           - go
           - go-plus
           - go-teams
-      refresh_aa:
-        description: "Force a live Artificial Analysis fetch (bypassing the daily cache)"
-        required: false
-        default: false
-        type: boolean
 
 permissions:
   contents: read
@@ -111,6 +109,7 @@ jobs:
     outputs:
       benchmark_source: ${{ steps.fetch.outputs.benchmark_source }}
       benchmark_error: ${{ steps.fetch.outputs.benchmark_error }}
+      benchmark_error_transient: ${{ steps.fetch.outputs.benchmark_error_transient }}
       intelligence_fetched_at: ${{ steps.fetch.outputs.intelligence_fetched_at }}
 
     steps:
@@ -120,10 +119,6 @@ jobs:
         uses: ./.github/actions/setup-env
         with:
           sync-args: "--no-dev"
-
-      - name: Compute UTC day for AA cache
-        id: aa_day
-        run: echo "day=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
 
       - name: Validate 1Password configuration
         env:
@@ -149,28 +144,25 @@ jobs:
           OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
           AA_API_KEY: ${{ secrets.AA_SECRET_REF || vars.AA_SECRET_REF }}
 
-      # Reuse the daily AA benchmark cache across pushes, default manual runs, and
-      # secondary daily cron runs (07:00 UTC refreshes AA via the 22h cron TTL;
-      # 15:00/23:00 UTC reuse it for 4 req/day steady state).
+      # Restore the AA cache for pushes; scheduled/manual runs restore it too but
+      # fetch live (TTL 0) and overwrite it on save. No hashFiles: the cache file
+      # validates schema_version on load, and source edits must not invalidate it.
       - name: Restore Artificial Analysis cache
         id: aa_cache
-        if: github.event_name != 'workflow_dispatch' || !inputs.refresh_aa
         uses: actions/cache/restore@v6
         with:
           path: ~/.cache/opencode-go-model-optimizer/aa-benchmarks.json
-          key: aa-benchmarks-v2-${{ hashFiles('src/opencode_go_model_optimizer/ingest/artificial_analysis.py') }}-${{ steps.aa_day.outputs.day }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: aa-benchmarks-v2-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            aa-benchmarks-v2-${{ hashFiles('src/opencode_go_model_optimizer/ingest/artificial_analysis.py') }}-${{ steps.aa_day.outputs.day }}-
-            aa-benchmarks-v2-${{ hashFiles('src/opencode_go_model_optimizer/ingest/artificial_analysis.py') }}-
+            aa-benchmarks-v2-
 
       - name: Restore Artificial Analysis cooldown state
         id: aa_cooldown
         uses: actions/cache/restore@v6
         with:
           path: ~/.cache/opencode-go-model-optimizer/aa-ratelimit.json
-          key: aa-ratelimit-v1-${{ steps.aa_day.outputs.day }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: aa-ratelimit-v1-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            aa-ratelimit-v1-${{ steps.aa_day.outputs.day }}-
             aa-ratelimit-v1-
 
       # Resolve the Pages site URL up front so rendered pages can link the
@@ -184,7 +176,6 @@ jobs:
         env:
           OPTIMIZER_PLAN: ${{ inputs.plan || 'go' }}
           EVENT_NAME: ${{ github.event_name }}
-          REFRESH_AA: ${{ inputs.refresh_aa || false }}
           UV_NO_SYNC: "1"
         run: |
           mkdir -p out
@@ -196,10 +187,8 @@ jobs:
             rl_before="$(sha256sum "$rl_file" | awk '{print $1}')"
           fi
 
-          if [[ "$EVENT_NAME" == "workflow_dispatch" && "$REFRESH_AA" == "true" ]]; then
+          if [[ "$EVENT_NAME" != "push" ]]; then
             export OPENCODE_GO_AA_CACHE_TTL="0"
-          elif [[ "$EVENT_NAME" == "schedule" ]]; then
-            export OPENCODE_GO_AA_CACHE_TTL="79200"
           else
             export OPENCODE_GO_AA_CACHE_TTL="86400"
           fi
@@ -213,10 +202,11 @@ jobs:
 
           bench_src="none"
           bench_err=""
+          bench_transient="false"
           intel_at=""
           if [[ -s out/snapshot.json ]]; then
-            info="$(uv run python -c "import json; d = json.load(open('out/snapshot.json')); m = d.get('metadata', {}); print(m.get('benchmark_source', 'none'), ' '.join(str(m.get('benchmark_error') or '').split()) or '-', d.get('intelligence_fetched_at') or '-')" 2>/dev/null || echo 'none - -')"
-            read -r bench_src bench_err intel_at <<< "$info"
+            info="$(uv run python -c "import json; d = json.load(open('out/snapshot.json')); m = d.get('metadata', {}); print(m.get('benchmark_source', 'none'), ' '.join(str(m.get('benchmark_error') or '').split()) or '-', str(bool(m.get('benchmark_error_transient'))).lower(), d.get('intelligence_fetched_at') or '-')" 2>/dev/null || echo 'none - false -')"
+            read -r bench_src bench_err bench_transient intel_at <<< "$info"
           fi
           if [[ "$bench_err" == "-" ]]; then bench_err=""; fi
           if [[ "$intel_at" == "-" ]]; then intel_at=""; fi
@@ -237,6 +227,7 @@ jobs:
             echo "benchmark_error<<EOF"
             echo "$bench_err"
             echo "EOF"
+            echo "benchmark_error_transient=$bench_transient"
             echo "intelligence_fetched_at=$intel_at"
             echo "aa_cache_exists=$aa_cache_exists"
             echo "ratelimit_updated=$ratelimit_updated"
@@ -248,7 +239,7 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: ~/.cache/opencode-go-model-optimizer/aa-benchmarks.json
-          key: aa-benchmarks-v2-${{ hashFiles('src/opencode_go_model_optimizer/ingest/artificial_analysis.py') }}-${{ steps.aa_day.outputs.day }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: aa-benchmarks-v2-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Save Artificial Analysis cooldown state
         if: always() && steps.fetch.outputs.ratelimit_updated == 'true'
@@ -256,7 +247,7 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: ~/.cache/opencode-go-model-optimizer/aa-ratelimit.json
-          key: aa-ratelimit-v1-${{ steps.aa_day.outputs.day }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: aa-ratelimit-v1-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Run optimizer
         id: optimizer
@@ -293,6 +284,9 @@ jobs:
             echo "=== Optimizer ==="
             if [[ -s out/table.txt ]]; then cat out/table.txt; fi
             cat out/select.err out/table.err out/rank.err out/plans.err 2>/dev/null || true
+            if [[ "$optimizer_status" -eq 4 ]]; then
+              echo "Pareto unavailable (exit 4; transient Artificial Analysis failure, no fallback used)."
+            fi
             if [[ -s out/fetch.log ]]; then
               printf '\n--- fetch stderr ---\n'
               cat out/fetch.log
@@ -357,7 +351,7 @@ jobs:
             sed -i -e "s|{{REPO_URL}}|${repo_url}|g" \
               out/site/index.html out/site/_sidebar.md out/site/data.md
           else
-            echo "::error::Optimizer failed; no site was rendered (see out/select.err)."
+            echo "::error::Optimizer failed (exit $optimizer_status); no site was rendered."
           fi
           echo "optimizer_status=$optimizer_status" >> "$GITHUB_OUTPUT"
 
@@ -405,5 +399,6 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           BENCHMARK_SOURCE: ${{ needs.optimize.outputs.benchmark_source }}
           BENCHMARK_ERROR: ${{ needs.optimize.outputs.benchmark_error }}
+          BENCHMARK_ERROR_TRANSIENT: ${{ needs.optimize.outputs.benchmark_error_transient }}
           INTELLIGENCE_FETCHED_AT: ${{ needs.optimize.outputs.intelligence_fetched_at }}
         run: python3 scripts/aa_failure_issue.py

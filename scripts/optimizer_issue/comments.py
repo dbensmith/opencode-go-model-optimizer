@@ -123,6 +123,8 @@ def render_optimizer_output_comment(
         else "<!-- optimizer-output-comment -->"
     )
     ok = str(status) == "0"
+    unavailable = str(status) == "4"
+    failed = not ok and not unavailable
     payload = select_payload or {}
     info = payload.get("snapshot") or (snapshot_payload or {}).get("metadata") or {}
     benchmark_source = info.get("benchmark_source", "none")
@@ -142,30 +144,57 @@ def render_optimizer_output_comment(
     if sha:
         lines.append(f"- **Commit**: `{sha}`")
     if status is not None:
-        result = "PASS" if ok else f"**FAILED** (exit `{status}`)**"
+        status_text = str(status)
+        if status_text == "0":
+            result = "PASS"
+        elif status_text == "4":
+            result = "**UNAVAILABLE** (transient AA failure, exit `4`)"
+        else:
+            result = f"**FAILED** (exit `{status_text}`)**"
         lines.append(f"- **Result**: {result}")
     lines.append("")
 
-    if ok and payload:
+    if unavailable:
+        lines.extend(
+            [
+                "> [!NOTE]",
+                "> **Pareto calculation temporarily unavailable (transient Artificial Analysis failure).** "
+                "See the stderr below.",
+                "",
+            ]
+        )
+    elif failed:
+        lines.extend(
+            [
+                "> [!CAUTION]",
+                f"> **Pareto calculation failed (exit `{status}`).** See the stderr below.",
+                "",
+            ]
+        )
+
+    if (ok or unavailable) and payload:
         table, _ = _render_select_json_table(payload, include_aa=True)
         lines.extend(table)
-    elif stderr_text and _read_optional_text(stderr_text).strip():
-        lines.append("The optimizer produced no selection output; see the stderr below.")
     else:
-        lines.append("The optimizer produced no selection output.")
+        message = (
+            "No selection output: no AA data could be retrieved for this run."
+            if unavailable
+            else "The optimizer produced no selection output."
+        )
+        lines.append(message)
 
     stderr = _read_optional_text(stderr_text)
     if stderr.strip():
         lines.extend(
-            ["", *render_details_block("Optimizer stderr", stderr, open_by_default=not ok)]
+            ["", *render_details_block("Optimizer stderr", stderr, open_by_default=failed)]
         )
 
     fetch_text = _read_optional_text(fetch_log)
     if fetch_text.strip():
-        details = render_details_block("Snapshot fetch log", fetch_text, open_by_default=not ok)
+        details = render_details_block("Snapshot fetch log", fetch_text, open_by_default=failed)
         if details:
             lines.extend(["", *details])
 
-    if benchmark_source in ("aa_live", "aa_cache"):
+    if benchmark_source in ("aa_live", "aa_cache", "aa_stale"):
         lines.extend(["", "*Source: Artificial Analysis (artificialanalysis.ai)*"])
     return "\n".join(lines).strip() + "\n"

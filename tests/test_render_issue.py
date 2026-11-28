@@ -608,3 +608,20 @@ def test_every_rendered_output_shows_all_three_timestamps() -> None:
         assert "Intelligence data: " in text
         for stamp in _STAMPS.values():
             assert stamp in text
+
+
+def test_transient_exit_four_renders_as_unavailable(tmp_path: Path) -> None:
+    """A transient AA outage is neutral: UNAVAILABLE with a NOTE, not a failure."""
+    stderr = tmp_path / "select.err"
+    stderr.write_text("BenchmarksUnavailableError: HTTP 429\n", encoding="utf-8")
+    comment = _MOD.render_optimizer_output_comment(
+        stderr_text=stderr, status=4, snapshot_payload={"metadata": {"benchmark_source": "none"}}
+    )
+    assert "**UNAVAILABLE** (transient AA failure, exit `4`)" in comment
+    assert "> [!NOTE]" in comment and "> [!CAUTION]" not in comment
+    assert "HTTP 429" in comment
+
+    issue = _MOD.render_issue_markdown(_select_payload(), _rank_models(), pareto_status=4)
+    assert (
+        "- **Pareto**: **UNAVAILABLE** (transient Artificial Analysis failure, exit `4`)" in issue
+    )

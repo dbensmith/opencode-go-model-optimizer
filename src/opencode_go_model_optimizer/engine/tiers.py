@@ -25,7 +25,15 @@ BALANCED_QUALITY_RATIO = 0.6
 
 
 class BenchmarksUnavailableError(ValueError):
-    """Pareto ranking has no eligible paid model with Artificial Analysis data."""
+    """Pareto ranking has no eligible paid model with Artificial Analysis data.
+
+    ``transient`` marks a rate limit/cooldown, 5xx, or network failure so the CLI can
+    report it neutrally (exit 4) instead of treating it as a real failure (exit 1).
+    """
+
+    def __init__(self, message: str, *, transient: bool = False) -> None:
+        super().__init__(message)
+        self.transient = transient
 
 
 def _apply_filters(models: list[NormalizedModel], c: SelectionCriteria) -> list[NormalizedModel]:

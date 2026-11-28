@@ -152,6 +152,7 @@ def _render_primary_markdown(
                 run_url=args.run_url or None,
                 site_url=args.site_url or None,
                 snapshot_payload=inputs["snapshot_payload"],
+                pareto_status=args.select_status,
             ),
             False,
         )

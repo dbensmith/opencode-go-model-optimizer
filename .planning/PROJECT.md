@@ -20,9 +20,11 @@ Accurate Pareto tier selections at a stable public JSON endpoint, with transpare
 - ✓ Normalized timestamped snapshots, local snapshot caching, stale OpenCode snapshot recovery, and AA benchmark caching
 - ✓ Privacy, region, training, zero-data-retention and retention-day filters
 - ✓ Time-aware price multipliers, workload profiles, token mixes and quota-burn estimates
-- ✓ Stale-if-error AA fetch: fresh cache within TTL, live refresh otherwise, last cached benchmarks of any age on failure with `benchmark_source: "aa_stale"` and a loud stderr warning
+- ✓ Stale-if-error AA fetch: cache within TTL (`inf` accepts any age), live refresh otherwise, last cached benchmarks of any age on failure with `benchmark_source: "aa_stale"` and a loud stderr warning
 - ✓ Key-less runs use cached benchmarks; with no cached benchmarks at all, ranking fails non-zero
-- ✓ One Pareto-only optimizer pipeline per output in CI, with hash-keyed AA cache restore/save and no special CI flag
+- ✓ Transient AA outages (rate limits, 5xx, network) exit `4` as a neutral outcome; real failures exit `1`
+- ✓ One Pareto-only optimizer pipeline per output in CI, with fixed-prefix AA cache keys (no `hashFiles`), cache-first PR runs with live fallback, live scheduled fetches, and no special CI flag
+- ✓ PRs report a dedicated neutral Pareto check for exit `4`; on main an AA outage still fails the run
 - ✓ Publish only on successful optimizer runs; a failed run keeps the last good Pages deploy
 - ✓ A single `aa-failure` labelled issue is opened or updated while intelligence data is stale or absent, and closed with a comment when AA recovers
 - ✓ Status, provenance timestamps and stale banner in the Actions step summary, PR comment and Docsify pages
@@ -57,6 +59,7 @@ The CLI ingests the OpenCode API and docs, models.dev metadata and Artificial An
 | --- | --- |
 | Pareto over AA benchmarks is the only ranking method | one transparent, benchmark-backed ranking instead of competing methods |
 | Stale-if-error for AA data | OpenCode data is the most important input; serve valid picks and label the intelligence as stale |
+| Exit `4` for transient AA outages | a temporary AA problem is not a broken optimizer run on PRs, but still blocks publishing on main |
 | Use cached benchmarks even without an AA key | a key-less run cannot fetch live, so a cache is still better than no ranking data |
 | Fail only when no AA data exists at all | avoids mislabelled or benchmark-free paid picks |
 | Publish only on successful runs | a failed optimizer run must not replace the last good site |

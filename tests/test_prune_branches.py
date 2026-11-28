@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -12,21 +13,39 @@ import pytest
 _SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "prune-branches.sh"
 
 
-def _git(repo: Path, *args: str) -> str:
+def _git(repo: Path, *args: str, env: dict[str, str] | None = None) -> str:
     return subprocess.run(
-        ["git", "-C", str(repo), *args], check=True, capture_output=True, text=True
+        ["git", "-C", str(repo), *args],
+        check=True,
+        capture_output=True,
+        text=True,
+        env={**os.environ, **(env or {})},
     ).stdout.strip()
 
 
-def _commit(repo: Path, name: str) -> None:
+def _commit(repo: Path, name: str, env: dict[str, str] | None = None) -> None:
     (repo / name).write_text(name, encoding="utf-8")
     _git(repo, "add", name)
-    _git(repo, "commit", "-m", name)
+    _git(repo, "commit", "-m", name, env=env)
 
 
-def _prune(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
+def _prune(
+    repo: Path, *args: str, env: dict[str, str | None] | None = None
+) -> subprocess.CompletedProcess[str]:
+    # Existing tests expect upstream-less merged branches to be pruned immediately.
+    run_env = {**os.environ, "PRUNE_BRANCH_GRACE_SECONDS": "0"}
+    for key, value in (env or {}).items():
+        if value is None:
+            run_env.pop(key, None)
+        else:
+            run_env[key] = value
     return subprocess.run(
-        ["bash", str(_SCRIPT), *args], cwd=repo, capture_output=True, text=True, check=False
+        ["bash", str(_SCRIPT), *args],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        check=False,
+        env=run_env,
     )
 
 
@@ -76,6 +95,66 @@ def test_prunes_merged_and_gone_branches(repo: Path) -> None:
     assert "refs/heads/gone" not in _refs(repo)
     assert f"pruned branch merged (was {merged_sha})" in result.stdout
     assert f"pruned branch gone (was {gone_sha})" in result.stdout
+
+
+def test_keeps_fresh_unpushed_merged_branch(repo: Path) -> None:
+    _git(repo, "branch", "fresh")
+
+    preview = _prune(repo, "--dry-run", env={"PRUNE_BRANCH_GRACE_SECONDS": None})
+    result = _prune(repo, env={"PRUNE_BRANCH_GRACE_SECONDS": None})
+
+    assert preview.returncode == 0, preview.stderr
+    assert preview.stdout == ""
+    assert result.returncode == 0, result.stderr
+    assert "refs/heads/fresh" in _refs(repo)
+    assert result.stdout == ""
+
+
+def test_prunes_fresh_unpushed_branch_with_zero_grace(repo: Path) -> None:
+    _git(repo, "branch", "fresh")
+
+    result = _prune(repo, env={"PRUNE_BRANCH_GRACE_SECONDS": "0"})
+
+    assert result.returncode == 0, result.stderr
+    assert "refs/heads/fresh" not in _refs(repo)
+    assert "pruned branch fresh" in result.stdout
+
+
+def test_prunes_pushed_merged_branch_despite_default_grace(repo: Path) -> None:
+    _git(repo, "checkout", "-b", "pushed")
+    _commit(repo, "pushed")
+    _git(repo, "push", "-u", "origin", "pushed")
+    _git(repo, "checkout", "main")
+    _git(repo, "merge", "--ff-only", "pushed")
+    _git(repo, "push", "origin", "main")
+
+    preview = _prune(repo, "--dry-run", env={"PRUNE_BRANCH_GRACE_SECONDS": None})
+    result = _prune(repo, env={"PRUNE_BRANCH_GRACE_SECONDS": None})
+
+    assert preview.returncode == 0, preview.stderr
+    assert "would prune branch pushed" in preview.stdout
+    assert result.returncode == 0, result.stderr
+    assert "refs/heads/pushed" not in _refs(repo)
+    assert "pruned branch pushed" in result.stdout
+
+
+def test_prunes_old_unpushed_branch_with_default_grace(repo: Path) -> None:
+    backdated = {
+        "GIT_AUTHOR_DATE": "@1234567890 +0000",
+        "GIT_COMMITTER_DATE": "@1234567890 +0000",
+    }
+    _git(repo, "checkout", "-b", "old")
+    _commit(repo, "old", env=backdated)
+    assert _git(repo, "reflog", "show", "--format=%ct", "-1", "refs/heads/old") == "1234567890"
+    _git(repo, "checkout", "main")
+    _git(repo, "merge", "--ff-only", "old")
+    _git(repo, "push", "origin", "main")
+
+    result = _prune(repo, env={"PRUNE_BRANCH_GRACE_SECONDS": None})
+
+    assert result.returncode == 0, result.stderr
+    assert "refs/heads/old" not in _refs(repo)
+    assert "pruned branch old" in result.stdout
 
 
 def test_preserves_gone_unmerged_branch(repo: Path) -> None:

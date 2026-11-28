@@ -250,6 +250,7 @@ def render_issue_markdown(
     run_url: str | None = None,
     site_url: str | None = None,
     snapshot_payload: dict[str, Any] | None = None,
+    pareto_status: str | int | None = None,
 ) -> str:
     """Render the Actions summary and Docsify README for the Pareto-only pipeline."""
     site_base = _normalize_site_url(site_url)
@@ -268,6 +269,15 @@ def render_issue_markdown(
             f"| **Benchmarks**: `{benchmark_source}`",
         ]
     )
+    if pareto_status is not None:
+        status_text = str(pareto_status)
+        if status_text == "0":
+            pareto_label = "**SUCCEEDED**"
+        elif status_text == "4":
+            pareto_label = "**UNAVAILABLE** (transient Artificial Analysis failure, exit `4`)"
+        else:
+            pareto_label = f"**FAILED** (exit `{status_text}`)"
+        lines.append(f"- **Pareto**: {pareto_label}")
     if run_url:
         lines.append(f"- **Workflow Run**: {run_url}")
     if site_base:

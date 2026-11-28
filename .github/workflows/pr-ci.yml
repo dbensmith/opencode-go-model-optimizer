@@ -2,14 +2,15 @@ name: PR CI
 
 # Pull request checks only: runs the shared test/lint/build suite (reusable
 # ci.yml) and posts the results as a PR comment, then runs the Pareto-only
-# optimizer on the PR code and posts its output as a second PR comment. The AA
-# key is loaded from 1Password for same-repo PRs and reuses the 24-hour AA
-# benchmark cache (plus persisted 429 cooldown state) so PRs not changing
-# artificial_analysis.py spend 0 AA requests. If a live fetch fails, the CLI
-# serves any cached benchmarks of any age and the comment carries a stale-
-# intelligence banner; with no AA data at all the step fails. Fork PRs receive
-# no secrets. Only the Pages build and deploy never run on a PR; they live in
-# run-optimizer.yml, which triggers on push/schedule/dispatch.
+# optimizer on the PR code and posts its output as a second PR comment. AA is
+# cache-first on PRs: benchmarks restored from main (or an earlier run of the
+# same PR) are used at any age (TTL=inf); on a miss the AA key from 1Password
+# fetches live, and the fresh cache plus 429 cooldown state are saved under
+# PR-scoped keys. A failed live fetch falls back to cached benchmarks of any
+# age with `aa_stale` metadata and a banner in the comment. With no AA data at
+# all, a transient failure exits 4 and is reported as a neutral Pareto check;
+# a real failure fails the job. Fork PRs receive no secrets. Pages build/deploy
+# never run on a PR; they live in run-optimizer.yml.
 
 on:
   pull_request:
@@ -38,6 +39,8 @@ jobs:
       UV_NO_SYNC: "1"
     permissions:
       contents: read
+      # The dedicated Pareto check run reports transient AA outages as neutral.
+      checks: write
       pull-requests: write
 
     steps:
@@ -45,10 +48,6 @@ jobs:
 
       - name: Set up environment
         uses: ./.github/actions/setup-env
-
-      - name: Compute UTC day for AA cache
-        id: aa_day
-        run: echo "day=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
 
       - name: Detect 1Password configuration
         id: opgate
@@ -77,31 +76,27 @@ jobs:
 
       - name: Restore Artificial Analysis cache
         id: aa_cache
-        if: steps.opgate.outputs.available == 'true'
         uses: actions/cache/restore@v6
         with:
           path: ~/.cache/opencode-go-model-optimizer/aa-benchmarks.json
-          key: aa-benchmarks-v2-${{ hashFiles('src/opencode_go_model_optimizer/ingest/artificial_analysis.py') }}-${{ steps.aa_day.outputs.day }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: aa-benchmarks-v2-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            aa-benchmarks-v2-${{ hashFiles('src/opencode_go_model_optimizer/ingest/artificial_analysis.py') }}-${{ steps.aa_day.outputs.day }}-
-            aa-benchmarks-v2-${{ hashFiles('src/opencode_go_model_optimizer/ingest/artificial_analysis.py') }}-
+            aa-benchmarks-v2-
 
       - name: Restore Artificial Analysis cooldown state
         id: aa_cooldown
-        if: steps.opgate.outputs.available == 'true'
         uses: actions/cache/restore@v6
         with:
           path: ~/.cache/opencode-go-model-optimizer/aa-ratelimit.json
-          key: aa-ratelimit-v1-${{ steps.aa_day.outputs.day }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: aa-ratelimit-v1-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            aa-ratelimit-v1-${{ steps.aa_day.outputs.day }}-
             aa-ratelimit-v1-
 
       - name: Fetch snapshot
         id: fetch
         continue-on-error: true
         env:
-          OPENCODE_GO_AA_CACHE_TTL: "86400"
+          OPENCODE_GO_AA_CACHE_TTL: "inf"
         run: |
           mkdir -p out
           cache_dir="$HOME/.cache/opencode-go-model-optimizer"
@@ -140,20 +135,20 @@ jobs:
           exit "$status"
 
       - name: Save Artificial Analysis cache
-        if: steps.opgate.outputs.available == 'true' && steps.fetch.outputs.benchmark_source == 'aa_live' && steps.fetch.outputs.aa_cache_exists == 'true'
+        if: steps.fetch.outputs.benchmark_source == 'aa_live' && steps.fetch.outputs.aa_cache_exists == 'true'
         continue-on-error: true
         uses: actions/cache/save@v6
         with:
           path: ~/.cache/opencode-go-model-optimizer/aa-benchmarks.json
-          key: aa-benchmarks-v2-${{ hashFiles('src/opencode_go_model_optimizer/ingest/artificial_analysis.py') }}-${{ steps.aa_day.outputs.day }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: aa-benchmarks-v2-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Save Artificial Analysis cooldown state
-        if: always() && steps.opgate.outputs.available == 'true' && steps.fetch.outputs.ratelimit_updated == 'true'
+        if: always() && steps.fetch.outputs.ratelimit_updated == 'true'
         continue-on-error: true
         uses: actions/cache/save@v6
         with:
           path: ~/.cache/opencode-go-model-optimizer/aa-ratelimit.json
-          key: aa-ratelimit-v1-${{ steps.aa_day.outputs.day }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: aa-ratelimit-v1-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Run optimizer
         id: optimizer
@@ -223,8 +218,22 @@ jobs:
             fi
           fi
 
+      - name: Report Pareto check run
+        if: always() && steps.optimizer.outputs.select_status != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SELECT_STATUS: ${{ steps.optimizer.outputs.select_status }}
+          GH_REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          uv run python scripts/pareto_check.py \
+            --status "$SELECT_STATUS" \
+            --reason-file out/select.err \
+            --repo "$GH_REPO" \
+            --head-sha "$HEAD_SHA"
+
       - name: Fail if the optimizer run failed
-        if: steps.optimizer.outcome == 'failure'
+        if: steps.optimizer.outcome == 'failure' && steps.optimizer.outputs.select_status != '4'
         run: |
           echo "::error::The optimizer run failed (see the PR comment for details)."
           exit 1

@@ -1,7 +1,10 @@
 """Tests for Docsify site files, CI workflow, and Renovate custom managers regex matching."""
 
 import json
+import os
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -139,6 +142,11 @@ def test_workflow_has_pages_and_pr_comment() -> None:
     # Permissions
     assert "pull-requests: write" in pr_ci_text
     assert "pull-requests: write" in ci_text
+    # PRs get a dedicated neutral Pareto check so exit 4 does not hide other failures.
+    # On main an exit-4 AA outage still fails the run.
+    assert "checks: write" in pr_ci_text
+    assert "scripts/pareto_check.py" in pr_ci_text
+    assert "Pareto check run" in pr_ci_text
 
     # Triggers and jobs structure
     # A PR run must only contain jobs that can actually run on a PR: the PR
@@ -173,13 +181,14 @@ def test_workflow_has_pages_and_pr_comment() -> None:
     assert "Detect 1Password configuration" in pr_ci_text
     assert "Load AA API key from 1Password" in pr_ci_text
     assert "1password/load-secrets-action@v5" in pr_ci_text
+    # PR CI is cache-first: any-age cache, live on a miss, then save the fresh cache.
     assert "Restore Artificial Analysis cache" in pr_ci_text
-    assert "Save Artificial Analysis cache" in pr_ci_text
     assert "Restore Artificial Analysis cooldown state" in pr_ci_text
+    assert "Save Artificial Analysis cache" in pr_ci_text
     assert "Save Artificial Analysis cooldown state" in pr_ci_text
-    assert "aa-benchmarks-v2-" in pr_ci_text
-    assert "aa-ratelimit-v1-" in pr_ci_text
-    assert 'OPENCODE_GO_AA_CACHE_TTL: "86400"' in pr_ci_text
+    assert 'OPENCODE_GO_AA_CACHE_TTL: "inf"' in pr_ci_text
+    pr_fetch_block = pr_ci_text.split("Fetch snapshot", 1)[1].split("Run optimizer", 1)[0]
+    assert 'OPENCODE_GO_AA_CACHE_TTL: "inf"' in pr_fetch_block
     assert "--allow-fallback" not in pr_ci_text
     assert "--mode" not in pr_ci_text
     assert "--format json --explain" in pr_ci_text
@@ -196,6 +205,8 @@ def test_workflow_has_pages_and_pr_comment() -> None:
     assert "optimizer-output-comment:commit=" in pr_ci_text
     assert "Post or update PR comment with optimizer output" in pr_ci_text
     assert "Fail if the optimizer run failed" in pr_ci_text
+    # Exit 4 alone must leave the PR job green; anything else still fails.
+    assert "steps.optimizer.outputs.select_status != '4'" in pr_ci_text
 
     # PR comment in ci.yml
     assert "Render CI results comment" in ci_text
@@ -233,13 +244,37 @@ def test_workflow_has_pages_and_pr_comment() -> None:
     assert "Save Artificial Analysis cache" in workflow_text
     assert "Restore Artificial Analysis cooldown state" in workflow_text
     assert "Save Artificial Analysis cooldown state" in workflow_text
-    assert "aa-benchmarks-v2-" in workflow_text
-    assert "aa-ratelimit-v1-" in workflow_text
-    assert "refresh_aa:" in workflow_text
-    assert '"79200"' in workflow_text
-    assert '"86400"' in workflow_text
+    # Both workflows share one key scheme and only save after a successful live
+    # fetch; restore-keys by prefix let the newest successful fetch win.
+    for text in (pr_ci_text, workflow_text):
+        assert "CACHE_ONLY" not in text
+        assert "aa_day" not in text
+        for prefix, key, restore in (
+            (
+                "aa-benchmarks-v2",
+                "key: aa-benchmarks-v2-${{ github.run_id }}",
+                "aa-benchmarks-v2-",
+            ),
+            ("aa-ratelimit-v1", "key: aa-ratelimit-v1-${{ github.run_id }}", "aa-ratelimit-v1-"),
+        ):
+            key_lines = [line.strip() for line in text.splitlines() if prefix in line]
+            assert key_lines and all("hashFiles" not in line for line in key_lines)
+            assert any(line.startswith(key) for line in key_lines)
+            assert restore in key_lines
+        save_block = text.split("Save Artificial Analysis cache", 1)[1].split(
+            "uses: actions/cache/save", 1
+        )[0]
+        assert "benchmark_source == 'aa_live'" in save_block
+    assert "refresh_aa" not in workflow_text
     assert "--mode " not in workflow_text
     assert "--allow-fallback" not in workflow_text
+    # Every non-push trigger fetches AA live; pushes reuse the cache.
+    fetch_block = workflow_text.split("Fetch snapshot for this run", 1)[1].split(
+        "Save Artificial Analysis cache", 1
+    )[0]
+    assert '"$EVENT_NAME" != "push"' in fetch_block
+    assert 'OPENCODE_GO_AA_CACHE_TTL="0"' in fetch_block
+    assert '"86400"' in fetch_block
     assert "out/site/select.json" in workflow_text
     assert "--format json --explain --top-n 3" in workflow_text
     assert "out/snapshot.json" in workflow_text
@@ -260,6 +295,8 @@ def test_workflow_has_pages_and_pr_comment() -> None:
     assert workflow_text.index("Upload Docsify site artifact") < workflow_text.index(
         "Fail if the optimizer failed"
     )
+    # On main an exit-4 AA outage still fails the run and blocks deployment.
+    assert "optimizer_status != '0'" in workflow_text
 
     assert "actions/configure-pages@v6" in workflow_text
 
@@ -448,3 +485,46 @@ def test_no_interpolation_in_run_blocks_and_valid_multiline_indent() -> None:
                 assert "${{" not in line, (
                     f"Found ${{ }} in run line of {path.name}:{lineno}: {line}"
                 )
+
+
+def _run_pareto_check(tmp_path, status, gh_exit=0):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    log = tmp_path / "gh.log"
+    gh = bin_dir / "gh"
+    gh.write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" > {log}\nexit {gh_exit}\n', encoding="utf-8")
+    gh.chmod(0o755)
+    reason = tmp_path / "reason.txt"
+    reason.write_text("HTTP 429\n", encoding="utf-8")
+    env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"}
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(_ROOT / "scripts" / "pareto_check.py"),
+            "--status",
+            status,
+            "--reason-file",
+            str(reason),
+            "--repo",
+            "o/r",
+            "--head-sha",
+            "abc123",
+        ],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+    return result, log.read_text(encoding="utf-8")
+
+
+def test_pareto_check_conclusions_and_non_fatal_api_failure(tmp_path) -> None:
+    for status, verdict in (("0", "success"), ("4", "neutral"), ("1", "failure")):
+        result, log = _run_pareto_check(tmp_path, status)
+        assert result.returncode == 0
+        assert f"conclusion={verdict}" in log
+        if status == "4":
+            assert "::warning title=Pareto unavailable::HTTP 429" in result.stdout
+    failed, _ = _run_pareto_check(tmp_path, "4", gh_exit=1)
+    assert failed.returncode == 0
+    assert "non-fatal" in failed.stdout

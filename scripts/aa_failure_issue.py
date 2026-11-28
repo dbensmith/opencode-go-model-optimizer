@@ -70,7 +70,7 @@ def _started_failing(body: str) -> str:
     return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _issue_body(error: str, fetched_at: str, run_url: str, started: str) -> str:
+def _issue_body(error: str, fetched_at: str, run_url: str, started: str, transient: bool) -> str:
     age = f"{_age(fetched_at)} old ({fetched_at})" if fetched_at else "no AA data on the site"
     return "\n".join(
         [
@@ -79,6 +79,7 @@ def _issue_body(error: str, fetched_at: str, run_url: str, started: str) -> str:
             "",
             f"{STARTED_MARKER} {started}",
             f"**Failure reason**: {error or 'no reason recorded'}",
+            f"**Classification**: {'transient' if transient else 'real failure'}",
             f"**Data being served**: {age}",
             f"**Latest run**: {run_url or 'unknown'}",
             "",
@@ -92,6 +93,7 @@ def main() -> int:
     error = os.environ.get("BENCHMARK_ERROR") or ""
     fetched_at = os.environ.get("INTELLIGENCE_FETCHED_AT") or ""
     run_url = os.environ.get("RUN_URL") or ""
+    transient = os.environ.get("BENCHMARK_ERROR_TRANSIENT", "").lower() == "true"
     issue = _open_issue()
 
     if source in HEALTHY_SOURCES:
@@ -118,7 +120,7 @@ def main() -> int:
         "Artificial Analysis intelligence data is stale or unavailable",
     )
     started = _started_failing(str(issue.get("body") or "")) if issue is not None else ""
-    body = _issue_body(error, fetched_at, run_url, started)
+    body = _issue_body(error, fetched_at, run_url, started, transient)
     if issue is not None:
         _gh("issue", "edit", str(issue["number"]), "--body-file", "-", body=body)
     else:

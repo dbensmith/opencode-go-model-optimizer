@@ -5,6 +5,23 @@ export GIT_TERMINAL_PROMPT=0
 
 dry_run=false
 [[ "${1:-}" != "--dry-run" ]] || dry_run=true
+grace_seconds="${PRUNE_BRANCH_GRACE_SECONDS:-86400}"
+
+touched() {
+  local branch=$1 when
+  when="$(git reflog show --format=%ct -1 "refs/heads/$branch" 2>/dev/null)" || true
+  [[ "$when" =~ ^[0-9]+$ ]] || when="$(git log -1 --format=%ct "$branch" 2>/dev/null)" || true
+  [[ "$when" =~ ^[0-9]+$ ]] || when="$(date +%s)"
+  printf '%s\n' "$when"
+}
+
+should_prune() {
+  local branch=$1 upstream
+  upstream="$(git for-each-ref --format='%(upstream)' "refs/heads/$branch")"
+  [[ -n "$upstream" ]] && return 0
+  (( grace_seconds == 0 )) && return 0
+  (( $(date +%s) - $(touched "$branch") >= grace_seconds ))
+}
 
 fetch() {
   if command -v timeout >/dev/null 2>&1; then
@@ -55,7 +72,7 @@ fi
 while IFS= read -r branch; do
   [[ "$branch" != "main" ]] || continue
   grep -Fxq -- "$branch" <<< "$checked_out" && continue
-  grep -Fxq -- "$branch" <<< "$merged" && prune_branch "$branch"
+  grep -Fxq -- "$branch" <<< "$merged" && should_prune "$branch" && prune_branch "$branch"
 done < <(git for-each-ref --format='%(refname:short)' refs/heads)
 
 while IFS= read -r ref; do
