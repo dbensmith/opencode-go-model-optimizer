@@ -52,6 +52,7 @@ from opencode_go_model_optimizer.ingest.http import atomic_write_text
 from opencode_go_model_optimizer.ingest.models import (
     NormalizedModel,
     Snapshot,
+    SnapshotMetadata,
     effective_plan,
     ensure_utc,
 )
@@ -324,22 +325,16 @@ def _announce_method(
 
 
 def _enrich_benchmark_error(
-    exc: BenchmarksUnavailableError,
-    benchmark_error: str | None,
-    *,
-    transient: bool = False,
+    exc: BenchmarksUnavailableError, metadata: SnapshotMetadata
 ) -> BenchmarksUnavailableError:
     """Attach the snapshot's AA failure detail and classification to the error."""
-    transient = transient or exc.transient
-    if not benchmark_error or benchmark_error in str(exc):
-        if transient:
-            return BenchmarksUnavailableError(str(exc), transient=True)
-        return exc
+    if not metadata.benchmark_error:
+        return BenchmarksUnavailableError(str(exc), transient=metadata.benchmark_error_transient)
     return BenchmarksUnavailableError(
         "Pareto mode requires Artificial Analysis benchmarks, but no eligible paid models "
-        f"have benchmark data ({benchmark_error}); pass --allow-fallback to fall back to "
-        "allowance mode, or use --mode allowance",
-        transient=transient,
+        f"have benchmark data ({metadata.benchmark_error}); pass --allow-fallback to fall back "
+        "to allowance mode, or use --mode allowance",
+        transient=metadata.benchmark_error_transient,
     )
 
 
@@ -433,11 +428,7 @@ def handle_select(args: argparse.Namespace) -> int:
     try:
         selection = select_tiers(models, criteria)
     except BenchmarksUnavailableError as exc:
-        raise _enrich_benchmark_error(
-            exc,
-            snap.metadata.benchmark_error,
-            transient=snap.metadata.benchmark_error_transient,
-        ) from exc
+        raise _enrich_benchmark_error(exc, snap.metadata) from exc
     actual_method = selection.method
     fell_back = selection.fell_back
     effective_criteria = replace(criteria, mode=actual_method)
@@ -480,11 +471,7 @@ def handle_rank(args: argparse.Namespace) -> int:
     try:
         ranked, actual_method, fell_back = rank_catalog_with_method(models, criteria)
     except BenchmarksUnavailableError as exc:
-        raise _enrich_benchmark_error(
-            exc,
-            snap.metadata.benchmark_error,
-            transient=snap.metadata.benchmark_error_transient,
-        ) from exc
+        raise _enrich_benchmark_error(exc, snap.metadata) from exc
     out = (
         format_rank_json(ranked)
         if args.format == "json"
@@ -523,11 +510,7 @@ def handle_diff(args: argparse.Namespace) -> int:
             allow_fallback=args.allow_fallback,
         )
     except BenchmarksUnavailableError as exc:
-        raise _enrich_benchmark_error(
-            exc,
-            new_snap.metadata.benchmark_error,
-            transient=new_snap.metadata.benchmark_error_transient,
-        ) from exc
+        raise _enrich_benchmark_error(exc, new_snap.metadata) from exc
     out = format_diff_json(diff) if args.format == "json" else format_diff_table(diff)
     _write_output(out, args.output)
     _announce_method(

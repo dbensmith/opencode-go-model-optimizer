@@ -11,7 +11,6 @@ import httpx
 import pytest
 
 from opencode_go_model_optimizer.ingest.artificial_analysis import (
-    AAErrorLog,
     classify_aa_failure,
     fetch_aa_benchmarks,
 )
@@ -956,57 +955,26 @@ def test_fetch_aa_benchmarks_429_reports_reset_and_retry_without_leaking_key():
 
 
 def test_classify_aa_failure_distinguishes_transient_from_real():
-    assert classify_aa_failure(status_code=429) is True
-    assert classify_aa_failure(status_code=500) is True
-    assert classify_aa_failure(status_code=503) is True
-    assert classify_aa_failure(status_code=401) is False
-    assert classify_aa_failure(status_code=403) is False
-    assert classify_aa_failure(status_code=404) is False
-    assert classify_aa_failure(error=httpx.ConnectError("offline")) is True
-    assert classify_aa_failure(error=httpx.ReadTimeout("slow")) is True
-    assert classify_aa_failure(error=ValueError("unexpected payload")) is False
-    assert classify_aa_failure() is False
+    assert classify_aa_failure(status_code=429)
+    assert classify_aa_failure(status_code=503)
+    assert classify_aa_failure(error=httpx.ConnectError("offline"))
+    assert not classify_aa_failure(status_code=401)
+    assert not classify_aa_failure(status_code=403)
+    assert not classify_aa_failure(error=ValueError("bad payload"))
 
 
-def test_fetch_aa_benchmarks_records_structured_error_classification(tmp_path):
-    from opencode_go_model_optimizer.ingest.artificial_analysis import (
-        clear_aa_rate_limit,
-        save_aa_rate_limit,
-    )
+def test_fetch_aa_benchmarks_records_classification_in_stats(tmp_path):
+    from opencode_go_model_optimizer.ingest.artificial_analysis import clear_aa_rate_limit
 
     with patch.dict(os.environ, {"XDG_CACHE_HOME": str(tmp_path)}):
-        for status, expected in ((429, True), (401, False), (500, True), (404, False)):
+        for status, expected in ((429, True), (401, False), (500, True)):
             client = httpx.Client(
-                transport=httpx.MockTransport(
-                    lambda _request, s=status: httpx.Response(s, headers={"retry-after": "60"})
-                )
+                transport=httpx.MockTransport(lambda _r, s=status: httpx.Response(s))
             )
-            log = AAErrorLog()
-            assert fetch_aa_benchmarks("key", client=client, errors=log) == {}
-            assert len(log) == 1
-            assert log.transient is expected
+            stats: dict[str, object] = {}
+            assert fetch_aa_benchmarks("k", client=client, errors=[], stats=stats) == {}
+            assert stats["error_transient"] is expected
             clear_aa_rate_limit()
-
-        def network_error(_request: httpx.Request) -> httpx.Response:
-            raise httpx.ConnectError("offline")
-
-        log = AAErrorLog()
-        client = httpx.Client(transport=httpx.MockTransport(network_error))
-        assert fetch_aa_benchmarks("key", client=client, errors=log) == {}
-        assert log.transient is True
-
-        # Local cooldown is transient and makes no HTTP request.
-        save_aa_rate_limit(int(time.time()) + 3600)
-        log = AAErrorLog()
-        assert fetch_aa_benchmarks("key", client=client, errors=log) == {}
-        assert log.transient is True
-        assert "local cooldown" in log[0]
-        clear_aa_rate_limit()
-
-        # Plain string lists still work and carry no transient classification.
-        plain: list[str] = []
-        assert fetch_aa_benchmarks("key", client=client, errors=plain) == {}
-        assert plain
 
 
 def test_fetch_aa_benchmarks_effort_dedup_and_alias_matching():

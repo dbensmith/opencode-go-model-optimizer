@@ -40,33 +40,6 @@ _AA_EDITION_RE = re.compile(r"(?:[\s_-]+(?:contributor|free|preview|next))+$", r
 _AA_TRAILING_ONE_DOT_ZERO_RE = re.compile(r"(?:[\s_-]+1(?:\.0|-0))$")
 
 
-class AAErrorLog(list[str]):
-    """AA error messages carrying a structured transient/real classification.
-
-    ``fetch_aa_benchmarks`` also accepts a plain ``list[str]`` (older callers and
-    tests); an unclassified message is treated as a real failure, not transient.
-    """
-
-    def __init__(self) -> None:
-        super().__init__()
-        self._all_transient = False
-
-    def record(self, message: str, *, transient: bool) -> None:
-        """Append a failure classified at the point it was observed."""
-        super().append(message)
-        self._all_transient = transient if len(self) == 1 else (self._all_transient and transient)
-
-    def append(self, message: str) -> None:
-        """Append an unclassified failure; without a classification it is real."""
-        super().append(message)
-        self._all_transient = False
-
-    @property
-    def transient(self) -> bool:
-        """True only when every recorded failure was classified as transient."""
-        return bool(self) and self._all_transient
-
-
 def classify_aa_failure(
     *, status_code: int | None = None, error: BaseException | None = None
 ) -> bool:
@@ -393,7 +366,7 @@ def _record_rl_stats(req_stats: dict[str, Any], rl: dict[str, int | None]) -> No
 def fetch_aa_benchmarks(
     api_key: str,
     client: httpx.Client | None = None,
-    errors: list[str] | AAErrorLog | None = None,
+    errors: list[str] | None = None,
     stats: dict[str, Any] | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Fetch live benchmark metrics from the Artificial Analysis Data API.
@@ -407,11 +380,11 @@ def fetch_aa_benchmarks(
     req_stats: dict[str, Any] = {"requests": 0, "pages_fetched": 0}
 
     def record(message: str, *, transient: bool) -> None:
-        """Report a failure, preserving its classification when the caller supports it."""
-        if isinstance(errors, AAErrorLog):
-            errors.record(message, transient=transient)
-        elif errors is not None:
+        """Report a failure and its classification at the point it was observed."""
+        if errors is not None:
             errors.append(message)
+        if stats is not None:
+            stats["error_transient"] = transient
 
     def publish_stats() -> None:
         if stats is not None:

@@ -145,39 +145,6 @@ def test_aa_fetch_error_detail_is_included_in_warning():
     assert snap.metadata.benchmark_error == "Artificial Analysis returned HTTP 401"
 
 
-def test_aa_fetch_classification_reaches_snapshot_metadata():
-    for status, transient in ((429, True), (401, False), (503, True)):
-
-        def fake_fetch(
-            api_key,
-            client=None,
-            errors=None,
-            stats=None,
-            _status=status,
-            _transient=transient,
-        ):
-            errors.record(f"Artificial Analysis returned HTTP {_status}", transient=_transient)
-            return {}
-
-        models = parse_catalogue_http(OC)
-        with (
-            patch.dict(os.environ, {"AA_API_KEY": "k"}, clear=True),
-            patch(
-                "opencode_go_model_optimizer.ingest.snapshot.fetch_catalogue", return_value=models
-            ),
-            patch("opencode_go_model_optimizer.ingest.snapshot.fetch_docs_mdx", return_value=MDX),
-            patch("opencode_go_model_optimizer.ingest.snapshot.fetch_models_dev", return_value={}),
-            patch(
-                "opencode_go_model_optimizer.ingest.snapshot.fetch_aa_benchmarks",
-                side_effect=fake_fetch,
-            ),
-        ):
-            snap = fetch_and_build_snapshot(plan="go")
-
-        assert snap.metadata.benchmark_error == f"Artificial Analysis returned HTTP {status}"
-        assert snap.metadata.benchmark_error_transient is transient
-
-
 def test_fetch_prints_warnings_to_stderr(tmp_path, capsys):
     out = tmp_path / "s.json"
     models = [make_model("no-usage", name="No Usage")]

@@ -365,18 +365,15 @@ def render_dual_issue_markdown(
             pareto_error.strip().splitlines()[-1] if pareto_error.strip() else ""
         )
         suffix = f": `{detail}`" if detail else "."
-        if pareto_unavailable:
-            heading = (
-                f"> **Artificial Analysis benchmarks temporarily unavailable "
-                f"(no fallback used)**{suffix}"
-            )
-            note = "> Allowance and the canonical selection are still published below."
-        else:
-            heading = (
-                f"> **Artificial Analysis / Pareto calculation FAILED (no fallback used)**{suffix}"
-            )
-            note = "> Both methods are published below so the Artificial Analysis failure is immediately visible."
-        lines.extend(["", "> [!NOTE]" if pareto_unavailable else "> [!CAUTION]", heading, note])
+        state = "temporarily unavailable" if pareto_unavailable else "FAILED"
+        lines.extend(
+            [
+                "",
+                "> [!NOTE]" if pareto_unavailable else "> [!CAUTION]",
+                f"> **Artificial Analysis / Pareto calculation {state} (no fallback used)**{suffix}",
+                "> Allowance and the canonical selection are still published below.",
+            ]
+        )
 
     # Side-by-side method comparison table
     a_tiers = allowance_payload.get("tiers") or {}
@@ -392,7 +389,7 @@ def render_dual_issue_markdown(
             match_str = "Same" if p_pick == a_pick else "Different"
             p_cell = f"`{p_pick}`"
         else:
-            p_cell = "UNAVAILABLE (no fallback)" if pareto_unavailable else "FAILED (no fallback)"
+            p_cell = "FAILED (no fallback)"
             match_str = "-"
         comp_rows.append([f"**{tier}**", p_cell, f"`{a_pick}`", match_str])
     lines.extend(
@@ -439,10 +436,7 @@ def render_dual_issue_markdown(
                 "",
                 "### Pareto Method Selections (`--mode pareto`, no fallback)",
                 "",
-                "Pareto selection unavailable because of a transient Artificial Analysis failure "
-                "(rate limit/cooldown, 5xx, or network error); fallback is disabled."
-                if pareto_unavailable
-                else "Pareto selection failed because Artificial Analysis benchmarks were unavailable and fallback is disabled.",
+                "Pareto selection failed because Artificial Analysis benchmarks were unavailable and fallback is disabled.",
             ]
         )
         err_block = render_details_block(

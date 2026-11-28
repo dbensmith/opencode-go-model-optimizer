@@ -202,21 +202,16 @@ def render_dual_optimizer_output_comment(
         )
     lines.append("")
 
-    if pareto_unavailable and not secrets_missing:
-        lines.extend(
-            [
-                "> [!NOTE]",
-                "> **Pareto calculation unavailable because of a transient Artificial Analysis "
-                "failure (no fallback used).** The reason is in the Pareto error output below.",
-                "",
-            ]
+    if not pareto_ok and not secrets_missing:
+        state = (
+            "unavailable because of a transient Artificial Analysis failure"
+            if pareto_unavailable
+            else "failed"
         )
-    elif not pareto_ok and not secrets_missing:
         lines.extend(
             [
-                "> [!CAUTION]",
-                "> **Artificial Analysis / Pareto calculation failed (no fallback used).** "
-                "See the Pareto error output below.",
+                "> [!NOTE]" if pareto_unavailable else "> [!CAUTION]",
+                f"> **Pareto calculation {state} (no fallback used).** See the error output below.",
                 "",
             ]
         )

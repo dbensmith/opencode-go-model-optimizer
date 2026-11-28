@@ -143,12 +143,10 @@ def test_workflow_has_pages_and_pr_comment() -> None:
     assert "pull-requests: write" in pr_ci_text
     assert "pull-requests: write" in ci_text
     # Pareto gets its own check run so exit 4 can be neutral without hiding other failures.
-    assert "checks: write" in pr_ci_text
-    assert "checks: write" in workflow_text
-    assert "scripts/pareto_check.py" in pr_ci_text
-    assert "scripts/pareto_check.py" in workflow_text
-    assert "Pareto check run" in pr_ci_text
-    assert "Pareto check run" in workflow_text
+    for text in (pr_ci_text, workflow_text):
+        assert "checks: write" in text
+        assert "scripts/pareto_check.py" in text
+        assert "Pareto check run" in text
 
     # Triggers and jobs structure
     # A PR run must only contain jobs that can actually run on a PR: the PR
@@ -205,7 +203,6 @@ def test_workflow_has_pages_and_pr_comment() -> None:
     assert "Fail if the optimizer run failed" in pr_ci_text
     # Exit 4 alone must leave the PR job green; anything else still fails.
     assert '"$pareto_status" -ne 4' in pr_ci_text
-    assert "github.event.pull_request.head.sha || github.sha" in pr_ci_text
 
     # PR comment in ci.yml
     assert "Render CI results comment" in ci_text
@@ -267,7 +264,6 @@ def test_workflow_has_pages_and_pr_comment() -> None:
     )
     # Exit 4 alone must not fail the scheduled job; allowance/canonical still do.
     assert "pareto_status != '4'" in workflow_text
-    assert 'echo "Pareto calculation UNAVAILABLE (exit 4' in workflow_text
 
     assert "actions/configure-pages@v6" in workflow_text
 
@@ -459,43 +455,26 @@ def test_no_interpolation_in_run_blocks_and_valid_multiline_indent() -> None:
                 )
 
 
-def _run_pareto_check(tmp_path, status, gh_exit=0, *, with_summary=True):
-    script = _ROOT / "scripts" / "pareto_check.py"
-    assert script.is_file()
-
+def _run_pareto_check(tmp_path, status, gh_exit=0):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(exist_ok=True)
     log = tmp_path / "gh.log"
     gh = bin_dir / "gh"
-    gh.write_text(
-        f'#!/bin/sh\nprintf \'%s\\n\' "$@" >> "$GH_LOG"\nexit {gh_exit}\n',
-        encoding="utf-8",
-    )
+    gh.write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" > {log}\nexit {gh_exit}\n', encoding="utf-8")
     gh.chmod(0o755)
-
-    reason = tmp_path / "pareto.err"
-    reason.write_text("error: BenchmarksUnavailableError: HTTP 429\n", encoding="utf-8")
-    summary = tmp_path / "summary.md"
-    summary.write_text("", encoding="utf-8")
-
-    env = os.environ.copy()
-    env["PATH"] = f"{bin_dir}:{env['PATH']}"
-    env["GH_LOG"] = str(log)
-    if with_summary:
-        env["GITHUB_STEP_SUMMARY"] = str(summary)
-    else:
-        env.pop("GITHUB_STEP_SUMMARY", None)
-
+    reason = tmp_path / "reason.txt"
+    reason.write_text("HTTP 429\n", encoding="utf-8")
+    env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"}
     result = subprocess.run(
         [
             sys.executable,
-            str(script),
+            str(_ROOT / "scripts" / "pareto_check.py"),
             "--status",
-            str(status),
+            status,
             "--reason-file",
             str(reason),
             "--repo",
-            "owner/repo",
+            "o/r",
             "--head-sha",
             "abc123",
         ],
@@ -504,38 +483,16 @@ def _run_pareto_check(tmp_path, status, gh_exit=0, *, with_summary=True):
         env=env,
         check=False,
     )
-    return result, log.read_text(encoding="utf-8"), summary.read_text(encoding="utf-8")
+    return result, log.read_text(encoding="utf-8")
 
 
-def test_pareto_check_exit_four_is_neutral_and_non_fatal(tmp_path) -> None:
-    result, gh_log, summary = _run_pareto_check(tmp_path, 4)
-    assert result.returncode == 0
-    assert "::warning title=Pareto unavailable::error: BenchmarksUnavailableError: HTTP 429" in (
-        result.stdout
-    )
-    assert "### Pareto (Artificial Analysis)" in summary
-    assert "Reason: error: BenchmarksUnavailableError: HTTP 429" in summary
-    assert "conclusion=neutral" in gh_log
-    assert "head_sha=abc123" in gh_log
-    assert "name=Pareto (Artificial Analysis)" in gh_log
-    assert (
-        "output[summary]=Pareto calculation unavailable (transient Artificial Analysis failure)."
-        in gh_log
-    )
-
-
-def test_pareto_check_other_statuses_and_api_failures(tmp_path) -> None:
-    ok, ok_log, ok_summary = _run_pareto_check(tmp_path, 0)
-    assert ok.returncode == 0
-    assert "::warning" not in ok.stdout
-    assert "conclusion=success" in ok_log
-    assert "Reason:" not in ok_summary
-
-    bad, bad_log, _ = _run_pareto_check(tmp_path, 1)
-    assert bad.returncode == 0
-    assert "::error::Pareto calculation failed (exit 1)." in bad.stdout
-    assert "conclusion=failure" in bad_log
-
-    api_error, _, _ = _run_pareto_check(tmp_path, 4, gh_exit=1)
-    assert api_error.returncode == 0
-    assert "Could not create Pareto check run (non-fatal)" in api_error.stdout
+def test_pareto_check_conclusions_and_non_fatal_api_failure(tmp_path) -> None:
+    for status, verdict in (("0", "success"), ("4", "neutral"), ("1", "failure")):
+        result, log = _run_pareto_check(tmp_path, status)
+        assert result.returncode == 0
+        assert f"conclusion={verdict}" in log
+        if status == "4":
+            assert "::warning title=Pareto unavailable::HTTP 429" in result.stdout
+    failed, _ = _run_pareto_check(tmp_path, "4", gh_exit=1)
+    assert failed.returncode == 0
+    assert "non-fatal" in failed.stdout

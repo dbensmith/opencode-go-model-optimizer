@@ -59,7 +59,6 @@ def resolve_calculation_method(
     c: SelectionCriteria,
     *,
     benchmark_error: str | None = None,
-    benchmark_error_transient: bool = False,
 ) -> tuple[str, bool]:
     """Resolve actual calculation method (``pareto`` or ``allowance``) and fallback status."""
     if c.mode == "allowance":
@@ -74,7 +73,6 @@ def resolve_calculation_method(
             "Pareto mode requires Artificial Analysis benchmarks, but no eligible paid models "
             f"have benchmark data{detail}; pass --allow-fallback to fall back to allowance mode, "
             "or use --mode allowance",
-            transient=benchmark_error_transient,
         )
     raise ValueError(f"unknown mode {c.mode!r}")
 
