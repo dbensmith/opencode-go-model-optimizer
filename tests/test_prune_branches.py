@@ -121,6 +121,40 @@ def test_fast_forwards_local_main(repo: Path) -> None:
     assert _git(repo, "rev-parse", "main") != before
 
 
+def test_fast_forwards_checked_out_main_from_another_worktree(repo: Path) -> None:
+    _commit(repo, "ahead")
+    _git(repo, "push", "origin", "main")
+    _git(repo, "reset", "--hard", "HEAD~1")
+    before = _git(repo, "rev-parse", "main")
+    runner = repo.parent / "runner"
+    _git(repo, "worktree", "add", "--detach", str(runner), "HEAD")
+
+    result = _prune(runner)
+
+    assert result.returncode == 0, result.stderr
+    assert _git(repo, "rev-parse", "main") == _git(repo, "rev-parse", "origin/main")
+    assert _git(repo, "rev-parse", "main") != before
+
+
+def test_preserves_conflicting_change_in_checked_out_main(repo: Path) -> None:
+    upstream = repo.parent / "upstream"
+    _git(repo.parent, "clone", str(repo.parent / "origin.git"), str(upstream))
+    _git(upstream, "config", "user.name", "Test")
+    _git(upstream, "config", "user.email", "test@example.com")
+    (upstream / "initial").write_text("origin change", encoding="utf-8")
+    _git(upstream, "add", "initial")
+    _git(upstream, "commit", "-m", "origin change")
+    _git(upstream, "push", "origin", "main")
+    before = _git(repo, "rev-parse", "main")
+    (repo / "initial").write_text("local change", encoding="utf-8")
+
+    result = _prune(repo)
+
+    assert result.returncode == 0, result.stderr
+    assert _git(repo, "rev-parse", "main") == before
+    assert (repo / "initial").read_text(encoding="utf-8") == "local change"
+
+
 def test_dry_run_changes_nothing(repo: Path) -> None:
     _git(repo, "branch", "merged")
     head = _git(repo, "rev-parse", "HEAD")

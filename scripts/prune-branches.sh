@@ -13,12 +13,23 @@ prune_branch() {
   fi
 }
 
+fast_forward_main() {
+  local worktree
+  worktree="$(git worktree list --porcelain |
+    awk '$1 == "worktree" { p = substr($0, 10) } $2 == "refs/heads/main" { print p }')"
+  if [[ -n "$worktree" ]]; then
+    git -C "$worktree" merge --ff-only --quiet origin/main >/dev/null 2>&1 || true
+  else
+    git fetch origin main:main >/dev/null 2>&1 || true
+  fi
+}
+
 if ! $dry_run; then
   if ! git fetch --prune origin >/dev/null 2>&1; then
     printf 'prune-branches: fetch failed; using existing refs\n' >&2
   fi
   if git show-ref --verify --quiet refs/heads/main; then
-    git fetch origin main:main >/dev/null 2>&1 || true
+    fast_forward_main
   fi
 fi
 
