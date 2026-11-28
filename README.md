@@ -494,10 +494,13 @@ The filter and optimization flags below apply to both `select` and `rank`. Flags
 | Code | Meaning |
 | ---- | ------- |
 | 0 | Success |
-| 1 | Runtime error |
+| 1 | Runtime error (including a bad or missing `AA_API_KEY`) |
 | 2 | Usage error or `diff --fail-on-change` detected changes |
 | 3 | `select --strict` found an empty tier |
+| 4 | Pareto unavailable because of a transient Artificial Analysis failure (rate limit / local cooldown / 429, AA 5xx, network error or timeout); the reason is printed to stderr |
 | 130 | Interrupted |
+
+Exit 4 applies to `select`, `rank`, and `diff` without `--allow-fallback`. It is a neutral, non-fatal outcome for CI; use `--allow-fallback` to get Allowance output with exit 0 instead. Any AA failure that is not transient (for example 401/403 or an unset key) still exits 1.
 
 ---
 

@@ -1398,17 +1398,32 @@ def test_cli_pareto_fallback_is_opt_in_and_loudly_announced(tmp_path, capsys):
     assert "WARNING: FALLBACK ACTIVE" in cap_tbl.err
 
 
-def test_cli_auto_mode_fails_on_aa_error_unless_allow_fallback(tmp_path, capsys):
+def _snapshot_with_aa_error(tmp_path, message: str, *, transient: bool):
     snap = load_snapshot(create_temp_snapshot(tmp_path))
-    snap.metadata.benchmark_error = "Artificial Analysis returned HTTP 429"
+    snap.metadata.benchmark_error = message
+    snap.metadata.benchmark_error_transient = transient
     snap_path = tmp_path / "aa_err.json"
     save_snapshot(snap, snap_path)
+    return snap_path
 
-    # Auto mode must not silently fall back when AA was requested and failed.
-    assert main(["select", "--snapshot", str(snap_path), "--mode", "auto"]) == 1
+
+def test_cli_transient_aa_error_exits_four_unless_allow_fallback(tmp_path, capsys):
+    snap_path = _snapshot_with_aa_error(
+        tmp_path, "Artificial Analysis returned HTTP 429", transient=True
+    )
+
+    # Auto mode must not silently fall back when AA was requested and failed; a
+    # transient failure is reported neutrally as exit 4, not as a real error.
+    assert main(["select", "--snapshot", str(snap_path), "--mode", "auto"]) == 4
     err = capsys.readouterr().err
     assert "HTTP 429" in err
     assert "--allow-fallback" in err
+
+    # rank and diff funnel through the same classification.
+    assert main(["rank", "--snapshot", str(snap_path), "--mode", "pareto"]) == 4
+    assert "HTTP 429" in capsys.readouterr().err
+    assert main(["diff", "--old", str(snap_path), "--new", str(snap_path), "--mode", "pareto"]) == 4
+    assert "HTTP 429" in capsys.readouterr().err
 
     # With --allow-fallback, auto mode falls back loudly and embeds the AA error in stderr/JSON.
     assert (
@@ -1433,6 +1448,22 @@ def test_cli_auto_mode_fails_on_aa_error_unless_allow_fallback(tmp_path, capsys)
     assert data["snapshot"]["benchmark_error"] == "Artificial Analysis returned HTTP 429"
     assert "WARNING: FALLBACK ACTIVE" in cap.err
     assert "HTTP 429" in cap.err
+
+
+def test_cli_real_aa_error_exits_one(tmp_path, capsys):
+    snap_path = _snapshot_with_aa_error(
+        tmp_path, "Artificial Analysis returned HTTP 401 (invalid key)", transient=False
+    )
+    assert main(["select", "--snapshot", str(snap_path), "--mode", "pareto"]) == 1
+    err = capsys.readouterr().err
+    assert "HTTP 401" in err
+    assert "--allow-fallback" in err
+
+    # Missing key/no benchmarks is also a real failure, not a neutral one.
+    assert (
+        main(["select", "--snapshot", str(create_temp_snapshot(tmp_path)), "--mode", "pareto"]) == 1
+    )
+    capsys.readouterr()
 
 
 def test_cli_allowance_skips_aa_and_passes_aa_cache_ttl(tmp_path, monkeypatch, capsys):

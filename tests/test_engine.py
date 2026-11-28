@@ -1800,10 +1800,23 @@ def test_resolve_calculation_method_and_opt_in_fallback():
         paid_no_bm, SelectionCriteria(mode="pareto", allow_fallback=True)
     ) == ("allowance", True)
 
-    with pytest.raises(BenchmarksUnavailableError, match="HTTP 429"):
+    with pytest.raises(BenchmarksUnavailableError, match="HTTP 429") as transient_exc:
         resolve_calculation_method(
-            paid_no_bm, SelectionCriteria(mode="pareto"), benchmark_error="HTTP 429"
+            paid_no_bm,
+            SelectionCriteria(mode="pareto"),
+            benchmark_error="HTTP 429",
+            benchmark_error_transient=True,
         )
+    assert transient_exc.value.transient is True
+
+    with pytest.raises(BenchmarksUnavailableError, match="HTTP 401") as real_exc:
+        resolve_calculation_method(
+            paid_no_bm,
+            SelectionCriteria(mode="pareto"),
+            benchmark_error="HTTP 401",
+        )
+    assert real_exc.value.transient is False
+
     with pytest.raises(ValueError, match="unknown mode"):
         resolve_calculation_method(paid_no_bm, SelectionCriteria(mode="bogus"))
 

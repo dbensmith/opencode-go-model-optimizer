@@ -13,6 +13,7 @@ from typing import Any
 import httpx
 
 from opencode_go_model_optimizer.ingest.artificial_analysis import (
+    AAErrorLog,
     fetch_aa_benchmarks,
     load_cached_aa_benchmarks_with_age,
     lookup_aa_benchmark,
@@ -236,6 +237,7 @@ def create_snapshot(
     models_dev_metadata: dict[str, dict[str, Any]] | None = None,
     benchmark_source: str = "none",
     benchmark_error: str | None = None,
+    benchmark_error_transient: bool = False,
     benchmark_stats: dict[str, Any] | None = None,
     warnings: list[str] | None = None,
     privacy: dict[str, dict[str, Any]] | None = None,
@@ -270,6 +272,7 @@ def create_snapshot(
             catalogue_count=len(models),
             benchmark_source=benchmark_source,
             benchmark_error=benchmark_error,
+            benchmark_error_transient=benchmark_error_transient,
             benchmark_stats=benchmark_stats,
             sources=dict(sources or {}),
         ),
@@ -422,7 +425,7 @@ def _fetch_and_build(
         if aa_key and aa_cache_ttl > 0
         else None
     )
-    aa_errors: list[str] = []
+    aa_errors = AAErrorLog()
     aa_stats: dict[str, Any] = {}
     console_errors: list[str] = []
     with concurrent.futures.ThreadPoolExecutor() as executor:
@@ -495,6 +498,7 @@ def _fetch_and_build(
         privacy=parse_privacy(docs_text),
         benchmark_source=benchmark_source,
         benchmark_error=benchmark_error,
+        benchmark_error_transient=aa_errors.transient,
         benchmark_stats=benchmark_stats,
         warnings=warnings,
         sources=recorder.sources,

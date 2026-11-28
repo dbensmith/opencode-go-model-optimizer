@@ -324,14 +324,22 @@ def _announce_method(
 
 
 def _enrich_benchmark_error(
-    exc: BenchmarksUnavailableError, benchmark_error: str | None
+    exc: BenchmarksUnavailableError,
+    benchmark_error: str | None,
+    *,
+    transient: bool = False,
 ) -> BenchmarksUnavailableError:
+    """Attach the snapshot's AA failure detail and classification to the error."""
+    transient = transient or exc.transient
     if not benchmark_error or benchmark_error in str(exc):
+        if transient:
+            return BenchmarksUnavailableError(str(exc), transient=True)
         return exc
     return BenchmarksUnavailableError(
         "Pareto mode requires Artificial Analysis benchmarks, but no eligible paid models "
         f"have benchmark data ({benchmark_error}); pass --allow-fallback to fall back to "
-        "allowance mode, or use --mode allowance"
+        "allowance mode, or use --mode allowance",
+        transient=transient,
     )
 
 
@@ -425,7 +433,11 @@ def handle_select(args: argparse.Namespace) -> int:
     try:
         selection = select_tiers(models, criteria)
     except BenchmarksUnavailableError as exc:
-        raise _enrich_benchmark_error(exc, snap.metadata.benchmark_error) from exc
+        raise _enrich_benchmark_error(
+            exc,
+            snap.metadata.benchmark_error,
+            transient=snap.metadata.benchmark_error_transient,
+        ) from exc
     actual_method = selection.method
     fell_back = selection.fell_back
     effective_criteria = replace(criteria, mode=actual_method)
@@ -468,7 +480,11 @@ def handle_rank(args: argparse.Namespace) -> int:
     try:
         ranked, actual_method, fell_back = rank_catalog_with_method(models, criteria)
     except BenchmarksUnavailableError as exc:
-        raise _enrich_benchmark_error(exc, snap.metadata.benchmark_error) from exc
+        raise _enrich_benchmark_error(
+            exc,
+            snap.metadata.benchmark_error,
+            transient=snap.metadata.benchmark_error_transient,
+        ) from exc
     out = (
         format_rank_json(ranked)
         if args.format == "json"
@@ -507,7 +523,11 @@ def handle_diff(args: argparse.Namespace) -> int:
             allow_fallback=args.allow_fallback,
         )
     except BenchmarksUnavailableError as exc:
-        raise _enrich_benchmark_error(exc, new_snap.metadata.benchmark_error) from exc
+        raise _enrich_benchmark_error(
+            exc,
+            new_snap.metadata.benchmark_error,
+            transient=new_snap.metadata.benchmark_error_transient,
+        ) from exc
     out = format_diff_json(diff) if args.format == "json" else format_diff_table(diff)
     _write_output(out, args.output)
     _announce_method(
@@ -555,14 +575,21 @@ def main(argv: list[str] | None = None) -> int:
     if handler is None:
         return 0
 
+    def report_error(exc: BaseException) -> None:
+        message = " ".join(f"{type(exc).__name__}: {exc}".split())
+        print(f"{_PROG}: error: {message}", file=sys.stderr)
+
     try:
         return handler(args)
     except KeyboardInterrupt:
         return 130
+    except BenchmarksUnavailableError as exc:
+        # A transient AA outage is a neutral outcome, not a broken optimizer run.
+        report_error(exc)
+        return 4 if exc.transient else 1
     except (OSError, ValueError, httpx.HTTPError) as exc:
         # ValueError covers pydantic ValidationError and JSON decode errors.
-        message = " ".join(f"{type(exc).__name__}: {exc}".split())
-        print(f"{_PROG}: error: {message}", file=sys.stderr)
+        report_error(exc)
         return 1
 
 
