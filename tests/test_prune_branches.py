@@ -54,10 +54,30 @@ def repo(tmp_path: Path) -> Path:
 def test_prunes_merged_and_gone_branches(repo: Path) -> None:
     _git(repo, "checkout", "-b", "merged")
     _commit(repo, "merged")
+    merged_sha = _git(repo, "rev-parse", "--short", "merged")
     _git(repo, "checkout", "main")
     _git(repo, "merge", "--ff-only", "merged")
     _git(repo, "push", "origin", "main")
 
+    _git(repo, "checkout", "-b", "gone")
+    _commit(repo, "gone")
+    _git(repo, "push", "-u", "origin", "gone")
+    _git(repo, "checkout", "main")
+    _git(repo, "merge", "--ff-only", "gone")
+    _git(repo, "push", "origin", "main")
+    gone_sha = _git(repo, "rev-parse", "--short", "gone")
+    _git(repo, "push", "origin", "--delete", "gone")
+
+    result = _prune(repo)
+
+    assert result.returncode == 0, result.stderr
+    assert "refs/heads/merged" not in _refs(repo)
+    assert "refs/heads/gone" not in _refs(repo)
+    assert f"pruned branch merged (was {merged_sha})" in result.stdout
+    assert f"pruned branch gone (was {gone_sha})" in result.stdout
+
+
+def test_preserves_gone_unmerged_branch(repo: Path) -> None:
     _git(repo, "checkout", "-b", "gone")
     _commit(repo, "gone")
     _git(repo, "push", "-u", "origin", "gone")
@@ -67,10 +87,8 @@ def test_prunes_merged_and_gone_branches(repo: Path) -> None:
     result = _prune(repo)
 
     assert result.returncode == 0, result.stderr
-    assert "refs/heads/merged" not in _refs(repo)
-    assert "refs/heads/gone" not in _refs(repo)
-    assert "pruned branch merged" in result.stdout
-    assert "pruned branch gone" in result.stdout
+    assert "refs/heads/gone" in _refs(repo)
+    assert result.stdout == ""
 
 
 def test_preserves_local_only_and_checked_out_branches(repo: Path) -> None:

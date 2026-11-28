@@ -15,11 +15,12 @@ fetch() {
 }
 
 prune_branch() {
-  local branch=$1 mode=$2
+  local branch=$1 sha
   if $dry_run; then
     printf 'would prune branch %s\n' "$branch"
-  elif git branch "-$mode" -- "$branch" >/dev/null 2>&1; then
-    printf 'pruned branch %s\n' "$branch"
+  elif sha="$(git rev-parse --short "$branch" 2>/dev/null)" &&
+    git branch -d -- "$branch" >/dev/null 2>&1; then
+    printf 'pruned branch %s (was %s)\n' "$branch" "$sha"
   fi
 }
 
@@ -49,15 +50,11 @@ if git show-ref --verify --quiet refs/remotes/origin/main; then
   merged="$(git branch --merged origin/main --format='%(refname:short)')"
 fi
 
-while IFS=$'\t' read -r branch track; do
+while IFS= read -r branch; do
   [[ "$branch" != "main" ]] || continue
   grep -Fxq -- "$branch" <<< "$checked_out" && continue
-  if [[ "$track" == "[gone]" ]]; then
-    prune_branch "$branch" D
-  elif grep -Fxq -- "$branch" <<< "$merged"; then
-    prune_branch "$branch" d
-  fi
-done < <(git for-each-ref --format='%(refname:short)%09%(upstream:track)' refs/heads)
+  grep -Fxq -- "$branch" <<< "$merged" && prune_branch "$branch"
+done < <(git for-each-ref --format='%(refname:short)' refs/heads)
 
 while IFS= read -r ref; do
   remote="${ref#refs/remotes/}"

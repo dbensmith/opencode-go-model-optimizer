@@ -520,7 +520,7 @@ uv run ruff check
 
 ### Branch hygiene
 
-`scripts/prune-branches.sh` fetches and prunes `origin`, fast-forwards local `main` (including when checked out), removes merged or `[gone]` branches not checked out in any worktree, and removes remote-tracking refs for unconfigured remotes. It preserves unmerged local-only branches and `refs/paseo/*`.
+`scripts/prune-branches.sh` fetches and prunes `origin`, fast-forwards local `main` (including when checked out), removes only branches merged into `origin/main` (including `[gone]` branches) that are not checked out in any worktree, and removes remote-tracking refs for unconfigured remotes. It preserves unmerged local-only branches and `refs/paseo/*`.
 
 It runs automatically from `paseo.json` during worktree setup and teardown. Preview changes with:
 
