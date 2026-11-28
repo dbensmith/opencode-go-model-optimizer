@@ -16,7 +16,6 @@ from opencode_go_model_optimizer.formatters.markdown import (
     format_cost_value,
     format_float,
     is_number,
-    render_details_block,
     render_markdown_table,
     render_mermaid_flowchart,
     render_mermaid_xychart,
@@ -33,6 +32,7 @@ from .common import (
     _render_report_header,
     _short_model_id,
     _tier_pick_id,
+    stale_banner,
 )
 
 
@@ -144,8 +144,7 @@ def _collect_pareto_models(
 ) -> tuple[list[dict[str, Any]], bool]:
     pareto_models = [m for m in rank_models if m.get("is_pareto")]
     pareto_models.sort(key=_model_quality, reverse=True)
-    has_aa = any(_has_benchmarks(m) for m in rank_models)
-    return pareto_models, has_aa
+    return pareto_models, any(_has_benchmarks(m) for m in rank_models)
 
 
 def _pareto_rows(
@@ -185,105 +184,75 @@ def render_analysis_markdown(
     run_url: str | None = None,
     charts_dir: str | Path | None = None,
     site_url: str | None = None,
-    *,
-    pareto_error: str = "",
-    allowance_select_payload: dict[str, Any] | None = None,
-    allowance_rank_models: list[dict[str, Any]] | None = None,
-    allowance_plan_payloads: dict[str, dict[str, Any]] | None = None,
+    snapshot_payload: dict[str, Any] | None = None,
 ) -> str:
-    """Render comprehensive live Pareto and Allowance analysis markdown (analysis.md)."""
+    """Render the comprehensive Pareto analysis markdown (analysis.md)."""
     site_base = _normalize_site_url(site_url)
-
-    lines = _render_report_header(
-        "## OpenCode Go Model Optimizer — Live Pareto Analysis & Catalog",
-        select_payload,
-        run_url=run_url,
-        site_base=site_base,
-        include_pages_home=False,
+    lines = stale_banner(select_payload, snapshot_payload)
+    lines.extend(
+        _render_report_header(
+            "## OpenCode Go Model Optimizer — Live Pareto Analysis & Catalog",
+            select_payload,
+            run_url=run_url,
+            site_base=site_base,
+            include_pages_home=False,
+        )
     )
-    lines.extend(["", "---", "", "### 1. Live Pareto Frontier & Quality/Value Bands", ""])
 
     pareto_models, has_aa = _collect_pareto_models(rank_models)
-    pareto_failed = bool(pareto_error) or (not has_aa and allowance_select_payload is not None)
     top_quality = _model_quality(pareto_models[0]) if pareto_models else 0.0
     heavy_cutoff = HEAVY_QUALITY_RATIO * top_quality
     balanced_cutoff = BALANCED_QUALITY_RATIO * top_quality
 
     generated_svgs: list[str] = []
-    if charts_dir and (not pareto_failed or allowance_plan_payloads):
+    if charts_dir:
         generated_svgs = generate_analysis_svgs(
             charts_dir=Path(charts_dir),
-            pareto_models=pareto_models if not pareto_failed else [],
-            rank_models=rank_models if not pareto_failed else allowance_rank_models or [],
-            plan_payloads=plan_payloads if not pareto_failed else allowance_plan_payloads,
-            top_quality=top_quality if not pareto_failed else 0.0,
-            heavy_cutoff=heavy_cutoff if not pareto_failed else 0.0,
-            balanced_cutoff=balanced_cutoff if not pareto_failed else 0.0,
+            pareto_models=pareto_models,
+            rank_models=rank_models,
+            plan_payloads=plan_payloads,
+            top_quality=top_quality,
+            heavy_cutoff=heavy_cutoff,
+            balanced_cutoff=balanced_cutoff,
         )
 
-    if pareto_failed:
-        lines.extend(
-            [
-                "> [!CAUTION]",
-                "> **Artificial Analysis / Pareto frontier analysis failed (no fallback used).**",
-                "",
-                *render_details_block(
-                    "Pareto error output",
-                    pareto_error or "Artificial Analysis benchmarks unavailable.",
-                    open_by_default=True,
-                ),
-            ]
-        )
-    else:
-        lines.extend(
-            [
-                f"- **Top Frontier Quality**: `{top_quality:.1f}`",
-                f"- **Heavy Band Cutoff (≥ {HEAVY_QUALITY_RATIO:.0%})**: `{heavy_cutoff:.1f}`",
-                f"- **Balanced Band Cutoff (≥ {BALANCED_QUALITY_RATIO:.0%})**: `{balanced_cutoff:.1f}`",
-                "",
-                *render_markdown_table(
-                    [
-                        "Model ID",
-                        "AA IQ",
-                        "Engineering",
-                        "Quality",
-                        "Burn %",
-                        "Allowance",
-                        "Value",
-                        "Eligible Bands",
-                    ],
-                    _pareto_rows(pareto_models, heavy_cutoff, balanced_cutoff),
-                ),
-            ]
-        )
-
-        if "pareto-frontier.svg" in generated_svgs:
-            lines.extend(["", "![Live Pareto Frontier Curve](charts/pareto-frontier.svg)"])
+    lines.extend(["", "---", "", "### 1. Live Pareto Frontier & Quality/Value Bands", ""])
+    lines.extend(
+        [
+            f"- **Top Frontier Quality**: `{top_quality:.1f}`",
+            f"- **Heavy Band Cutoff (≥ {HEAVY_QUALITY_RATIO:.0%})**: `{heavy_cutoff:.1f}`",
+            f"- **Balanced Band Cutoff (≥ {BALANCED_QUALITY_RATIO:.0%})**: `{balanced_cutoff:.1f}`",
+            "",
+            *render_markdown_table(
+                [
+                    "Model ID",
+                    "AA IQ",
+                    "Engineering",
+                    "Quality",
+                    "Burn %",
+                    "Allowance",
+                    "Value",
+                    "Eligible Bands",
+                ],
+                _pareto_rows(pareto_models, heavy_cutoff, balanced_cutoff),
+            ),
+        ]
+    )
+    if "pareto-frontier.svg" in generated_svgs:
+        lines.extend(["", "![Live Pareto Frontier Curve](charts/pareto-frontier.svg)"])
 
     if free_matrix:
         lines.extend(_render_free_matrix_section(free_matrix))
-
-    if plan_payloads and not pareto_failed:
+    if plan_payloads:
         lines.extend(_render_multi_plan_section(plan_payloads, generated_svgs))
-
-    if allowance_plan_payloads:
-        lines.extend(
-            _render_multi_plan_section(
-                allowance_plan_payloads,
-                generated_svgs,
-                heading="### Allowance Method: Multi-Plan Tier Selections & Top-3 Fallbacks",
-                include_chart_image=pareto_failed,
-            )
-        )
-
-    if rank_models and not pareto_failed:
+    if rank_models:
         lines.extend(
             [
                 "",
                 "---",
                 "",
                 *_render_full_catalog_section(
-                    "### 4. Full Ranked Catalog (`rank --mode pareto`)",
+                    "### 4. Full Ranked Catalog (`rank`)",
                     rank_models,
                     chart="catalog-ranking.svg"
                     if "catalog-ranking.svg" in generated_svgs
@@ -291,21 +260,6 @@ def render_analysis_markdown(
                 ),
             ]
         )
-
-    if allowance_rank_models:
-        lines.extend(
-            [
-                "",
-                "---",
-                "",
-                *_render_full_catalog_section(
-                    "### Allowance Method: Full Ranked Catalog (`rank --mode allowance`)",
-                    allowance_rank_models,
-                ),
-            ]
-        )
-
     if has_aa:
         lines.extend(["", "---", "*Source: Artificial Analysis (artificialanalysis.ai)*"])
-
     return "\n".join(lines) + "\n"

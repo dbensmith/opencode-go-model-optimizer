@@ -9,28 +9,40 @@ from opencode_go_model_optimizer.formatters.markdown import (
     render_provenance_line,
 )
 
-from .common import _normalize_site_url, _site_file
+from .common import (
+    _normalize_site_url,
+    _site_file,
+    build_models_rows,
+    render_models_table,
+    stale_banner,
+)
 
 
 def render_data_markdown(
+    select_payload: dict[str, Any],
+    rank_models: list[dict[str, Any]] | None = None,
     site_url: str | None = None,
-    provenance: dict[str, Any] | None = None,
     run_url: str | None = None,
-    *,
-    pareto_ok: bool = True,
-    allowance_select_payload: dict[str, Any] | None = None,
+    snapshot_payload: dict[str, Any] | None = None,
 ) -> str:
-    """Render the data index page linking every artifact published to GitHub Pages."""
+    """Render the data index page, including the status of every catalogue model."""
     site_base = _normalize_site_url(site_url)
-    lines = [
-        "# OpenCode Go Model Optimizer — All Data & Other Choices",
-        "",
-        "This page indexes every artifact published by the latest optimizer run. Use it to",
-        "inspect the models that were **not** selected, the fallback chains for each plan, and",
-        "the normalized data collected from every ingest source.",
-        "",
-    ]
-    if provenance:
+    provenance = {
+        key: select_payload.get(key)
+        for key in ("generated_at", "opencode_fetched_at", "intelligence_fetched_at")
+    }
+    lines = stale_banner(select_payload, snapshot_payload)
+    lines.extend(
+        [
+            "# OpenCode Go Model Optimizer — All Data & Other Choices",
+            "",
+            "This page indexes every artifact published by the latest optimizer run. It includes",
+            "the status of **every** model in the catalogue: selected, eligible but not selected,",
+            "and excluded, with its reason.",
+            "",
+        ]
+    )
+    if any(provenance.values()):
         lines.append(f"- {render_provenance_line(provenance, code=True)}")
     if run_url:
         lines.append(f"- **Workflow Run**: {run_url}")
@@ -48,91 +60,40 @@ def render_data_markdown(
         ],
         ["[Documentation & CLI usage](usage.md)", "How to run the optimizer yourself"],
     ]
-    artifact_rows: list[list[str]] = []
-    if pareto_ok:
-        artifact_rows.extend(
-            [
-                [
-                    "[pareto/select.json](pareto/select.json ':ignore')",
-                    "Pareto `select --format json --explain` payload (no fallback)",
-                ],
-                [
-                    "[pareto/rank.json](pareto/rank.json ':ignore')",
-                    "Every model ranked by Pareto efficiency",
-                ],
-                [
-                    "[pareto/plans/go.json](pareto/plans/go.json ':ignore')",
-                    "Pareto `go` plan top-3 choices per tier",
-                ],
-                [
-                    "[pareto/plans/go-plus.json](pareto/plans/go-plus.json ':ignore')",
-                    "Pareto `go-plus` plan top-3 choices per tier",
-                ],
-                [
-                    "[pareto/plans/go-teams.json](pareto/plans/go-teams.json ':ignore')",
-                    "Pareto `go-teams` plan top-3 choices per tier",
-                ],
-                [
-                    "[pareto/table.txt](pareto/table.txt ':ignore')",
-                    "Pareto human-readable ASCII table output",
-                ],
-            ]
-        )
-    else:
-        artifact_rows.append(
-            [
-                "[pareto/error.txt](pareto/error.txt ':ignore')",
-                "Pareto failure log (Artificial Analysis unavailable; no fallback used)",
-            ]
-        )
-    artifact_rows.extend(
+    artifact_rows = [
         [
-            [
-                "[allowance/select.json](allowance/select.json ':ignore')",
-                "Allowance `select --format json --explain` payload",
-            ],
-            [
-                "[allowance/rank.json](allowance/rank.json ':ignore')",
-                "Every model ranked by allowance and price heuristic",
-            ],
-            [
-                "[allowance/plans/go.json](allowance/plans/go.json ':ignore')",
-                "Allowance `go` plan top-3 choices per tier",
-            ],
-            [
-                "[allowance/plans/go-plus.json](allowance/plans/go-plus.json ':ignore')",
-                "Allowance `go-plus` plan top-3 choices per tier",
-            ],
-            [
-                "[allowance/plans/go-teams.json](allowance/plans/go-teams.json ':ignore')",
-                "Allowance `go-teams` plan top-3 choices per tier",
-            ],
-            [
-                "[allowance/table.txt](allowance/table.txt ':ignore')",
-                "Allowance human-readable ASCII table output",
-            ],
-        ]
-    )
-    artifact_rows.extend(
+            "[select.json](select.json ':ignore')",
+            "Consumer `select --format json --explain --top-n 3` payload",
+        ],
+        ["[rank.json](rank.json ':ignore')", "Every model ranked by Pareto efficiency"],
+        ["[models.json](models.json ':ignore')", "Status and AA ranking of every catalogue model"],
+        ["[plans/go.json](plans/go.json ':ignore')", "`go` plan top-3 choices per tier"],
         [
-            [
-                "[free-matrix.json](free-matrix.json ':ignore')",
-                "Free-tier picks under every privacy/region flag combination",
-            ],
-            [
-                "[snapshot.json](snapshot.json ':ignore')",
-                "Normalized ingest snapshot: catalogue, docs pricing/privacy/request estimates, models.dev metadata, and Artificial Analysis benchmarks when enabled",
-            ],
-            [
-                "[full-output.txt](full-output.txt ':ignore')",
-                "Full stdout/stderr from the optimizer script",
-            ],
-            [
-                "[fetch-log.txt](fetch-log.txt ':ignore')",
-                "Ingest warnings and provenance messages from the snapshot fetch",
-            ],
-        ]
-    )
+            "[plans/go-plus.json](plans/go-plus.json ':ignore')",
+            "`go-plus` plan top-3 choices per tier",
+        ],
+        [
+            "[plans/go-teams.json](plans/go-teams.json ':ignore')",
+            "`go-teams` plan top-3 choices per tier",
+        ],
+        ["[table.txt](table.txt ':ignore')", "Human-readable ASCII table output"],
+        [
+            "[free-matrix.json](free-matrix.json ':ignore')",
+            "Free-tier picks under every privacy/region flag combination",
+        ],
+        [
+            "[snapshot.json](snapshot.json ':ignore')",
+            "Normalized ingest snapshot: catalogue, docs pricing/privacy/request estimates, models.dev metadata, and Artificial Analysis benchmarks when enabled",
+        ],
+        [
+            "[full-output.txt](full-output.txt ':ignore')",
+            "Full stdout/stderr from the optimizer script",
+        ],
+        [
+            "[fetch-log.txt](fetch-log.txt ':ignore')",
+            "Ingest warnings and provenance messages from the snapshot fetch",
+        ],
+    ]
     chart_rows = [
         [
             "[pareto-frontier.svg](charts/pareto-frontier.svg ':ignore')",
@@ -166,7 +127,7 @@ def render_data_markdown(
         [
             "Artificial Analysis",
             "IQ, engineering capability, output speed",
-            "Only when `AA_API_KEY` is configured; always attributed",
+            "Only when benchmarks are available; always attributed",
         ],
     ]
 
@@ -193,39 +154,25 @@ def render_data_markdown(
             "The normalized snapshot records the URL, HTTP status, fetch time, sha256, and byte length",
             "for each source. Raw response bodies are never published.",
             "",
+            "## All models in the catalogue",
+            "",
+            f"Every model found in the catalogue for plan `{select_payload.get('plan', 'go')}`, "
+            "including models with no AA ranking. A machine-readable copy is published as `models.json`.",
+            "",
+            *render_models_table(
+                build_models_rows(select_payload, rank_models or [], snapshot_payload)
+            ),
+            "",
         ]
     )
-    if allowance_select_payload is not None and "excluded" in allowance_select_payload:
-        excluded = allowance_select_payload["excluded"] or []
-        excluded_rows = [
-            [f"`{item['model_id']}`", "; ".join(item["reasons"])] for item in excluded
-        ] or [["None", "All models are eligible"]]
-        plan = allowance_select_payload.get("plan", "go")
-        lines.extend(
-            [
-                "",
-                "## Excluded models",
-                "",
-                f"Allowance selection for plan `{plan}`.",
-                "",
-                *render_markdown_table(["Model", "Reason"], excluded_rows),
-                "",
-            ]
-        )
     if site_base:
-        quick_links = ["## Quick links", ""]
-        if pareto_ok:
-            quick_links.append(
-                f"- **Pareto ranked catalog**: {_site_file(site_base, 'pareto/rank.json')}"
-            )
-        quick_links.append(
-            f"- **Allowance ranked catalog**: {_site_file(site_base, 'allowance/rank.json')}"
-        )
-        quick_links.extend(
-            [
-                f"- **Raw normalized snapshot**: {_site_file(site_base, 'snapshot.json')}",
-                "",
-            ]
-        )
+        quick_links = [
+            "## Quick links",
+            "",
+            f"- **Ranked catalog**: {_site_file(site_base, 'rank.json')}",
+            f"- **All models with status**: {_site_file(site_base, 'models.json')}",
+            f"- **Raw normalized snapshot**: {_site_file(site_base, 'snapshot.json')}",
+            "",
+        ]
         lines.extend(quick_links)
     return "\n".join(lines).rstrip() + "\n"

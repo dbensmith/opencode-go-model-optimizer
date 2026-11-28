@@ -57,7 +57,7 @@ from opencode_go_model_optimizer.ingest.snapshot import (
     save_snapshot,
 )
 from opencode_go_model_optimizer.timestamps import format_timestamp
-from tests.conftest import FIXTURES_DIR, TEST_CONSOLE_PROFILES
+from tests.conftest import FIXTURES_DIR, TEST_CONSOLE_PROFILES, isolated_env
 from tests.factories import make_model
 
 
@@ -677,7 +677,7 @@ def test_fetch_and_build_snapshot_benchmark_matching_by_id_and_name():
             "opencode_go_model_optimizer.ingest.snapshot.fetch_models_dev",
             return_value={},
         ),
-        patch.dict("os.environ", {"AA_API_KEY": "k"}, clear=True),
+        patch.dict("os.environ", isolated_env(AA_API_KEY="k"), clear=True),
     ):
         snap = fetch_and_build_snapshot(plan="go")
         by_id = {m.id: m for m in snap.models}
@@ -1986,3 +1986,66 @@ def test_fetch_and_build_snapshot_uses_and_populates_aa_cache(tmp_path):
         assert snap_cool.metadata.benchmark_stats["cooldown_active"] is True
         assert snap_cool.metadata.benchmark_stats["requests"] == 0
         assert snap_cool.intelligence_fetched_at is None
+
+
+def test_failed_aa_fetch_serves_cache_of_any_age(tmp_path, capsys):
+    """Stale-if-error: a failed refresh uses the last cached benchmarks, however old."""
+    from opencode_go_model_optimizer.ingest.artificial_analysis import save_cached_aa_benchmarks
+
+    model = make_model("snap-m", name="Snap Model", output=2.0, plan_allowances={"go": 50.0})
+    aa_data = {"snapmodel": {"iq": 70.0, "coding": 65.0, "tps": 80.0}}
+    stale_at = format_timestamp(datetime.now(UTC) - timedelta(days=9))
+    save_cached_aa_benchmarks(aa_data, fetched_at=stale_at)
+
+    def fake_fetch(api_key, client=None, errors=None, stats=None):
+        if errors is not None:
+            errors.append("Artificial Analysis returned HTTP 429")
+        return {}
+
+    with (
+        patch.dict(os.environ, isolated_env(AA_API_KEY="k"), clear=True),
+        patch("opencode_go_model_optimizer.ingest.snapshot.fetch_catalogue", return_value=[model]),
+        patch("opencode_go_model_optimizer.ingest.snapshot.fetch_docs_mdx", return_value=""),
+        patch("opencode_go_model_optimizer.ingest.snapshot.fetch_models_dev", return_value={}),
+        patch(
+            "opencode_go_model_optimizer.ingest.snapshot.fetch_aa_benchmarks",
+            side_effect=fake_fetch,
+        ),
+    ):
+        snap = fetch_and_build_snapshot(plan="go", aa_cache_ttl=3600)
+
+    assert snap.metadata.benchmark_source == "aa_stale"
+    assert snap.metadata.benchmark_error == "Artificial Analysis returned HTTP 429"
+    assert snap.intelligence_fetched_at == stale_at
+    assert snap.models[0].aa_iq == 70.0
+    err = capsys.readouterr().err
+    assert "warning: Artificial Analysis fetch failed; using cached benchmarks" in err
+    assert stale_at in err and "HTTP 429" in err and "old)" in err
+
+
+def test_failed_aa_fetch_without_cache_has_no_benchmarks(capsys):
+    """With no cached benchmarks at all, a failed refresh yields no AA data."""
+    model = make_model("snap-m", name="Snap Model", output=2.0, plan_allowances={"go": 50.0})
+
+    def fake_fetch(api_key, client=None, errors=None, stats=None):
+        if errors is not None:
+            errors.append("Artificial Analysis returned HTTP 401")
+        return {}
+
+    with (
+        patch.dict(os.environ, isolated_env(AA_API_KEY="k"), clear=True),
+        patch("opencode_go_model_optimizer.ingest.snapshot.fetch_catalogue", return_value=[model]),
+        patch("opencode_go_model_optimizer.ingest.snapshot.fetch_docs_mdx", return_value=""),
+        patch("opencode_go_model_optimizer.ingest.snapshot.fetch_models_dev", return_value={}),
+        patch(
+            "opencode_go_model_optimizer.ingest.snapshot.fetch_aa_benchmarks",
+            side_effect=fake_fetch,
+        ),
+    ):
+        snap = fetch_and_build_snapshot(plan="go", aa_cache_ttl=3600)
+
+    assert snap.metadata.benchmark_source == "none"
+    assert snap.metadata.benchmark_error == "Artificial Analysis returned HTTP 401"
+    assert snap.intelligence_fetched_at is None
+    assert all(m.aa_iq is None for m in snap.models)
+    assert any("HTTP 401" in w for w in snap.warnings)

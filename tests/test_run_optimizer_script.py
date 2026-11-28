@@ -89,8 +89,7 @@ exit 99
     recorded = uv_log.read_text(encoding="utf-8")
     assert "AA_API_KEY=env-secret-key" in recorded
     assert (
-        "ARGS=run opencode-go-model-optimizer select --mode pareto --format table --explain --plan go"
-        in recorded
+        "ARGS=run opencode-go-model-optimizer select --format table --explain --plan go" in recorded
     )
 
 

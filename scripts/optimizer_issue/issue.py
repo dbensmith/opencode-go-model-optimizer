@@ -21,7 +21,6 @@ from opencode_go_model_optimizer.formatters.markdown import (
     render_provenance_line,
     sanitize_mermaid_id,
 )
-from opencode_go_model_optimizer.ingest.models import PLANS
 from opencode_go_model_optimizer.numbers import finite_float
 from opencode_go_model_optimizer.timestamps import read_provenance
 
@@ -36,6 +35,7 @@ from .common import (
     _site_file,
     _site_page,
     _tier_pick_id,
+    stale_banner,
 )
 
 
@@ -108,7 +108,6 @@ def _render_allowance_xychart(
 
 def _render_visual_tier_summary(
     plan: str,
-    mode: str,
     ordered_tiers: list[str],
     explanations: dict[str, Any],
     tiers: dict[str, Any],
@@ -124,7 +123,7 @@ def _render_visual_tier_summary(
         "",
         "#### Visual Tier Summary",
         "",
-        *render_mermaid_flowchart([("Root", f"{plan} ({mode})")], edges),
+        *render_mermaid_flowchart([("Root", plan)], edges),
     ]
 
     has_benchmarks = any(_has_benchmarks(explanations.get(t, {}) or {}) for t in ordered_tiers)
@@ -133,37 +132,27 @@ def _render_visual_tier_summary(
         for t in ordered_tiers
         for k in ("quota_burn_pct", "monthly_allowance")
     )
-
     if has_benchmarks:
         lines.extend(_render_benchmark_xychart(ordered_tiers, explanations, tiers))
     elif has_burn_or_allow:
         lines.extend(_render_allowance_xychart(ordered_tiers, explanations, tiers))
-
     return lines
 
 
 def _render_tier_explanations(
-    mode: str,
-    ordered_tiers: list[str],
-    explanations: dict[str, Any],
-    tiers: dict[str, Any],
+    ordered_tiers: list[str], explanations: dict[str, Any], tiers: dict[str, Any]
 ) -> list[str]:
-    lines = ["", "### Update Explanation", ""]
-    if mode == "pareto":
-        lines.append(
-            "Selected in **Pareto mode** using Bidirectional Pareto Efficiency (BPE) "
-            "over Artificial Analysis benchmarks vs. monthly quota burn. Only Pareto-optimal "
-            "models are eligible: `heavy` is the value winner among frontier models within "
-            "10% of the best quality, `balanced` the value winner among models at least 60% "
-            "as capable as the best, and `light` the lowest-burn frontier model; tiers may "
-            "share a model. Plus the newest eligible zero-cost `free` model."
-        )
-    else:
-        lines.append(
-            f"Selected in **{mode} mode** ranking active eligible models by published plan "
-            "allowance, effective output token cost, release recency, and context window."
-        )
-
+    lines = [
+        "",
+        "### Update Explanation",
+        "",
+        "Selected with Bidirectional Pareto Efficiency (BPE) over Artificial Analysis "
+        "benchmarks vs. monthly quota burn. Only Pareto-optimal models are eligible: "
+        "`heavy` is the value winner among frontier models within 10% of the best quality, "
+        "`balanced` the value winner among models at least 60% as capable as the best, and "
+        "`light` the lowest-burn frontier model; tiers may share a model. Plus the newest "
+        "eligible zero-cost `free` model.",
+    ]
     for tier in ordered_tiers:
         ex = explanations.get(tier) or {}
         model_id = _tier_pick_id(tier, explanations, tiers)
@@ -207,97 +196,42 @@ def _render_tier_explanations(
     return lines
 
 
-def _render_method_selection_body(
-    mode: str,
-    payload: dict[str, Any],
-    rank_models: list[dict[str, Any]],
-    plan: str,
-) -> tuple[list[str], bool]:
-    """Render one successful method's selections, visuals, explanations, and catalog."""
-    label = mode.title()
-    explanations = payload.get("explanations") or {}
-    tiers = payload.get("tiers") or {}
-    ordered = _ordered_tiers(explanations, tiers)
-    table, saw_aa = _render_select_json_table(payload, include_aa=mode == "pareto")
-    lines = [
-        "",
-        f"### {label} Method Selections (`--mode {mode}`, no fallback)",
-        "",
-        *table,
-    ]
-    lines.extend(_render_visual_tier_summary(plan, mode, ordered, explanations, tiers))
-    lines.extend(_render_tier_explanations(mode, ordered, explanations, tiers))
-    if rank_models:
-        lines.extend(
-            [
-                "",
-                *_render_full_catalog_section(
-                    f"#### {label} Full Comparison Catalog (`rank --mode {mode}`)",
-                    rank_models,
-                    command=f"rank --mode {mode}",
-                ),
-            ]
-        )
-    return lines, saw_aa
-
-
-def _method_artifact_rows(site_base: str, method: str) -> list[list[str]]:
-    """Build the published selection, catalog, and per-plan links for one method."""
-    label = method.title()
+def _published_artifacts_section(site_base: str) -> list[str]:
+    """Build the single-method list of every artifact published on Pages."""
     plan_links = " | ".join(
-        f"[{plan}]({_site_file(site_base, f'{method}/plans/{plan}.json')})" for plan in PLANS
+        f"[{plan}]({_site_file(site_base, f'plans/{plan}.json')})"
+        for plan in ("go", "go-plus", "go-teams")
     )
-    return [
-        [
-            f"{label} selection JSON",
-            f"[{method}/select.json]({_site_file(site_base, f'{method}/select.json')})",
-        ],
-        [
-            f"{label} ranked catalog (all models)",
-            f"[{method}/rank.json]({_site_file(site_base, f'{method}/rank.json')})",
-        ],
-        [f"{label} `go` / `go-plus` / `go-teams` top-3 choices", plan_links],
-    ]
-
-
-def _render_dual_published_artifacts_section(site_base: str, *, pareto_ok: bool) -> list[str]:
     rows = [
         [
             "Live analysis, Pareto frontier & multi-plan fallbacks",
             f"[Open page]({_site_page(site_base, 'analysis')})",
         ],
-        ["Complete data index", f"[Open page]({_site_page(site_base, 'data')})"],
-    ]
-    if pareto_ok:
-        rows.extend(_method_artifact_rows(site_base, "pareto"))
-    else:
-        rows.append(
-            [
-                "Pareto failure log",
-                f"[pareto/error.txt]({_site_file(site_base, 'pareto/error.txt')})",
-            ]
-        )
-    rows.extend(_method_artifact_rows(site_base, "allowance"))
-    rows.extend(
+        ["Complete data index & all-models table", f"[Open page]({_site_page(site_base, 'data')})"],
+        ["Consumer selection JSON", f"[select.json]({_site_file(site_base, 'select.json')})"],
+        ["Ranked catalog (all models)", f"[rank.json]({_site_file(site_base, 'rank.json')})"],
         [
-            [
-                "Free-tier choices across privacy/region flags",
-                f"[free-matrix.json]({_site_file(site_base, 'free-matrix.json')})",
-            ],
-            [
-                "Normalized ingest snapshot from every source",
-                f"[snapshot.json]({_site_file(site_base, 'snapshot.json')})",
-            ],
-            [
-                "Full script output (stdout/stderr)",
-                f"[full-output.txt]({_site_file(site_base, 'full-output.txt')})",
-            ],
-            [
-                "Ingest warnings & provenance log",
-                f"[fetch-log.txt]({_site_file(site_base, 'fetch-log.txt')})",
-            ],
-        ]
-    )
+            "Status of every catalogue model",
+            f"[models.json]({_site_file(site_base, 'models.json')})",
+        ],
+        ["`go` / `go-plus` / `go-teams` top-3 choices", plan_links],
+        [
+            "Free-tier choices across privacy/region flags",
+            f"[free-matrix.json]({_site_file(site_base, 'free-matrix.json')})",
+        ],
+        [
+            "Normalized ingest snapshot",
+            f"[snapshot.json]({_site_file(site_base, 'snapshot.json')})",
+        ],
+        [
+            "Full script output (stdout/stderr)",
+            f"[full-output.txt]({_site_file(site_base, 'full-output.txt')})",
+        ],
+        [
+            "Ingest warnings & provenance log",
+            f"[fetch-log.txt]({_site_file(site_base, 'fetch-log.txt')})",
+        ],
+    ]
     return [
         "",
         "### Other Choices & Published Data",
@@ -308,141 +242,66 @@ def _render_dual_published_artifacts_section(site_base: str, *, pareto_ok: bool)
     ]
 
 
-def render_dual_issue_markdown(
-    pareto_payload: dict[str, Any] | None,
-    allowance_payload: dict[str, Any],
+def render_issue_markdown(
+    select_payload: dict[str, Any],
+    rank_models: list[dict[str, Any]] | None = None,
     *,
-    pareto_rank_models: list[dict[str, Any]] | None = None,
-    allowance_rank_models: list[dict[str, Any]] | None = None,
-    pareto_error: str = "",
     script_output: str = "",
     run_url: str | None = None,
     site_url: str | None = None,
     snapshot_payload: dict[str, Any] | None = None,
 ) -> str:
-    """Render the Actions summary and Docsify README for both methods without fallback."""
+    """Render the Actions summary and Docsify README for the Pareto-only pipeline."""
     site_base = _normalize_site_url(site_url)
-    primary = pareto_payload or allowance_payload
-    plan = primary.get("plan", "go")
-    stamps = read_provenance(primary)
-    snap_info = primary.get("snapshot") or {}
-    snap_meta = (snapshot_payload or {}).get("metadata") or {}
-    snap_source = snap_info.get("source", "file")
-    benchmark_source = snap_meta.get("benchmark_source") or snap_info.get(
-        "benchmark_source", "none"
+    plan = select_payload.get("plan", "go")
+    stamps = read_provenance(select_payload)
+    snap_info = select_payload.get("snapshot") or {}
+    benchmark_source = snap_info.get("benchmark_source", "none")
+
+    lines = stale_banner(select_payload, snapshot_payload)
+    lines.extend(
+        [
+            "## OpenCode Go Model Optimizer — Latest Tier Selections",
+            "",
+            f"- {render_provenance_line(stamps, code=True)}",
+            f"- **Plan**: `{plan}` | **Snapshot**: `{snap_info.get('source', 'file')}` "
+            f"| **Benchmarks**: `{benchmark_source}`",
+        ]
     )
-    benchmark_error = snap_meta.get("benchmark_error") or snap_info.get("benchmark_error")
-
-    pareto_ok = pareto_payload is not None
-
-    lines = [
-        "## OpenCode Go Model Optimizer — Latest Tier Selections",
-        "",
-        f"- {render_provenance_line(stamps, code=True)}",
-        f"- **Plan**: `{plan}` | **Snapshot**: `{snap_source}` | **Benchmarks**: `{benchmark_source}`",
-        f"- **Pareto method (`--mode pareto`, no fallback)**: "
-        f"{'**SUCCEEDED**' if pareto_ok else '**FAILED** (no fallback used)'}",
-        "- **Allowance method (`--mode allowance`, no fallback)**: **SUCCEEDED**",
-    ]
     if run_url:
         lines.append(f"- **Workflow Run**: {run_url}")
     if site_base:
         lines.append(f"- **GitHub Pages**: {site_base}")
         lines.append(f"- **All data & other choices**: {_site_page(site_base, 'data')}")
 
-    if not pareto_ok:
-        detail = benchmark_error or (
-            pareto_error.strip().splitlines()[-1] if pareto_error.strip() else ""
-        )
-        suffix = f": `{detail}`" if detail else "."
+    lines.extend(_format_settings_lines(select_payload))
+
+    explanations = select_payload.get("explanations") or {}
+    tiers = select_payload.get("tiers") or {}
+    ordered = _ordered_tiers(explanations, tiers)
+    table, saw_aa = _render_select_json_table(select_payload, include_aa=True)
+    lines.extend(["", "### Tier Selections", "", *table])
+    lines.extend(_render_visual_tier_summary(plan, ordered, explanations, tiers))
+    lines.extend(_render_tier_explanations(ordered, explanations, tiers))
+
+    if rank_models:
         lines.extend(
             [
                 "",
-                "> [!CAUTION]",
-                f"> **Artificial Analysis / Pareto calculation FAILED (no fallback used)**{suffix}",
-                "> Both methods are published below so the Artificial Analysis failure is immediately visible.",
+                *_render_full_catalog_section(
+                    "### Full Comparison Catalog (`rank`)", rank_models, command="rank"
+                ),
             ]
         )
-
-    # Side-by-side method comparison table
-    a_tiers = allowance_payload.get("tiers") or {}
-    a_ex = allowance_payload.get("explanations") or {}
-    p_tiers = (pareto_payload or {}).get("tiers") or {}
-    p_ex = (pareto_payload or {}).get("explanations") or {}
-    comp_tiers = _ordered_tiers(a_ex, a_tiers)
-    comp_rows: list[list[str]] = []
-    for tier in comp_tiers:
-        a_pick = _tier_pick_id(tier, a_ex, a_tiers)
-        if pareto_ok:
-            p_pick = _tier_pick_id(tier, p_ex, p_tiers)
-            match_str = "Same" if p_pick == a_pick else "Different"
-            p_cell = f"`{p_pick}`"
-        else:
-            p_cell = "FAILED (no fallback)"
-            match_str = "-"
-        comp_rows.append([f"**{tier}**", p_cell, f"`{a_pick}`", match_str])
-    lines.extend(
-        [
-            "",
-            "### Method Comparison",
-            "",
-            *render_markdown_table(
-                [
-                    "Tier",
-                    "Pareto Pick (AA Benchmarks)",
-                    "Allowance Pick (Plan Pricing)",
-                    "Match",
-                ],
-                comp_rows,
-            ),
-        ]
-    )
-
-    settings = primary.get("settings") or {}
-    if settings:
-        lines.extend(_format_settings_lines(primary))
-
-    has_aa_data = False
-    if pareto_ok and pareto_payload is not None:
-        pareto_lines, saw_aa = _render_method_selection_body(
-            "pareto", pareto_payload, pareto_rank_models or [], plan
-        )
-        has_aa_data = benchmark_source in ("aa_live", "aa_cache") or saw_aa
-        lines.extend(pareto_lines)
-    else:
-        lines.extend(
-            [
-                "",
-                "### Pareto Method Selections (`--mode pareto`, no fallback)",
-                "",
-                "Pareto selection failed because Artificial Analysis benchmarks were unavailable and fallback is disabled.",
-            ]
-        )
-        err_block = render_details_block(
-            "Pareto error output",
-            pareto_error or benchmark_error or "Pareto calculation failed (no stderr captured).",
-            open_by_default=True,
-        )
-        if err_block:
-            lines.extend(["", *err_block])
-
-    allowance_lines, _ = _render_method_selection_body(
-        "allowance", allowance_payload, allowance_rank_models or [], plan
-    )
-    lines.extend(allowance_lines)
 
     if site_base:
-        lines.extend(_render_dual_published_artifacts_section(site_base, pareto_ok=pareto_ok))
+        lines.extend(_published_artifacts_section(site_base))
 
-    script_details = render_details_block(
-        "<code>optimizer</code> full output",
-        script_output,
-        open_by_default=not pareto_ok,
-    )
+    script_details = render_details_block("<code>optimizer</code> full output", script_output)
     if script_details:
         lines.extend(["", "### Full Script Output", "", *script_details])
 
-    if pareto_ok and has_aa_data:
+    has_aa_data = benchmark_source in ("aa_live", "aa_cache") or saw_aa
+    if has_aa_data:
         lines.extend(["", "---", "*Source: Artificial Analysis (artificialanalysis.ai)*"])
-
     return "\n".join(lines) + "\n"

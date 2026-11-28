@@ -11,13 +11,13 @@ Consumers such as OpenCode or Paseo profile tooling can read the CLI's JSON from
 - **Site:** <https://dbensmith.github.io/opencode-go-model-optimizer/>
 - **Endpoint:** <https://dbensmith.github.io/opencode-go-model-optimizer/select.json>
 
-`select.json` contains the public `go` plan selection payload. Read `tiers` for model IDs, `names` for display names, and `fallbacks` for optional ordered candidate chains. Paid picks always use Artificial Analysis benchmarks; if eligible paid AA data is missing or fails, selection exits non-zero.
+`select.json` contains the public `go` plan selection payload. Read `tiers` for model IDs, `names` for display names, and `fallbacks` for optional ordered candidate chains. Paid picks always use Artificial Analysis benchmarks. A failed refresh falls back to cached benchmarks of any age (`benchmark_source: "aa_stale"`), so the picks keep serving with a clearly marked stale-intelligence banner; the optimizer only fails when no AA data exists at all.
 
 ```bash
 curl -s https://dbensmith.github.io/opencode-go-model-optimizer/select.json | jq '{tiers, names, fallbacks}'
 ```
 
-The same site also publishes per-plan JSON, `snapshot.json`, and the human-readable analysis and data pages.
+The same site also publishes `rank.json`, `models.json` (the status and AA-ranking flag of every catalogue model), per-plan JSON, `snapshot.json`, and the human-readable analysis and data pages.
 
 ---
 
@@ -102,7 +102,7 @@ Consumers (such as agent orchestrators, developer tools, CI workflows, or config
 
 Paid tiers always use Artificial Analysis benchmarks (Intelligence & Engineering capability indices) against monthly quota burn with Bidirectional Pareto Efficiency (BPE). Only Pareto-optimal models are eligible: `heavy` is the value winner among frontier models within 10% of the best quality, `balanced` the value winner among models at least 60% as capable as the best, and `light` the lowest-burn frontier model. Tiers may share a model.
 
-The `free` tier remains a benchmark-independent heuristic. If no eligible paid model has AA data, `select`, `rank`, and `diff` exit non-zero with an error instead of using another ranking method.
+The `free` tier remains a benchmark-independent heuristic. If a live benchmark fetch fails, cached benchmarks of any age are used and every output marks the intelligence data as stale. If no AA data exists at all, `select`, `rank`, and `diff` exit non-zero with an error instead of using another ranking method.
 
 ```mermaid
 flowchart TD
@@ -293,9 +293,11 @@ uvx opencode-go-model-optimizer select --format json
   `snapshot.benchmark_source` says where the AA benchmark values (`aa_iq`, `aa_coding`,
   `speed_tps`) came from: `aa_live` (fetched with your own `AA_API_KEY`), `aa_cache`
   (loaded from the local AA benchmark cache via `--aa-cache-ttl`, which defaults to 24 hours),
-  or `none`. When an AA fetch fails, `snapshot.benchmark_error` records the reason (e.g. HTTP
-  429 and reset time), and `snapshot.benchmark_stats` records non-sensitive request and
-  remaining-quota telemetry (also printed on stderr). Persisted 429 cooldown state
+  `aa_stale` (a failed live fetch fell back to cached benchmarks of any age), or `none`.
+  A stale fallback prints a loud stderr warning with the error and the cached data's age.
+  `snapshot.benchmark_error` records the reason (e.g. HTTP 429 and reset time), and
+  `snapshot.benchmark_stats` records non-sensitive request and remaining-quota telemetry.
+  Persisted 429 cooldown state
   (`aa-ratelimit.json`) short-circuits repeat calls before the reset window with 0 HTTP requests,
   and mid-pagination quota checks abort incomplete page sequences before exhausting remaining
   quota.
@@ -303,9 +305,11 @@ uvx opencode-go-model-optimizer select --format json
   Global/paid-training/free-training flags, retention/ZDR, context/output/cost/burn filters,
   skip list and tier pins. The step summary, PR comments and GitHub Pages data page render it under
   **Run Settings**.
-  `select --format json --explain` also includes a top-level `excluded` list with each
-  ineligible model's ID and reasons. The Docsify data page renders these as an
-  **Excluded models** table.
+  `select --format json --explain` also includes a top-level `excluded` list of dropped models
+  and their reasons. Combined with `explanations`, `fallbacks` and the rank JSON, the Docsify
+  data page renders an **All models in the catalogue** table covering every model: selected,
+  eligible but unselected (with a reason), excluded, and flagged when it has no AA ranking.
+  The same data is published as `models.json`.
   `--format table` (the default for `rank`) and `--format json` are also available.
 
 - **`rank`**: Produces a ranked comparison of every model in the catalog. Table output is the default:
@@ -355,10 +359,11 @@ uvx opencode-go-model-optimizer select --format json
 flowchart LR
     subgraph W1["run-optimizer.yml (1Password Pareto Optimizer)"]
         CRON2["8-Hourly Schedule (07:00, 15:00, 23:00 UTC)"] --> OP2["Load AA_API_KEY via 1Password Service Account"]
-        OP2 --> OPT2["run-optimizer.sh (Pareto & Benchmarks)"]
+        OP2 --> OPT2["Fetch snapshot & run Pareto select/rank"]
         OPT2 --> RENDER2["scripts/render_optimizer_issue.py"]
         RENDER2 --> SUMMARY2["Append optimizer output to Actions step summary"]
         RENDER2 --> ARTIFACT2["Upload docs-site Artifact"]
+        OPT2 --> MON2["monitor-aa: track stale AA in one issue"]
     end
 
     subgraph W2["publish-pages.yml (Docsify Pages Publisher)"]
@@ -372,20 +377,17 @@ flowchart LR
 - **No source data is stored in this repository.** The repo ships no model catalogue, docs, pricing or benchmark snapshots, and the tests use synthetic fixtures with fictional models.
 - **Caches are consumer-maintained.** The tool writes a snapshot cache under `$XDG_CACHE_HOME/opencode-go-model-optimizer` (default `~/.cache/opencode-go-model-optimizer`) after each successful live fetch. Nothing is bundled or pre-populated; if you never fetch, there is no cache.
 - **Do it yourself.** Everything is fetched live from the public OpenCode catalogue, the OpenCode docs and models.dev on your machine. Use `fetch --out snapshot.json` to keep your own snapshot.
-- **Artificial Analysis** benchmarks are never committed to the repository. Run Optimizer publishes the CLI's JSON output, including AA-derived selections and metrics when available, to GitHub Pages (see [Consuming the results](#consuming-the-results-no-install-needed)); ranking requires your own key or a snapshot containing AA benchmarks.
+- **Artificial Analysis** benchmarks are never committed to the repository. Run Optimizer publishes the CLI's JSON output, including AA-derived selections and metrics when available, to GitHub Pages (see [Consuming the results](#consuming-the-results-no-install-needed)); ranking requires benchmarks from a key or the local cache.
 
 ### API keys
 
-Paid ranking requires a free Artificial Analysis key in `AA_API_KEY`; it stays on your machine and only your own runs use it. The free tier does not use AA data. When you display AA-derived values (`aa_iq`, `aa_coding`, `speed_tps`), attribute them: "Source: Artificial Analysis (artificialanalysis.ai)". `aa_coding` is taken from the `artificial_analysis_engineering_index` Capability Index. When AA lists multiple reasoning-effort rows for the same model family (`Max`, `High`, `Low`, `Non-reasoning`), the canonical flagship entry is matched rather than letting lower-effort variants overwrite it.
-
-### Breaking change: Pareto-only ranking
-
-Consumers must drop `--mode`/`--allow-fallback` and stop reading JSON `mode`, `method`, `fallback`, or `requested_mode`, settings `mode`/`allow_fallback`, `OPENCODE_MODEL_METHOD`/`OPENCODE_MODEL_FALLBACK`, GitHub outputs `method`/`fallback`, and the table calculation-method header. Provide eligible paid AA benchmarks through `AA_API_KEY` or a benchmark-containing snapshot; missing or failed AA data now exits non-zero. Plan allowance data remains for quota burn, and `--top-n` candidate chains remain available under their existing `fallbacks` keys.
+Paid ranking requires a free Artificial Analysis key in `AA_API_KEY`; it stays on your machine and only your own runs use it. The free tier does not use AA data. If a fresh fetch fails, cached benchmarks of any age are served and `benchmark_source` becomes `aa_stale` with a loud stderr warning; only a run with no AA data at all fails. When you display AA-derived values (`aa_iq`, `aa_coding`, `speed_tps`), attribute them: "Source: Artificial Analysis (artificialanalysis.ai)". `aa_coding` is taken from the `artificial_analysis_engineering_index` Capability Index. When AA lists multiple reasoning-effort rows for the same model family (`Max`, `High`, `Low`, `Non-reasoning`), the canonical flagship entry is matched rather than letting lower-effort variants overwrite it.
 
 ### Offline Usage
 
 - `--snapshot <file>` reads a local snapshot JSON and makes no network calls, so it works fully offline. Use it with your own `fetch` output.
 - When a live fetch fails, the tool uses your local cache (of any age, ignoring the TTL) and prints a warning with the cache's `opencode_fetched_at` and age to stderr. The JSON `snapshot.source` field reports `stale-cache` in that case. If there is no cache it fails with an error suggesting `--snapshot` or `fetch`.
+- Artificial Analysis uses the same stale-if-error policy: a fresh cache is used within `--aa-cache-ttl`; otherwise the CLI fetches live and, on failure, falls back to the last cached benchmarks of any age with `benchmark_source: aa_stale`, a stderr warning, and a banner on the published pages. With no benchmarks at all, `select`, `rank` and `diff` exit non-zero.
 - `--cache-ttl <seconds>` (or `OPENCODE_GO_CACHE_TTL`) serves a fresh-enough cache instead of fetching, for that many seconds. The default is `0` (always fetch).
 
 ### Shell / CI Usage
@@ -418,7 +420,7 @@ Add `--strict` to fail the job (exit `3`) if any tier comes back empty.
 The filter and optimization flags below apply to both `select` and `rank`. Flags marked *(`select` only)* are rejected by `rank`:
 
 - **`--plan {go,go-plus,go-teams}`**: OpenCode plan tier (default: `go`).
-- **`--aa-cache-ttl <seconds>`**: Cache TTL in seconds for Artificial Analysis benchmarks stored in `aa-benchmarks.json` (default: 86400 [24h], or `OPENCODE_GO_AA_CACHE_TTL`; pass `0` to force a live fetch). Accepted by `select`, `rank`, `diff`, and `fetch`.
+- **`--aa-cache-ttl <seconds>`**: Cache TTL in seconds for Artificial Analysis benchmarks stored in `aa-benchmarks.json` (default: 86400 [24h], or `OPENCODE_GO_AA_CACHE_TTL`; pass `0` to force a live fetch). A failed live fetch falls back to the last cached benchmarks of any age. Accepted by `select`, `rank`, `diff`, and `fetch`.
 - **`--snapshot <file>`**: Use a local snapshot JSON instead of fetching (see [Offline Usage](#offline-usage)).
 - **`-o, --output <file>`**: Write output to a file instead of stdout.
 - **`--profile {general,coding,reasoning,fast}`**: Workload profile adjusting token mix and benchmark weights (e.g. `coding` weights the AA Engineering capability index higher, `reasoning` weights Intelligence Index higher, `fast` rewards high TPS).
@@ -467,7 +469,7 @@ The filter and optimization flags below apply to both `select` and `rank`. Flags
 | Code | Meaning |
 | ---- | ------- |
 | 0 | Success |
-| 1 | Runtime error, including missing or failed eligible paid AA benchmark data |
+| 1 | Runtime error, including no AA benchmark data at all |
 | 2 | Usage error or `diff --fail-on-change` detected changes |
 | 3 | `select --strict` found an empty tier |
 | 130 | Interrupted |

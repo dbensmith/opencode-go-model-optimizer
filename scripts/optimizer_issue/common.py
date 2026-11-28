@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 from typing import Any
 
@@ -23,7 +24,7 @@ from opencode_go_model_optimizer.formatters.markdown import (
     render_run_settings_lines,
 )
 from opencode_go_model_optimizer.numbers import finite_float
-from opencode_go_model_optimizer.timestamps import read_provenance
+from opencode_go_model_optimizer.timestamps import format_age, read_provenance
 
 _RANKED_CATALOG_COLUMN_NAMES = (
     "Rank",
@@ -323,3 +324,146 @@ def _load_rank_models(path: str | None) -> list[dict[str, Any]]:
     if not isinstance(rank_data, dict):
         return []
     return rank_data.get("models") or []
+
+
+def stale_banner(
+    payload: dict[str, Any], snapshot_payload: dict[str, Any] | None = None
+) -> list[str]:
+    """Render a warning banner when the published picks use stale AA intelligence."""
+    snapshot = (snapshot_payload or {}).get("metadata") or {}
+    info = payload.get("snapshot") or snapshot
+    if info.get("benchmark_source") != "aa_stale":
+        return []
+    error = info.get("benchmark_error") or "Artificial Analysis fetch failed"
+    fetched = (
+        payload.get("intelligence_fetched_at")
+        or (snapshot_payload or {}).get("intelligence_fetched_at")
+        or info.get("intelligence_fetched_at")
+        or "unknown"
+    )
+    return [
+        "> [!WARNING]",
+        "> ## Intelligence rankings outdated",
+        f"> Artificial Analysis could not be refreshed: `{error}`.",
+        f"> Serving cached intelligence from `{fetched}` ({format_age(fetched)} old). "
+        "Tier picks are valid but based on stale intelligence data.",
+        "",
+    ]
+
+
+def _model_id(row: dict[str, Any]) -> str:
+    """Normalize a rank/snapshot model row to the full model id used by select output."""
+    model_id = str(row.get("full_id") or row.get("id") or "")
+    if not model_id:
+        return ""
+    return model_id if "/" in model_id else f"opencode-go/{model_id}"
+
+
+def _snapshot_models(snapshot_payload: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
+    """Index snapshot models by full id for catalogue-wide lookups."""
+    models = (snapshot_payload or {}).get("models") or []
+    return {_model_id(m): m for m in models if _model_id(m)}
+
+
+def _eligible_reason(
+    model_id: str,
+    rank_by_id: dict[str, dict[str, Any]],
+    selected_ids: set[str],
+) -> str:
+    """Explain why an eligible catalogue model was not chosen for any tier."""
+    row = rank_by_id.get(model_id) or {}
+    if row.get("is_pareto") is False:
+        return "dominated on the Pareto frontier"
+    if _has_benchmarks(row) is False:
+        return "no AA ranking; not eligible for a paid tier"
+    if row.get("is_zero_cost"):
+        return "not the newest eligible free model"
+
+    def rank_of(mid: str) -> float:
+        value = (rank_by_id.get(mid) or {}).get("rank")
+        return float(value) if isinstance(value, int) else math.inf
+
+    better = [mid for mid in selected_ids if mid != model_id and rank_of(mid) < rank_of(model_id)]
+    if better:
+        return f"outranked by `{min(better, key=rank_of)}`"
+    if selected_ids:
+        return f"outranked by `{sorted(selected_ids)[0]}`"
+    return "not selected"
+
+
+def build_models_rows(
+    select_payload: dict[str, Any],
+    rank_models: list[dict[str, Any]],
+    snapshot_payload: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    """Describe every catalogue model with its selection status and AA ranking.
+
+    Combines the select ``--explain`` payload (``tiers``, ``explanations``,
+    ``excluded``), the rank JSON and, when available, the normalized snapshot so
+    dropped and unranked models are named too.
+    """
+    tiers = select_payload.get("tiers") or {}
+    explanations = select_payload.get("explanations") or {}
+    excluded = {
+        str(item.get("model_id")): "; ".join(str(r) for r in item.get("reasons") or [])
+        for item in select_payload.get("excluded") or []
+    }
+    rank_by_id = {_model_id(m): m for m in rank_models if _model_id(m)}
+    snapshot_by_id = _snapshot_models(snapshot_payload)
+    selected: dict[str, list[str]] = {}
+    for tier, full_id in tiers.items():
+        if full_id:
+            selected.setdefault(str(full_id), []).append(tier)
+
+    model_ids = set(selected) | set(excluded) | set(rank_by_id)
+    if snapshot_payload is not None:
+        model_ids |= set(snapshot_by_id)
+
+    rows: list[dict[str, Any]] = []
+    for model_id in sorted(model_ids):
+        rank_row = rank_by_id.get(model_id) or {}
+        chosen_tier = next((t for t, mid in tiers.items() if mid == model_id), None)
+        ex = explanations.get(chosen_tier) or {}
+        snap_row = snapshot_by_id.get(model_id) or {}
+        aa = rank_row or snap_row or ex
+        if model_id in selected:
+            status = "selected"
+            reason = f"selected for {', '.join(selected[model_id])}"
+        elif model_id in excluded:
+            status = "dropped"
+            reason = excluded[model_id] or "excluded by filters"
+        else:
+            status = "eligible"
+            reason = _eligible_reason(model_id, rank_by_id, set(selected))
+        rows.append(
+            {
+                "model_id": model_id,
+                "name": rank_row.get("name") or ex.get("name") or snap_row.get("name") or "",
+                "status": status,
+                "tiers": selected.get(model_id, []),
+                "aa_ranking": bool(_has_benchmarks(aa)) if aa else None,
+                "rank": rank_row.get("rank"),
+                "reason": reason,
+            }
+        )
+    return rows
+
+
+def render_models_table(rows: list[dict[str, Any]]) -> list[str]:
+    """Render the all-models table as Markdown lines."""
+    table_rows = [
+        [
+            f"`{row['model_id']}`",
+            str(row["name"] or "-"),
+            row["status"],
+            ", ".join(row["tiers"]) or "-",
+            "yes" if row["aa_ranking"] else "unknown" if row["aa_ranking"] is None else "no",
+            str(row["rank"]) if row["rank"] is not None else "-",
+            row["reason"],
+        ]
+        for row in rows
+    ]
+    return render_markdown_table(
+        ["Model ID", "Name", "Status", "Tier(s)", "AA ranking", "Rank", "Why"],
+        table_rows,
+    )

@@ -1,0 +1,130 @@
+#!/usr/bin/env python3
+"""Maintain the single GitHub issue that tracks Artificial Analysis failures.
+
+Runs from run-optimizer.yml on push/schedule/dispatch only. The issue is opened
+or updated while intelligence data is stale or unavailable, and closed with a
+comment once a run reports healthy live or cached AA benchmarks. Every command
+is best-effort: the optimizer run must stay green regardless of this script.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from datetime import UTC, datetime
+
+LABEL = "aa-failure"
+TITLE = "Artificial Analysis intelligence data is stale"
+STARTED_MARKER = "**Started failing**:"
+HEALTHY_SOURCES = {"aa_live", "aa_cache"}
+
+
+def _gh(*args: str, body: str | None = None) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(["gh", *args], input=body, capture_output=True, text=True, check=False)
+
+
+def _age(timestamp: str) -> str:
+    """Human-readable age of an ISO 8601 UTC timestamp."""
+    try:
+        then = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
+    except ValueError:
+        return "unknown"
+    if then.tzinfo is None:
+        then = then.replace(tzinfo=UTC)
+    seconds = max(0, int((datetime.now(UTC) - then).total_seconds()))
+    days, rest = divmod(seconds, 86400)
+    hours, rest = divmod(rest, 3600)
+    return f"{days}d {hours}h" if days else f"{hours}h {rest // 60}m"
+
+
+def _open_issue() -> dict[str, object] | None:
+    """Return the open issue carrying the dedicated label, if any."""
+    result = _gh(
+        "issue",
+        "list",
+        "--state",
+        "open",
+        "--label",
+        LABEL,
+        "--limit",
+        "1",
+        "--json",
+        "number,body,url",
+    )
+    if result.returncode != 0:
+        return None
+    try:
+        issues = json.loads(result.stdout or "[]")
+    except ValueError:
+        return None
+    return issues[0] if issues else None
+
+
+def _started_failing(body: str) -> str:
+    """Keep the original failure timestamp when updating an existing issue."""
+    for line in body.splitlines():
+        if line.startswith(STARTED_MARKER):
+            return line[len(STARTED_MARKER) :].strip()
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _issue_body(error: str, fetched_at: str, run_url: str, started: str) -> str:
+    age = f"{_age(fetched_at)} old ({fetched_at})" if fetched_at else "no AA data on the site"
+    return "\n".join(
+        [
+            "The latest optimizer run could not refresh Artificial Analysis benchmarks.",
+            "OpenCode picks are still published, but the intelligence rankings behind them are stale.",
+            "",
+            f"{STARTED_MARKER} {started}",
+            f"**Failure reason**: {error or 'no reason recorded'}",
+            f"**Data being served**: {age}",
+            f"**Latest run**: {run_url or 'unknown'}",
+            "",
+            "This issue is updated automatically by `run-optimizer.yml` and closes when AA recovers.",
+        ]
+    )
+
+
+def main() -> int:
+    source = os.environ.get("BENCHMARK_SOURCE") or "none"
+    error = os.environ.get("BENCHMARK_ERROR") or ""
+    fetched_at = os.environ.get("INTELLIGENCE_FETCHED_AT") or ""
+    run_url = os.environ.get("RUN_URL") or ""
+    issue = _open_issue()
+
+    if source in HEALTHY_SOURCES:
+        if issue is not None:
+            number = issue["number"]
+            _gh(
+                "issue",
+                "comment",
+                str(number),
+                "--body",
+                f"Artificial Analysis is healthy again (`{source}`). Closing this issue. "
+                f"Latest run: {run_url or 'unknown'}",
+            )
+            _gh("issue", "close", str(number))
+        return 0
+
+    _gh(
+        "label",
+        "create",
+        LABEL,
+        "--color",
+        "d73a4a",
+        "--description",
+        "Artificial Analysis intelligence data is stale or unavailable",
+    )
+    started = _started_failing(str(issue.get("body") or "")) if issue is not None else ""
+    body = _issue_body(error, fetched_at, run_url, started)
+    if issue is not None:
+        _gh("issue", "edit", str(issue["number"]), "--body-file", "-", body=body)
+    else:
+        _gh("issue", "create", "--title", TITLE, "--label", LABEL, "--body-file", "-", body=body)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

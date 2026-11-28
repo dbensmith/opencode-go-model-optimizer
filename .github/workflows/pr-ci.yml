@@ -1,15 +1,14 @@
 name: PR CI
 
 # Pull request checks only: runs the shared test/lint/build suite (reusable
-# ci.yml) and posts the results as a PR comment, then runs both optimizer
-# calculation methods (Pareto and Allowance, without fallback) on the PR code
-# and posts both outputs as a second PR comment so a reviewer sees both methods
-# and sees immediately when Artificial Analysis fails. Repository secrets are
-# available to same-repo PRs, so the AA key is loaded from 1Password and reuses
-# the 24-hour AA benchmark cache (plus persisted 429 cooldown state) so PRs not
-# changing artificial_analysis.py spend 0 AA requests; fork PRs receive no
-# secrets, skip 1Password, and mark Pareto unavailable without falling back. Only
-# the Pages artifact build and deploy never run on a PR; they live in
+# ci.yml) and posts the results as a PR comment, then runs the Pareto-only
+# optimizer on the PR code and posts its output as a second PR comment. The AA
+# key is loaded from 1Password for same-repo PRs and reuses the 24-hour AA
+# benchmark cache (plus persisted 429 cooldown state) so PRs not changing
+# artificial_analysis.py spend 0 AA requests. If a live fetch fails, the CLI
+# serves any cached benchmarks of any age and the comment carries a stale-
+# intelligence banner; with no AA data at all the step fails. Fork PRs receive
+# no secrets. Only the Pages build and deploy never run on a PR; they live in
 # run-optimizer.yml, which triggers on push/schedule/dispatch.
 
 on:
@@ -61,7 +60,7 @@ jobs:
             echo "available=true" >> "$GITHUB_OUTPUT"
           else
             echo "available=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::1Password configuration is unavailable to this run (fork PR?); Pareto method will be unavailable without fallback."
+            echo "::notice::1Password configuration is unavailable to this run (fork PR?); AA benchmarks may be unavailable."
           fi
 
       # Set OP_SERVICE_ACCOUNT_TOKEN in repository secrets and AA_SECRET_REF
@@ -156,34 +155,20 @@ jobs:
           path: ~/.cache/opencode-go-model-optimizer/aa-ratelimit.json
           key: aa-ratelimit-v1-${{ steps.aa_day.outputs.day }}-${{ github.run_id }}-${{ github.run_attempt }}
 
-      # Run BOTH calculation methods against the same snapshot without fallback
-      # so any Artificial Analysis failure is immediately obvious.
-      - name: Run optimizer (Pareto & Allowance, no fallback)
+      - name: Run optimizer
         id: optimizer
         continue-on-error: true
-        env:
-          AA_AVAILABLE: ${{ steps.opgate.outputs.available }}
         run: |
           mkdir -p out
-          method_args=(--snapshot out/snapshot.json --format json --explain --allow-global-region --allow-free-training)
-          for method in pareto allowance; do
-            status=0
-            uv run opencode-go-model-optimizer select --plan go --mode "$method" "${method_args[@]}" \
-              > "out/${method}.json" 2> "out/${method}.err" || status=$?
-            printf -v "${method}_status" '%s' "$status"
-          done
-
-          echo "pareto_status=$pareto_status" >> "$GITHUB_OUTPUT"
-          echo "allowance_status=$allowance_status" >> "$GITHUB_OUTPUT"
-          cat out/pareto.json out/allowance.json
-          cat out/pareto.err out/allowance.err >&2
-
-          if [[ "$allowance_status" -ne 0 ]]; then
-            exit "$allowance_status"
-          fi
-          if [[ "$AA_AVAILABLE" == "true" && "$pareto_status" -ne 0 ]]; then
-            exit "$pareto_status"
-          fi
+          status=0
+          uv run opencode-go-model-optimizer select --plan go \
+            --snapshot out/snapshot.json --format json --explain \
+            --allow-global-region --allow-free-training \
+            > out/select.json 2> out/select.err || status=$?
+          echo "select_status=$status" >> "$GITHUB_OUTPUT"
+          cat out/select.json
+          cat out/select.err >&2
+          exit "$status"
 
       - name: Render optimizer output comment
         if: always()
@@ -192,30 +177,17 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
           COMMIT_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          AA_AVAILABLE: ${{ steps.opgate.outputs.available }}
-          BENCH_SOURCE: ${{ steps.fetch.outputs.benchmark_source }}
-          PARETO_STATUS: ${{ steps.optimizer.outputs.pareto_status }}
-          ALLOWANCE_STATUS: ${{ steps.optimizer.outputs.allowance_status }}
+          SELECT_STATUS: ${{ steps.optimizer.outputs.select_status }}
         run: |
           run_url="${SERVER_URL}/${GH_REPO}/actions/runs/${RUN_ID}"
-          if [[ "$AA_AVAILABLE" != "true" ]]; then
-            benchmarks=unavailable
-          elif [[ "$BENCH_SOURCE" == "aa_cache" ]]; then
-            benchmarks=cache
-          else
-            benchmarks=live
-          fi
           uv run python scripts/render_optimizer_issue.py \
-            --pareto-json out/pareto.json \
-            --pareto-stderr out/pareto.err \
-            --pareto-status "$PARETO_STATUS" \
-            --allowance-json out/allowance.json \
-            --allowance-stderr out/allowance.err \
-            --allowance-status "$ALLOWANCE_STATUS" \
+            --select-json out/select.json \
+            --select-stderr out/select.err \
+            --select-status "$SELECT_STATUS" \
+            --snapshot-json out/snapshot.json \
             --fetch-log out/fetch.log \
             --run-url "$run_url" \
             --sha "$COMMIT_SHA" \
-            --benchmarks "$benchmarks" \
             --output out/comment.md
           cat out/comment.md >> "$GITHUB_STEP_SUMMARY"
 
@@ -254,5 +226,5 @@ jobs:
       - name: Fail if the optimizer run failed
         if: steps.optimizer.outcome == 'failure'
         run: |
-          echo "::error::The optimizer run failed (check Pareto/Allowance output in PR comment)."
+          echo "::error::The optimizer run failed (see the PR comment for details)."
           exit 1

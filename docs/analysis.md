@@ -1,11 +1,11 @@
 # OpenCode Go Model Optimizer — Live Pareto Analysis & Catalog
 
-This file is populated dynamically in CI by `scripts/render_optimizer_issue.py` from paired Pareto and Allowance JSON outputs (`--pareto-json` / `--allowance-json`) during each optimizer run.
+This file is populated dynamically in CI by `scripts/render_optimizer_issue.py` from the Pareto-only `select` and `rank` JSON outputs during each optimizer run. A stale-intelligence banner is rendered at the top whenever the AA data could not be refreshed.
 
 ```mermaid
 flowchart LR
     CI["Scheduled CI (run-optimizer.yml)"] --> FETCH["Ingest Catalog & AA Benchmarks"]
-    FETCH --> OPT["Compute Pareto Frontier & Fisher-Jenks Clusters"]
+    FETCH --> OPT["Compute Pareto Frontier & Quality Bands"]
     OPT --> RENDER["scripts/render_optimizer_issue.py"]
     RENDER --> CHARTS["Generate Pareto Frontier & Quota Burn Charts"]
     RENDER --> CATALOG["Format Model Catalog & Plan Comparisons"]

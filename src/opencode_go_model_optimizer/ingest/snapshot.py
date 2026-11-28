@@ -2,7 +2,9 @@
 
 import concurrent.futures
 import hashlib
+import math
 import os
+import sys
 import threading
 import time
 from collections.abc import Sequence
@@ -46,7 +48,9 @@ from opencode_go_model_optimizer.ingest.models import (
     plan_allowance_for,
 )
 from opencode_go_model_optimizer.ingest.models_dev import MODELS_DEV_URL, fetch_models_dev
-from opencode_go_model_optimizer.timestamps import format_timestamp
+from opencode_go_model_optimizer.timestamps import format_age, format_timestamp
+
+_PROG = "opencode-go-model-optimizer"
 
 __all__ = [
     "apply_plan",
@@ -472,20 +476,44 @@ def _fetch_and_build(
             "cache_hit": True,
             "cache_age_seconds": int(cached_result.age_seconds),
         }
-    elif aa_key:
+    elif aa_key and fetched_aa:
         if aa_stats:
             benchmark_stats = aa_stats
-        if fetched_aa:
-            aa_benchmarks = fetched_aa
-            intelligence_fetched_at = format_timestamp(datetime.now(UTC))
-            save_cached_aa_benchmarks(aa_benchmarks, fetched_at=intelligence_fetched_at)
-            benchmark_source = "aa_live"
+        aa_benchmarks = fetched_aa
+        intelligence_fetched_at = format_timestamp(datetime.now(UTC))
+        save_cached_aa_benchmarks(aa_benchmarks, fetched_at=intelligence_fetched_at)
+        benchmark_source = "aa_live"
+    else:
+        # Stale-if-error: a failed (or unattempted) live fetch falls back to any
+        # cached benchmarks, regardless of age, so OpenCode picks keep serving.
+        if aa_errors:
+            benchmark_error = "; ".join(aa_errors)
+        elif not aa_key:
+            benchmark_error = "AA_API_KEY is not set"
         else:
-            benchmark_error = (
-                "; ".join(aa_errors) if aa_errors else "no Artificial Analysis benchmarks returned"
+            benchmark_error = "no Artificial Analysis benchmarks returned"
+        if aa_stats:
+            benchmark_stats = aa_stats
+        stale = load_cached_aa_benchmarks_with_age(ttl_seconds=math.inf) if aa_key else None
+        if stale is not None:
+            aa_benchmarks = stale.benchmarks
+            benchmark_source = "aa_stale"
+            intelligence_fetched_at = stale.fetched_at
+            benchmark_stats = {
+                "requests": 0,
+                "cache_hit": True,
+                "cache_age_seconds": int(stale.age_seconds),
+            }
+            print(
+                f"{_PROG}: warning: Artificial Analysis fetch failed; using cached benchmarks "
+                f"from {stale.fetched_at or 'unknown'} ({format_age(stale.fetched_at)} old): "
+                f"{benchmark_error}",
+                file=sys.stderr,
             )
+        else:
             warnings.append(
-                f"AA_API_KEY is set but no Artificial Analysis benchmarks could be fetched ({benchmark_error})"
+                f"Artificial Analysis benchmarks unavailable ({benchmark_error}); "
+                "ranking will fail until benchmarks are available"
             )
 
     return create_snapshot(
