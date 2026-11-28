@@ -8,7 +8,6 @@ from unittest.mock import patch
 import httpx
 
 from opencode_go_model_optimizer.cli import main
-from opencode_go_model_optimizer.engine.tiers import resolve_mode
 from opencode_go_model_optimizer.ingest.catalogue import (
     DEFAULT_MODELS_HTTP_URL,
     parse_catalogue_http,
@@ -24,6 +23,7 @@ from opencode_go_model_optimizer.ingest.snapshot import (
 from tests.conftest import CATALOGUE_HTTP_DATA as OC
 from tests.conftest import FIXTURES_DIR as FIX
 from tests.conftest import MDX_TEXT as MDX
+from tests.conftest import SYNTHETIC_AA_BENCHMARKS
 from tests.factories import make_model
 
 
@@ -118,8 +118,6 @@ def test_aa_key_set_but_fetch_empty_warns_and_records_error():
     assert snap.metadata.benchmark_source == "none"
     assert snap.metadata.benchmark_error is not None
     assert any("no Artificial Analysis benchmarks" in w for w in snap.warnings)
-    assert all("falling back to allowance" not in w for w in snap.warnings)
-    assert resolve_mode("auto", snap.models) == "allowance"
 
 
 def test_aa_fetch_error_detail_is_included_in_warning():
@@ -176,8 +174,8 @@ def test_source_provenance_records_digests_not_bodies():
         return httpx.Response(500)
 
     client = httpx.Client(transport=httpx.MockTransport(handler))
-    with patch.dict(os.environ, {"AA_API_KEY": "secret"}, clear=True):
-        snap = fetch_and_build_snapshot(plan="go", client=client, use_aa=False)
+    with patch.dict(os.environ, {}, clear=True):
+        snap = fetch_and_build_snapshot(plan="go", client=client)
     assert client.event_hooks["response"] == []  # hook removed again
     sources = snap.metadata.sources
     assert set(sources) == {"catalogue", "docs", "models_dev"}
@@ -189,11 +187,15 @@ def test_source_provenance_records_digests_not_bodies():
     dumped = snap.model_dump_json()
     assert "Alpha Max" in dumped  # model data present
     assert MDX[:200] not in dumped  # but never the raw body
-    assert snap.metadata.benchmark_source == "none"  # use_aa=False ignores the key
+    assert snap.metadata.benchmark_source == "none"  # no AA key configured
 
 
 def test_select_json_includes_benchmark_source(tmp_path, capsys):
-    snap = create_snapshot(parse_catalogue_http(OC), benchmark_source="aa_live")
+    snap = create_snapshot(
+        parse_catalogue_http(OC),
+        aa_benchmarks=SYNTHETIC_AA_BENCHMARKS,
+        benchmark_source="aa_live",
+    )
     path = tmp_path / "s.json"
     path.write_text(snap.model_dump_json(), encoding="utf-8")
     assert main(["select", "--snapshot", str(path), "--format", "json"]) == 0

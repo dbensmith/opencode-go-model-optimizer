@@ -34,6 +34,8 @@ def _old_models() -> list[NormalizedModel]:
             input=1.0,
             output=2.0,
             context=200000,
+            aa_iq=70.0,
+            aa_coding=65.0,
         ),
         make_model(
             "removed-model",
@@ -42,6 +44,8 @@ def _old_models() -> list[NormalizedModel]:
             plan_allowances={"go": 60.0},
             input=0.5,
             output=1.0,
+            aa_iq=60.0,
+            aa_coding=55.0,
         ),
         make_model(
             "unlimited-model",
@@ -65,6 +69,8 @@ def _new_models() -> list[NormalizedModel]:
             input=1.5,
             output=3.0,
             context=200000,
+            aa_iq=70.0,
+            aa_coding=65.0,
         ),
         make_model(
             "added-model",
@@ -73,6 +79,8 @@ def _new_models() -> list[NormalizedModel]:
             plan_allowances={"go": 100.0},
             input=0.2,
             output=0.4,
+            aa_iq=80.0,
+            aa_coding=75.0,
         ),
         make_model(
             "unlimited-model",
@@ -88,7 +96,6 @@ def test_diff_snapshots_detects_all_change_kinds():
     diff = diff_snapshots(
         _snapshot("2026-01-01T00:00:00Z", _old_models()),
         _snapshot("2026-02-01T00:00:00Z", _new_models()),
-        mode="allowance",
         plan="go",
     )
 
@@ -109,8 +116,13 @@ def test_diff_snapshots_detects_all_change_kinds():
     }
     assert diff.tier_changes["balanced"] == {
         "old": "opencode-go/removed-model",
-        "new": "",
+        "new": "opencode-go/added-model",
     }
+    assert diff.tier_changes["light"] == {
+        "old": "opencode-go/removed-model",
+        "new": "opencode-go/added-model",
+    }
+    assert "free" not in diff.tier_changes
     assert diff.has_changes() is True
 
     changes = {change.id: change for change in diff.changes}
@@ -120,9 +132,9 @@ def test_diff_snapshots_detects_all_change_kinds():
     assert changes["changing-model"].changes["status"] == ("active", "deprecated")
 
 
-def test_diff_snapshots_no_changes_and_auto_mode():
+def test_diff_snapshots_no_changes():
     snap = _snapshot("2026-01-01T00:00:00Z", _old_models())
-    diff = diff_snapshots(snap, snap, mode="auto", plan="go")
+    diff = diff_snapshots(snap, snap, plan="go")
 
     assert diff.has_changes() is False
     assert diff.added == []
@@ -133,29 +145,46 @@ def test_diff_snapshots_no_changes_and_auto_mode():
     assert diff.changes == []
 
 
-def test_diff_snapshots_auto_mode_with_benchmarks():
+def test_diff_snapshots_detects_benchmark_changes():
     old_models = _old_models()
     new_models = _new_models()
-    old_models[0].aa_iq = 70.0
-    old_models[0].aa_coding = 65.0
     new_models[0].aa_iq = 75.0
     new_models[0].aa_coding = 70.0
 
     diff = diff_snapshots(
         _snapshot("2026-01-01T00:00:00Z", old_models),
         _snapshot("2026-02-01T00:00:00Z", new_models),
-        mode="auto",
     )
 
     assert diff.has_changes() is True
     assert "changing-model" in diff.pricing_changes
+    assert diff.capability_changes["changing-model"]["aa_iq"] == (70.0, 75.0)
+    assert diff.capability_changes["changing-model"]["aa_coding"] == (65.0, 70.0)
 
 
 def test_capability_changes_detected_and_rendered():
     from opencode_go_model_optimizer.formatters import format_diff_table
 
-    old = make_model("cap", context=100, max_output=10, aa_iq=50.0, speed_tps=100.0)
-    new = make_model("cap", context=200, max_output=10, aa_iq=55.0, aa_coding=40.0)
+    old = make_model(
+        "cap",
+        context=100,
+        max_output=10,
+        input=1.0,
+        output=2.0,
+        monthly_allowance=15.0,
+        aa_iq=50.0,
+        speed_tps=100.0,
+    )
+    new = make_model(
+        "cap",
+        context=200,
+        max_output=10,
+        input=1.0,
+        output=2.0,
+        monthly_allowance=15.0,
+        aa_iq=55.0,
+        aa_coding=40.0,
+    )
     diff = diff_snapshots(_snapshot("a", [old]), _snapshot("b", [new]))
 
     assert diff.capability_changes == {
@@ -177,13 +206,15 @@ def test_capability_changes_detected_and_rendered():
     assert same.capability_changes == {}
 
 
-def test_diff_snapshots_pareto_fallback_requires_opt_in():
-    old_snap = _snapshot("2026-01-01T00:00:00Z", _old_models())
-    new_snap = _snapshot("2026-02-01T00:00:00Z", _new_models())
+def test_diff_snapshots_requires_eligible_paid_benchmarks():
+    old_models = _old_models()
+    new_models = _new_models()
+    for model in [*old_models, *new_models]:
+        model.aa_iq = None
+        model.aa_coding = None
 
-    with pytest.raises(BenchmarksUnavailableError, match="--allow-fallback"):
-        diff_snapshots(old_snap, new_snap, mode="pareto")
-
-    diff_fb = diff_snapshots(old_snap, new_snap, mode="pareto", allow_fallback=True)
-    assert diff_fb.mode == "allowance"
-    assert diff_fb.fallback is True
+    with pytest.raises(BenchmarksUnavailableError, match="AA data is missing or failed"):
+        diff_snapshots(
+            _snapshot("2026-01-01T00:00:00Z", old_models),
+            _snapshot("2026-02-01T00:00:00Z", new_models),
+        )

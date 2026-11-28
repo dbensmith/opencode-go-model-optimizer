@@ -98,7 +98,7 @@ class NormalizedModel(BaseModel):
     go_requests: float | None = None  # API `go.requests` (5-hour count) when published
     request_estimates: dict[str, RequestEstimate] = Field(default_factory=dict)
 
-    # Benchmark metrics (used in pareto mode)
+    # Artificial Analysis benchmark metrics used by Pareto ranking
     aa_iq: float | None = None
     aa_coding: float | None = None
     speed_tps: float | None = None

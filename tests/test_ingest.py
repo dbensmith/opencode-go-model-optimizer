@@ -1401,9 +1401,12 @@ def test_non_chat_models_are_excluded_from_tiers():
     embedding = _go_catalogue_item("embedding-model")
     embedding["type"] = "embedding"
     models = parse_catalogue_http({"object": "list", "data": [chat, embedding]})
+    for m in models:
+        m.aa_iq = 60.0
+        m.aa_coding = 55.0
     apply_plan(models, "go")
 
-    selection = select_tiers(models, SelectionCriteria(mode="allowance"))
+    selection = select_tiers(models, SelectionCriteria())
     selected_ids = {m.id for m in selection.models}
     assert "chat-model" in selected_ids
     assert "embedding-model" not in selected_ids
@@ -1928,16 +1931,6 @@ def test_fetch_and_build_snapshot_uses_and_populates_aa_cache(tmp_path):
         assert snap_cached.metadata.benchmark_stats["cache_hit"] is True
         assert snap_cached.metadata.benchmark_stats["requests"] == 0
         assert snap_cached.models[0].aa_iq == 70.0
-
-        # use_aa=False ignores both live fetch and cached AA benchmarks.
-        model3 = make_model("snap-m", name="Snap Model", output=2.0, plan_allowances={"go": 50.0})
-        with patch(
-            "opencode_go_model_optimizer.ingest.snapshot.fetch_catalogue", return_value=[model3]
-        ):
-            snap_no_aa = fetch_and_build_snapshot(plan="go", use_aa=False, aa_cache_ttl=86400)
-        assert snap_no_aa.metadata.benchmark_source == "none"
-        assert snap_no_aa.metadata.benchmark_stats is None
-        assert snap_no_aa.models[0].aa_iq is None
 
         # Cooldown active when cache is bypassed records cooldown telemetry without HTTP calls.
         save_aa_rate_limit(int(time.time()) + 3600, limit=100, remaining=0)

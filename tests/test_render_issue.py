@@ -924,8 +924,6 @@ def test_render_dual_optimizer_output_comment_success_and_aa_failure(tmp_path: P
     )
     assert "### Pareto Method (`--mode pareto`, no fallback)" in comment_ok
     assert "### Allowance Method (`--mode allowance`)" in comment_ok
-    assert "- **Calculation method**: `pareto`" in comment_ok
-    assert "- **Calculation method**: `allowance`" in comment_ok
     assert "| Tier | Model ID | Allowance | Output Cost | Context | AA IQ |" in comment_ok
     assert "| **heavy** | `opencode-go/model-a` |" in comment_ok
     assert "| **heavy** | `opencode-go/model-b` |" in comment_ok

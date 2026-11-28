@@ -122,20 +122,6 @@ def _build_parent_parsers() -> tuple[
     # Shared by select, rank, and diff.
     ranking = argparse.ArgumentParser(add_help=False)
     ranking.add_argument(
-        "--mode",
-        choices=["auto", "pareto", "allowance"],
-        default="auto",
-        help="Ranking mode (default: auto)",
-    )
-    ranking.add_argument(
-        "--allow-fallback",
-        action="store_true",
-        help=(
-            "Allow falling back from pareto mode to allowance mode when Artificial Analysis "
-            "benchmarks are unavailable (disabled by default)"
-        ),
-    )
-    ranking.add_argument(
         "--profile",
         choices=["general", "coding", "reasoning", "fast"],
         default="general",
@@ -290,7 +276,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--top-n",
         type=int,
         default=1,
-        help="Number of ordered candidate models per tier for fallback chains (default: 1)",
+        help="Number of ordered candidate models per tier (default: 1)",
     )
     select_parser.add_argument(
         "--strict",

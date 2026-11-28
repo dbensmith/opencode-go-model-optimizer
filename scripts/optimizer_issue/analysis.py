@@ -197,7 +197,6 @@ def render_analysis_markdown(
     lines = _render_report_header(
         "## OpenCode Go Model Optimizer — Live Pareto Analysis & Catalog",
         select_payload,
-        default_mode="pareto",
         run_url=run_url,
         site_base=site_base,
         include_pages_home=False,

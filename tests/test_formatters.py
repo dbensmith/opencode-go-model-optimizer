@@ -32,11 +32,7 @@ from opencode_go_model_optimizer.formatters.select import (
     settings_payload,
     tier_display_names,
 )
-from opencode_go_model_optimizer.formatters.table import (
-    _append_column,
-    format_method_banner,
-    render_table,
-)
+from opencode_go_model_optimizer.formatters.table import _append_column, render_table
 from opencode_go_model_optimizer.ingest.models import (
     PriceMultiplier,
     Privacy,
@@ -47,25 +43,22 @@ from tests.factories import make_model
 
 def test_format_select_json():
     tiers = {"heavy": "opencode-go/alpha", "free": "opencode-go/delta"}
-    res = format_select_json(
-        tiers, mode="pareto", plan="go-plus", evaluated_at="2026-11-10T00:00:00Z"
-    )
+    res = format_select_json(tiers, plan="go-plus", evaluated_at="2026-11-10T00:00:00Z")
     data = json.loads(res)
     assert data["plan"] == "go-plus"
-    assert data["mode"] == "pareto"
     assert data["evaluated_at"] == "2026-11-10T00:00:00Z"
     assert data["tiers"] == tiers
     assert "names" not in data
 
     # Display names mirror tiers when given
     names = {"heavy": "Alpha", "free": "Delta Free"}
-    res_names = format_select_json(tiers, mode="pareto", names=names)
+    res_names = format_select_json(tiers, names=names)
     data_names = json.loads(res_names)
     assert data_names["names"] == names
     assert list(data_names)[:3] == ["plan", "tiers", "names"]
 
     # Default evaluated_at
-    res2 = format_select_json(tiers, mode="allowance")
+    res2 = format_select_json(tiers)
     data2 = json.loads(res2)
     assert "evaluated_at" in data2
 
@@ -73,7 +66,6 @@ def test_format_select_json():
     expl = {"heavy": {"model_id": "opencode-go/alpha", "turn_cost_usd": 0.005}}
     res3 = format_select_json(
         tiers,
-        mode="pareto",
         profile="coding",
         explanations=expl,
     )
@@ -93,13 +85,12 @@ def test_format_select_json_excluded_is_additive():
     data = json.loads(
         format_select_json(
             tiers,
-            mode="allowance",
             explanations={"heavy": {"model_id": tiers["heavy"]}},
             excluded=excluded,
         )
     )
     assert data["excluded"] == excluded
-    assert "excluded" not in json.loads(format_select_json(tiers, mode="allowance"))
+    assert "excluded" not in json.loads(format_select_json(tiers))
 
 
 def test_tier_display_names():
@@ -211,7 +202,7 @@ def test_formatters_with_fallbacks():
     }
 
     # JSON format with fallbacks
-    res_json = format_select_json(tiers, mode="allowance", fallbacks=fallbacks)
+    res_json = format_select_json(tiers, fallbacks=fallbacks)
     data = json.loads(res_json)
     assert data["fallbacks"] == fallbacks
 
@@ -280,7 +271,7 @@ def test_format_rank_table_pareto():
     )
     m2 = make_model("pareto-m2", monthly_allowance=float("inf"))
     m3 = make_model("pareto-m3", output=0.0)
-    table = format_rank_table([m1, m2, m3], mode="pareto")
+    table = format_rank_table([m1, m2, m3])
     assert "Tier" in table
     assert "heavy" in table
     assert "BPE" in table
@@ -292,27 +283,6 @@ def test_format_rank_table_pareto():
     assert "Unlimited" in table
     assert "Free" in table
     assert "-" in table
-
-
-def test_format_rank_table_allowance():
-    m1 = make_model(
-        "allow-m1",
-        rank=1,
-        tier="balanced",
-        monthly_allowance=50.0,
-        output=1.5,
-        release_date="2026-08-01",
-        context=500000,
-    )
-    m2 = make_model("allow-m2", monthly_allowance=float("inf"), status="deprecated")
-    table = format_rank_table([m1, m2], mode="allowance")
-    assert "Tier" in table
-    assert "balanced" in table
-    assert "Context" in table
-    assert "Status" in table
-    assert "500,000" in table
-    assert "deprecated" in table
-    assert "Unlimited" in table
 
 
 def test_format_rank_json():
@@ -430,7 +400,7 @@ def test_format_diff_json_and_table():
     assert parsed["tier_changes"]["heavy"]["new"] == "new-model"
 
     table = format_diff_table(diff)
-    assert "Snapshot diff (plan: go, method: ALLOWANCE)" in table
+    assert "Snapshot diff (plan: go)" in table
     assert "old: 2026-01-01T00:00:00Z" in table
     assert "Added models:" in table
     assert "Removed models:" in table
@@ -505,7 +475,6 @@ def test_explain_tiers_next_change_none():
 
 def test_formatters_package_all():
     expected_exports = {
-        "format_method_banner": format_method_banner,
         "render_table": render_table,
         "settings_payload": settings_payload,
         "explain_tiers": explain_tiers,
@@ -611,17 +580,16 @@ def test_format_rank_table_optional_columns_and_empty():
         ),
     )
 
-    for mode in ("pareto", "allowance"):
-        tbl = format_rank_table([m1, m2], mode=mode)
-        assert "Req/month" in tbl
-        assert "Privacy" in tbl
-        assert "Price x" in tbl
-        assert "900" in tbl
-        assert "ZDR" in tbl
-        assert "30d,train,global,limited" in tbl
-        assert "x1.5" in tbl
+    tbl = format_rank_table([m1, m2])
+    assert "Req/month" in tbl
+    assert "Privacy" in tbl
+    assert "Price x" in tbl
+    assert "900" in tbl
+    assert "ZDR" in tbl
+    assert "30d,train,global,limited" in tbl
+    assert "x1.5" in tbl
 
-    empty_tbl = format_rank_table([], mode="pareto")
+    empty_tbl = format_rank_table([])
     assert "Rank" in empty_tbl
     assert "BPE" in empty_tbl
     assert "Price x" not in empty_tbl
@@ -629,7 +597,6 @@ def test_format_rank_table_optional_columns_and_empty():
 
 def test_settings_payload_and_diff_privacy_changes():
     criteria = SelectionCriteria(
-        mode="pareto",
         top_n=2,
         profile="coding",
         skip_models={"b", "a"},
@@ -639,7 +606,6 @@ def test_settings_payload_and_diff_privacy_changes():
         at=datetime(2026, 11, 10, 12, 0, tzinfo=UTC),
     )
     payload = settings_payload(criteria)
-    assert payload["mode"] == "pareto"
     assert payload["skip"] == ["a", "b"]
     assert payload["prefer"] == {"heavy": "m1"}
     assert payload["tokens"] == [1000, 500, 200]
@@ -706,39 +672,3 @@ def test_markdown_shared_helpers():
         format_multiplier(1.0, {"at": "2026-12-01T00:00+00:00", "multiplier": 2.0})
         == "x1 (-> x2 @ 2026-12-01T00:00+00:00)"
     )
-
-
-def test_method_announcements_across_formatters():
-    assert "PARETO" in format_method_banner("pareto")
-    assert "ALLOWANCE" in format_method_banner("allowance")
-    assert "FALLBACK from PARETO" in format_method_banner("allowance", fell_back=True)
-
-    tiers = {"heavy": "opencode-go/m1"}
-    models = [make_model("m1", name="M1", monthly_allowance=20.0, output=1.0)]
-
-    tbl = format_select_table(tiers, models, mode="allowance", fell_back=True)
-    assert tbl.startswith("Calculation method: ALLOWANCE [FALLBACK from PARETO")
-
-    rank_tbl = format_rank_table(models, mode="pareto")
-    assert rank_tbl.startswith("Calculation method: PARETO")
-
-    js = json.loads(
-        format_select_json(tiers, mode="allowance", requested_mode="pareto", fell_back=True)
-    )
-    assert js["mode"] == "allowance"
-    assert js["method"] == "allowance"
-    assert js["fallback"] is True
-    assert js["requested_mode"] == "pareto"
-
-    env_s = format_select_env(tiers, mode="allowance", fell_back=True)
-    assert 'OPENCODE_MODEL_METHOD="allowance"' in env_s
-    assert 'OPENCODE_MODEL_FALLBACK="true"' in env_s
-
-    gh_s = format_select_github_output(tiers, mode="pareto", fell_back=False)
-    assert "method=pareto" in gh_s
-    assert "fallback=false" in gh_s
-
-    diff_fb = SnapshotDiff(plan="go", mode="allowance", fallback=True)
-    assert "method: ALLOWANCE [FALLBACK from PARETO]" in format_diff_table(diff_fb)
-
-    assert settings_payload(SelectionCriteria(allow_fallback=True))["allow_fallback"] is True

@@ -5,7 +5,6 @@ import math
 import os
 import sys
 from collections.abc import Callable
-from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import NamedTuple
@@ -29,8 +28,7 @@ from opencode_go_model_optimizer.engine.diff import diff_snapshots
 from opencode_go_model_optimizer.engine.tiers import (
     BenchmarksUnavailableError,
     TierSelection,
-    rank_catalog_with_method,
-    resolve_mode,
+    rank_catalog,
     select_tiers,
 )
 from opencode_go_model_optimizer.formatters import (
@@ -187,7 +185,6 @@ def _load_or_fetch_snapshot(
     plan: str = "go",
     cache_ttl: int = 0,
     aa_cache_ttl: int = 0,
-    use_aa: bool = True,
 ) -> LoadedSnapshot:
     """Retrieve a snapshot from a file if provided, otherwise fetch/cache live."""
     if snapshot_path:
@@ -198,8 +195,6 @@ def _load_or_fetch_snapshot(
 
     try:
         fetch_kwargs: dict[str, object] = {"plan": plan}
-        if not use_aa:
-            fetch_kwargs["use_aa"] = False
         if aa_cache_ttl > 0:
             fetch_kwargs["aa_cache_ttl"] = aa_cache_ttl
         snap = fetch_and_build_snapshot(**fetch_kwargs)  # type: ignore[arg-type]
@@ -242,11 +237,9 @@ def _parse_preferred_tiers(prefer_list: list[str] | None) -> dict[str, str]:
     return preferred
 
 
-def _criteria_from_args(args: argparse.Namespace, mode: str) -> SelectionCriteria:
-    """Build selection criteria from parsed select/rank arguments and the resolved mode."""
+def _criteria_from_args(args: argparse.Namespace) -> SelectionCriteria:
+    """Build Pareto selection criteria from parsed select/rank arguments."""
     return SelectionCriteria(
-        mode=mode,
-        allow_fallback=getattr(args, "allow_fallback", False),
         top_n=getattr(args, "top_n", None) or 1,
         preferred_tiers=_parse_preferred_tiers(getattr(args, "prefer", None)),
         skip_models=frozenset(args.skip),
@@ -292,47 +285,12 @@ def _warn_unmatched_preferred(
             )
 
 
-def _announce_method(
-    *,
-    method: str,
-    requested_mode: str,
-    fell_back: bool,
-    benchmark_source: str = "none",
-    benchmark_error: str | None = None,
-) -> None:
-    """Loudly announce on stderr which calculation method actually produced the output."""
-    if fell_back:
-        detail = f" ({benchmark_error})" if benchmark_error else ""
-        print(
-            f"{_PROG}: WARNING: FALLBACK ACTIVE — requested mode '{requested_mode}', "
-            f"calculated with METHOD={method.upper()} "
-            f"(Artificial Analysis benchmarks unavailable{detail})",
-            file=sys.stderr,
-        )
-    elif method == "pareto":
-        print(
-            f"{_PROG}: calculated with METHOD=PARETO "
-            f"(Artificial Analysis benchmarks; source={benchmark_source})",
-            file=sys.stderr,
-        )
-    else:
-        print(
-            f"{_PROG}: calculated with METHOD=ALLOWANCE "
-            "(plan allowance & pricing heuristic; no benchmarks)",
-            file=sys.stderr,
-        )
-
-
 def _enrich_benchmark_error(
     exc: BenchmarksUnavailableError, benchmark_error: str | None
 ) -> BenchmarksUnavailableError:
     if not benchmark_error or benchmark_error in str(exc):
         return exc
-    return BenchmarksUnavailableError(
-        "Pareto mode requires Artificial Analysis benchmarks, but no eligible paid models "
-        f"have benchmark data ({benchmark_error}); pass --allow-fallback to fall back to "
-        "allowance mode, or use --mode allowance"
-    )
+    return BenchmarksUnavailableError(f"{exc} ({benchmark_error})")
 
 
 def _format_select_output(
@@ -341,11 +299,7 @@ def _format_select_output(
     selection: TierSelection,
     criteria: SelectionCriteria,
     plan: str,
-    mode: str,
     explain: bool,
-    *,
-    requested_mode: str | None = None,
-    fell_back: bool = False,
 ) -> str:
     """Format tier selection results according to --format."""
     tiers = selection.primary
@@ -365,7 +319,6 @@ def _format_select_output(
     formatters: dict[str, Callable[[], str]] = {
         "json": lambda: format_select_json(
             tiers,
-            mode=mode,
             plan=plan,
             explanations=explain_tiers(tiers, selection.models, criteria) if explain else None,
             excluded=selection.excluded if explain else None,
@@ -374,8 +327,6 @@ def _format_select_output(
             names=names,
             snapshot_info=snapshot_info,
             settings=settings_payload(criteria),
-            requested_mode=requested_mode,
-            fell_back=fell_back,
         ),
         "table": lambda: format_select_table(
             tiers,
@@ -383,14 +334,10 @@ def _format_select_output(
             plan=plan,
             explain=explain,
             criteria=criteria,
-            mode=mode,
-            fell_back=fell_back,
         ),
-        "env": lambda: format_select_env(
-            tiers, fallbacks=fallbacks, names=names, mode=mode, fell_back=fell_back
-        ),
+        "env": lambda: format_select_env(tiers, fallbacks=fallbacks, names=names),
         "github-output": lambda: format_select_github_output(
-            tiers, fallbacks=fallbacks, names=names, mode=mode, fell_back=fell_back
+            tiers, fallbacks=fallbacks, names=names
         ),
         "compact": lambda: format_select_compact(tiers, names=names),
     }
@@ -399,57 +346,39 @@ def _format_select_output(
 
 def _prepare_selection_context(
     args: argparse.Namespace,
-) -> tuple[LoadedSnapshot, list[NormalizedModel], str, str, SelectionCriteria]:
-    """Load snapshot, apply effective plan, resolve mode, and build SelectionCriteria."""
+) -> tuple[LoadedSnapshot, list[NormalizedModel], str, SelectionCriteria]:
+    """Load an AA-enabled snapshot, apply its effective plan, and build Pareto criteria."""
     loaded = _load_or_fetch_snapshot(
         args.snapshot,
         plan=args.plan,
         cache_ttl=_cache_ttl(args),
         aa_cache_ttl=_aa_cache_ttl(args),
-        use_aa=(args.mode != "allowance"),
     )
     snap = loaded.snapshot
     plan = effective_plan(snap.plan, args.plan, snap.models)
     models = plan_models(snap.models, plan)
-    if args.mode == "auto" and snap.metadata.benchmark_error:
-        mode = "pareto"
-    else:
-        mode = resolve_mode(args.mode, models)
-    return loaded, models, plan, mode, _criteria_from_args(args, mode)
+    return loaded, models, plan, _criteria_from_args(args)
 
 
 def handle_select(args: argparse.Namespace) -> int:
     """Handle the 'select' command."""
-    loaded, models, plan, _, criteria = _prepare_selection_context(args)
+    loaded, models, plan, criteria = _prepare_selection_context(args)
     snap = loaded.snapshot
     try:
         selection = select_tiers(models, criteria)
     except BenchmarksUnavailableError as exc:
         raise _enrich_benchmark_error(exc, snap.metadata.benchmark_error) from exc
-    actual_method = selection.method
-    fell_back = selection.fell_back
-    effective_criteria = replace(criteria, mode=actual_method)
-    _warn_unmatched_preferred(models, selection, effective_criteria)
+    _warn_unmatched_preferred(models, selection, criteria)
 
     out = _format_select_output(
         args.format,
         loaded=loaded,
         selection=selection,
-        criteria=effective_criteria,
+        criteria=criteria,
         plan=plan,
-        mode=actual_method,
         explain=args.explain,
-        requested_mode=args.mode,
-        fell_back=fell_back,
     )
     _write_output(out, args.output)
-    _announce_method(
-        method=actual_method,
-        requested_mode=args.mode,
-        fell_back=fell_back,
-        benchmark_source=snap.metadata.benchmark_source,
-        benchmark_error=snap.metadata.benchmark_error,
-    )
 
     empty = [t for t in _TIERS if not selection.primary.get(t)]
     if args.strict and empty:
@@ -463,25 +392,14 @@ def handle_select(args: argparse.Namespace) -> int:
 
 def handle_rank(args: argparse.Namespace) -> int:
     """Handle the 'rank' command."""
-    loaded, models, _, _, criteria = _prepare_selection_context(args)
+    loaded, models, _, criteria = _prepare_selection_context(args)
     snap = loaded.snapshot
     try:
-        ranked, actual_method, fell_back = rank_catalog_with_method(models, criteria)
+        ranked = rank_catalog(models, criteria)
     except BenchmarksUnavailableError as exc:
         raise _enrich_benchmark_error(exc, snap.metadata.benchmark_error) from exc
-    out = (
-        format_rank_json(ranked)
-        if args.format == "json"
-        else format_rank_table(ranked, mode=actual_method, fell_back=fell_back)
-    )
+    out = format_rank_json(ranked) if args.format == "json" else format_rank_table(ranked)
     _write_output(out, args.output)
-    _announce_method(
-        method=actual_method,
-        requested_mode=args.mode,
-        fell_back=fell_back,
-        benchmark_source=snap.metadata.benchmark_source,
-        benchmark_error=snap.metadata.benchmark_error,
-    )
     return 0
 
 
@@ -494,29 +412,18 @@ def handle_diff(args: argparse.Namespace) -> int:
         plan=target_plan,
         cache_ttl=_cache_ttl(args),
         aa_cache_ttl=_aa_cache_ttl(args),
-        use_aa=(args.mode != "allowance"),
     ).snapshot
-    diff_mode = "pareto" if args.mode == "auto" and new_snap.metadata.benchmark_error else args.mode
     try:
         diff = diff_snapshots(
             old_snap,
             new_snap,
-            mode=diff_mode,
             plan=target_plan,
             profile=args.profile,
-            allow_fallback=args.allow_fallback,
         )
     except BenchmarksUnavailableError as exc:
         raise _enrich_benchmark_error(exc, new_snap.metadata.benchmark_error) from exc
     out = format_diff_json(diff) if args.format == "json" else format_diff_table(diff)
     _write_output(out, args.output)
-    _announce_method(
-        method=diff.mode,
-        requested_mode=args.mode,
-        fell_back=diff.fallback,
-        benchmark_source=new_snap.metadata.benchmark_source,
-        benchmark_error=new_snap.metadata.benchmark_error,
-    )
     return 2 if args.fail_on_change and diff.has_changes() else 0
 
 
