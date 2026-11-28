@@ -9,11 +9,7 @@ import httpx
 
 from opencode_go_model_optimizer.ingest.http import client_scope
 
-DOCS_URLS = [
-    "https://raw.githubusercontent.com/anomalyco/opencode/dev/services/site/src/docs/content/console/go.mdx",
-    "https://raw.githubusercontent.com/anomalyco/opencode/dev/services/www/src/docs/content/console/go.mdx",
-]
-DEFAULT_DOCS_URL = DOCS_URLS[0]
+DOCS_URL = "https://raw.githubusercontent.com/anomalyco/opencode/dev/services/site/src/docs/content/console/go.mdx"
 
 _TAG_RE = re.compile(r"<[^>]*>")
 _PAREN_RE = re.compile(r"\([^)]*\)")
@@ -126,21 +122,11 @@ def parse_privacy(mdx: str) -> dict[str, dict[str, Any]]:
 
 
 def fetch_docs_mdx(
-    url: str = DEFAULT_DOCS_URL,
+    url: str = DOCS_URL,
     client: httpx.Client | None = None,
 ) -> str:
     """Fetch raw OpenCode Go documentation MDX."""
-    urls_to_try = DOCS_URLS if url == DEFAULT_DOCS_URL else [url]
-    last_err: Exception | None = None
     with client_scope(client) as http:
-        for target_url in urls_to_try:
-            try:
-                response = http.get(target_url)
-                response.raise_for_status()
-                return response.text
-            except (httpx.HTTPError, OSError) as e:
-                last_err = e
-                continue
-    if last_err:
-        raise last_err
-    raise httpx.RequestError("No URLs provided to fetch_docs_mdx")
+        response = http.get(url)
+        response.raise_for_status()
+        return response.text

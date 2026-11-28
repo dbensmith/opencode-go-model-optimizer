@@ -14,7 +14,6 @@ from opencode_go_model_optimizer.engine.free_tier import rank_free_models, recen
 from opencode_go_model_optimizer.engine.pareto import (
     BURN_BASES,
     PROFILE_SPECS,
-    WORKLOAD_PROFILES,
     WorkloadProfile,
     compute_burn_pct,
     compute_quota_burn_pct,
@@ -43,7 +42,6 @@ __all__ = [
     "PRICE_BASES",
     "PROFILE_SPECS",
     "STANDARD_TIERS",
-    "WORKLOAD_PROFILES",
     "BenchmarksUnavailableError",
     "ModelChange",
     "SelectionCriteria",

@@ -1,7 +1,6 @@
 """Formatters for snapshot drift diff outputs."""
 
 import json
-import math
 from typing import Any
 
 from opencode_go_model_optimizer.engine.diff import SnapshotDiff
@@ -19,8 +18,6 @@ def _format_diff_value(value: Any) -> str:
     if value is None:
         return "-"
     if isinstance(value, float):
-        if math.isinf(value):
-            return "unlimited"
         return f"{value:.4f}".rstrip("0").rstrip(".")
     if isinstance(value, list) and all(isinstance(v, dict) and "factor" in v for v in value):
         if not value:

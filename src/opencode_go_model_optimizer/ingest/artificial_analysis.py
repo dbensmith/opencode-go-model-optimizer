@@ -202,21 +202,23 @@ def _format_epoch_iso(ts: int) -> str | None:
     return None
 
 
-def _cache_age_seconds(path: Path, payload: dict[str, Any], now: float) -> float:
-    """Compute cache age from ``fetched_at`` timestamp, falling back to file mtime."""
+def _cache_age_seconds(payload: dict[str, Any], now: float) -> tuple[float, str] | None:
+    """Compute cache age from a valid ``fetched_at``; a missing/invalid one means no cache."""
     fetched_at = payload.get("fetched_at")
-    if isinstance(fetched_at, str) and fetched_at.strip():
-        with contextlib.suppress(ValueError):
-            return max(0.0, now - parse_timestamp(fetched_at).timestamp())
-    return max(0.0, now - path.stat().st_mtime)
+    if not isinstance(fetched_at, str) or not fetched_at.strip():
+        return None
+    try:
+        parsed = parse_timestamp(fetched_at)
+    except ValueError:
+        return None
+    return max(0.0, now - parsed.timestamp()), format_timestamp(parsed)
 
 
 def load_cached_aa_benchmarks_with_age(ttl_seconds: float = 0) -> CachedBenchmarks | None:
     """Load cached AA benchmarks, their age, and their fetch time if within ``ttl_seconds``."""
     if ttl_seconds <= 0:
         return None
-    path = get_aa_cache_path()
-    payload = read_json_object(path)
+    payload = read_json_object(get_aa_cache_path())
     if (
         payload is None
         or payload.get("schema_version") != 1
@@ -224,17 +226,13 @@ def load_cached_aa_benchmarks_with_age(ttl_seconds: float = 0) -> CachedBenchmar
         or not payload["benchmarks"]
     ):
         return None
-    try:
-        age = _cache_age_seconds(path, payload, time.time())
-    except OSError:
+    result = _cache_age_seconds(payload, time.time())
+    if result is None:
         return None
+    age, fetched_at = result
     if age > ttl_seconds:
         return None
-    fetched_at = payload.get("fetched_at")
-    stored_at = fetched_at.strip() if isinstance(fetched_at, str) else ""
-    with contextlib.suppress(ValueError):
-        stored_at = format_timestamp(parse_timestamp(stored_at))
-    return CachedBenchmarks(payload["benchmarks"], age, stored_at or None)
+    return CachedBenchmarks(payload["benchmarks"], age, fetched_at)
 
 
 def save_cached_aa_benchmarks(
@@ -289,15 +287,12 @@ def load_aa_rate_limit() -> dict[str, Any] | None:
     reset_at = payload.get("reset_at")
     if isinstance(reset_at, bool) or not isinstance(reset_at, int) or reset_at <= time.time():
         return None
-    reset_iso = _format_epoch_iso(reset_at)
-    if reset_iso is None:
-        return None
     return {
         "reset_at": reset_at,
-        "reset_at_iso": payload.get("reset_at_iso") or reset_iso,
+        "reset_at_iso": payload.get("reset_at_iso"),
         "limit": payload.get("limit"),
         "remaining": payload.get("remaining"),
-        "message": payload.get("message") or "",
+        "message": payload.get("message"),
     }
 
 

@@ -128,7 +128,7 @@ flowchart TD
 
 1. **Eligibility.** Start from active, non-free models that pass the privacy/region, context, output, output-cost and quota-burn filters and are not skipped with `--skip`. OpenCode Go privacy defaults apply: Global-region models, paid endpoints that train, and free endpoints that train are all blocked unless the corresponding `--allow-*` flag is passed. Paid tiers only consider models that have an AA benchmark; if none remain, the command fails.
 2. **Pareto frontier.** Compare quality against monthly quota burn. A model is dominated when another eligible model has at least as much quality and no more burn, with at least one strict improvement. Dominated models are never picked; every remaining frontier model has BPE `1.000`.
-3. **Quality.** Quality is the AA Intelligence Index, blended with the AA Engineering capability index (the replacement for the retired Coding Index) using the `--profile` or `--weights` weights. `general` is 70% intelligence / 30% engineering, `coding` is 40/60, `reasoning` is 85/15, and `fast` also scales by output tokens per second.
+3. **Quality.** Quality is the AA Intelligence Index, blended with the AA Engineering capability index using the `--profile` or `--weights` weights. `general` is 70% intelligence / 30% engineering, `coding` is 40/60, `reasoning` is 85/15, and `fast` also scales by output tokens per second.
 4. **Burn.** Burn is the percentage of the plan's monthly allowance consumed per 1,000 turns. `--burn-basis estimate` uses the console's per-model request estimate (its token profile × token prices, with the 20% five-hour rule); `tokens` synthesises it from the token mix; `auto` uses `estimate` unless you pass `--tokens` or a non-`general` profile.
 5. **Value.** `value = quality / burn`. Higher is better: more capability per percentage point of quota.
 6. **Tier objectives.**
@@ -455,7 +455,7 @@ The filter and optimization flags below apply to both `select` and `rank`. Flags
 - **`--max-retention-days <N>`**: Exclude models that retain data longer than N days. Models with unknown retention (`Not ZDR`, or no privacy data) fail.
 - **`--require-zdr`**: Only allow zero-data-retention models. Models with no privacy data fail.
 
-  These privacy filters apply to every tier (including `free`), to `rank`, and to `--prefer` pins: a pinned model that fails them is ignored with an `excluded by privacy filters; ignoring` warning. Models without privacy data (older snapshots) pass unless `--max-retention-days` or `--require-zdr` is set. Privacy data comes from the `## Privacy` table and notes in the Go docs and is stored per model as `privacy`: `trains_on_data`, `retention_days` (null for `Not ZDR`/unknown), `zdr` (true when retention is `0 days`), `requires_global_region`, `note` (raw docs note), and `agreement_valid_until` (ISO date from notes such as "valid through November 30, 2026"; a warning is recorded when it is in the past). `select --explain` and `rank --format json` include these fields; the `rank` table adds a `Privacy` column (`ZDR`, `30d`, `train`, `global`), and `diff` reports privacy changes in their own section.
+  These privacy filters apply to every tier (including `free`), to `rank`, and to `--prefer` pins: a pinned model that fails them is ignored with an `excluded by privacy filters; ignoring` warning. Models without privacy data pass unless `--max-retention-days` or `--require-zdr` is set. Privacy data comes from the `## Privacy` table and notes in the Go docs and is stored per model as `privacy`: `trains_on_data`, `retention_days` (null for `Not ZDR`/unknown), `zdr` (true when retention is `0 days`), `requires_global_region`, `note` (raw docs note), and `agreement_valid_until` (ISO date from notes such as "valid through November 30, 2026"; a warning is recorded when it is in the past). `select --explain` and `rank --format json` include these fields; the `rank` table adds a `Privacy` column (`ZDR`, `30d`, `train`, `global`), and `diff` reports privacy changes in their own section.
 - **`--cache-ttl <seconds>`**: Cache snapshot fetches locally for TTL seconds (default: 0, or `OPENCODE_GO_CACHE_TTL`).
 - **`--prefer <tier>=<model_id>`** *(`select` only)*: Pin a model to a tier (e.g. `--prefer heavy=model-a`).
 - **`--top-n <count>`** *(`select` only)*: Number of ordered candidate models per tier (default: 1). When `top_n > 1`, includes `"fallbacks"` in JSON, `OPENCODE_MODEL_<TIER>_FALLBACKS` in env, and `<tier>_fallbacks` in github-output.
@@ -523,8 +523,6 @@ Code lives in `src/opencode_go_model_optimizer/`, one package per pipeline stage
 | `formatters/` | Output renderers per command (`select`, `rank`, `diff`) plus shared `table` and `markdown` helpers; the package `__init__` is the public entry point |
 | `cli_parser.py`, `cli.py` | Argument parsing and command dispatch |
 
-There are no backward-compatibility re-export facades. Import each name from the module that defines it (for example `fetch_aa_benchmarks` from `ingest.artificial_analysis`, not `ingest.snapshot`), and import formatters from `opencode_go_model_optimizer.formatters`.
-
 The default `pytest` run is offline and uses only synthetic fixtures. Live contract tests (`tests/live`, marked `live`) fetch the real sources and assert structural invariants only (the docs privacy table parses, every active model is matched to allowances/privacy/estimates, multipliers are understood, and paid tiers are non-empty when AA benchmark data is available). They are skipped unless you opt in:
 
 ```bash
@@ -537,7 +535,7 @@ The console request-profile scrape is verified separately against the **hydrated
 uv run python scripts/verify_console_hydration.py   # or: OCGO_BROWSER=1 uv run pytest tests/live -m browser
 ```
 
-It needs the dev dependency group (`uv sync` installs Playwright) and a one-time Chromium download with its system dependencies (`uv run playwright install --with-deps chromium`). On Linux, if Chromium cannot launch because host libraries such as libasound are missing, the verifier automatically runs the equivalent command through the active Python interpreter once; Playwright uses the system package manager (`apt-get` and `sudo` on Ubuntu/WSL). If that installation fails, the verifier reports the exact command to run manually. The old rootless `~/.cache/opencode-go-model-optimizer/browser-libs` cache is no longer used and can be deleted.
+It needs the dev dependency group (`uv sync` installs Playwright) and a one-time Chromium download with its system dependencies (`uv run playwright install --with-deps chromium`). On Linux, if Chromium cannot launch because host libraries such as libasound are missing, the verifier automatically runs the equivalent command through the active Python interpreter once; Playwright uses the system package manager (`apt-get` and `sudo` on Ubuntu/WSL). If that installation fails, the verifier reports the exact command to run manually.
 
 ---
 

@@ -17,12 +17,7 @@ from opencode_go_model_optimizer.cli_parser import (
 from opencode_go_model_optimizer.cli_parser import (
     TIERS as _TIERS,
 )
-from opencode_go_model_optimizer.cli_parser import (
-    _parse_token_mix,  # noqa: F401
-    _parse_weights,  # noqa: F401
-    _split_prefer_item,
-    parse_args,
-)
+from opencode_go_model_optimizer.cli_parser import _split_prefer_item, parse_args
 from opencode_go_model_optimizer.engine.criteria import SelectionCriteria, passes_privacy
 from opencode_go_model_optimizer.engine.diff import diff_snapshots
 from opencode_go_model_optimizer.engine.tiers import (
@@ -99,7 +94,7 @@ def _aa_cache_ttl(args: argparse.Namespace) -> float:
 
     ``OPENCODE_GO_AA_CACHE_TTL=inf`` accepts a cache of any age, fetching live on a miss.
     """
-    val = getattr(args, "aa_cache_ttl", None)
+    val = args.aa_cache_ttl
     if val is None:
         return _env_non_negative_int("OPENCODE_GO_AA_CACHE_TTL", default=DEFAULT_AA_CACHE_TTL)
     if val < 0:
@@ -324,7 +319,6 @@ def _format_select_output(
             provenance=stamps,
             explanations=explain_tiers(tiers, selection.models, criteria) if explain else None,
             excluded=selection.excluded if explain else None,
-            profile=criteria.profile,
             fallbacks=fallbacks,
             names=names,
             snapshot_info=snapshot_info,

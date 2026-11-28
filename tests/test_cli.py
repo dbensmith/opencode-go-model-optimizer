@@ -18,12 +18,11 @@ from opencode_go_model_optimizer.cli import (
     _age,
     _load_or_fetch_snapshot,
     _parse_preferred_tiers,
-    _parse_token_mix,
-    _parse_weights,
     _prepare_selection_context,
     main,
     parse_args,
 )
+from opencode_go_model_optimizer.cli_parser import _parse_token_mix, _parse_weights
 from opencode_go_model_optimizer.ingest.catalogue import parse_catalogue_http
 from opencode_go_model_optimizer.ingest.models import (
     NormalizedModel,
@@ -346,7 +345,8 @@ def test_cli_select_profile_and_explain(tmp_path, capsys):
     )
     assert rc == 0
     data = json.loads(capsys.readouterr().out)
-    assert data["profile"] == "reasoning"
+    assert data["settings"]["profile"] == "reasoning"
+    assert "profile" not in data
     assert "explanations" in data
     assert "heavy" in data["explanations"]
     assert data["explanations"]["heavy"]["model_id"] == "opencode-go/alpha-max"
@@ -520,19 +520,13 @@ def test_cli_fetch(tmp_path):
         assert rc == 0
         assert out_snap.exists()
         data = json.loads(out_snap.read_text(encoding="utf-8"))
-        assert data["schema_version"] == 1
+        assert data["schema_version"] == 2
         assert len(data["models"]) == 14
-
-
-def test_cli_fetch_update_reference_flag_removed():
-    with pytest.raises(SystemExit) as exc:
-        parse_args(["fetch", "--update-reference"])
-    assert exc.value.code == 2
 
 
 def test_load_or_fetch_snapshot_cache_and_plan_models(tmp_path):
     dummy_snap = Snapshot(
-        schema_version=1,
+        schema_version=2,
         opencode_fetched_at="2026-01-01T00:00:00Z",
         plan="go-plus",
         models=[make_model("m1")],
@@ -551,7 +545,7 @@ def test_load_or_fetch_snapshot_cache_and_plan_models(tmp_path):
 
     # Snapshot provided with plan_allowances for requested plan
     snap_multi = Snapshot(
-        schema_version=1,
+        schema_version=2,
         opencode_fetched_at="2026-01-01T00:00:00Z",
         plan="go",
         models=[make_model("m1", plan_allowances={"go-plus": 60.0})],
@@ -566,7 +560,7 @@ def test_load_or_fetch_snapshot_cache_and_plan_models(tmp_path):
 
     # Live fetch fails with a network error: the consumer cache (any age) is used
     stale_with_allowances = Snapshot(
-        schema_version=1,
+        schema_version=2,
         opencode_fetched_at="2026-01-01T00:00:00Z",
         plan="go",
         models=[make_model("cached1", plan_allowances={"go-plus": 100.0})],
@@ -1197,7 +1191,7 @@ def test_snapshot_source_tracking(tmp_path):
     assert _load_or_fetch_snapshot(str(snap_path)).source == "file"
 
     dummy = Snapshot(
-        schema_version=1,
+        schema_version=2,
         opencode_fetched_at="2026-01-01T00:00:00Z",
         plan="go",
         models=[make_model("m1")],
@@ -1226,11 +1220,11 @@ def test_select_json_snapshot_provenance(tmp_path, capsys):
         "plan",
         "tiers",
         "names",
+        "snapshot",
+        "settings",
         "generated_at",
         "opencode_fetched_at",
         "intelligence_fetched_at",
-        "snapshot",
-        "settings",
     ]
     assert data["snapshot"]["source"] == "file"
     assert "fetched_at" not in data["snapshot"]
@@ -1251,7 +1245,7 @@ def test_select_json_snapshot_provenance(tmp_path, capsys):
 
 def test_select_strict_empty_tier(tmp_path, capsys):
     snap = Snapshot(
-        schema_version=1,
+        schema_version=2,
         opencode_fetched_at="2026-01-01T00:00:00Z",
         plan="go",
         models=[

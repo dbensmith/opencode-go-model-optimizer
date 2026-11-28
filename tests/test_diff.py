@@ -14,7 +14,7 @@ from tests.factories import make_model
 
 def _snapshot(opencode_fetched_at: str, models: list[NormalizedModel]) -> Snapshot:
     return Snapshot(
-        schema_version=1,
+        schema_version=2,
         opencode_fetched_at=opencode_fetched_at,
         plan="go",
         models=models,

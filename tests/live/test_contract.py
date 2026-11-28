@@ -60,12 +60,6 @@ def test_request_estimates_are_positive(live_snapshot, plan):
         assert m.request_estimate.per_month >= m.request_estimate.per_5h, m.id
 
 
-def test_removed_docs_tables_do_not_warn(live_snapshot):
-    """The docs no longer publish pricing/requests/endpoints tables; that is not an error."""
-    stale = [w for w in live_snapshot.warnings if "no rows parsed" in w]
-    assert not stale, stale
-
-
 def test_multipliers_parse_without_unknown_conditions(live_snapshot):
     assert not [w for w in live_snapshot.warnings if "unsupported price multiplier" in w]
     for m in live_snapshot.models:
@@ -76,7 +70,7 @@ def test_multipliers_parse_without_unknown_conditions(live_snapshot):
 @pytest.mark.parametrize("plan", PLANS)
 def test_select_yields_paid_tiers(live_snapshot, plan):
     models = plan_models(live_snapshot.models, plan)
-    tiers = select_tiers(models, SelectionCriteria(mode="allowance")).primary
+    tiers = select_tiers(models, SelectionCriteria()).primary
     for tier in ("heavy", "balanced", "light"):
         assert tiers[tier], f"{plan}: empty {tier} tier"
 

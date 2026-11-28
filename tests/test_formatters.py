@@ -41,6 +41,15 @@ from opencode_go_model_optimizer.ingest.models import (
 from tests.factories import make_model
 
 
+def _select_blocks(tiers):
+    """Required names/snapshot/settings blocks for select JSON."""
+    return {
+        "names": {tier: "" for tier in tiers},
+        "snapshot_info": {"source": "file", "benchmark_source": "none"},
+        "settings": {"profile": "general"},
+    }
+
+
 def test_format_select_json():
     tiers = {"heavy": "opencode-go/alpha", "free": "opencode-go/delta"}
     stamps = {
@@ -48,36 +57,34 @@ def test_format_select_json():
         "opencode_fetched_at": "2026-11-10T00:00:00Z",
         "intelligence_fetched_at": "2026-11-09T23:00:00Z",
     }
-    res = format_select_json(tiers, plan="go-plus", provenance=stamps)
+    res = format_select_json(tiers, plan="go-plus", provenance=stamps, **_select_blocks(tiers))
     data = json.loads(res)
     assert data["plan"] == "go-plus"
     assert not {"mode", "method", "fallback", "requested_mode"} & data.keys()
     assert {key: data[key] for key in stamps} == stamps
     assert data["tiers"] == tiers
-    assert "names" not in data
+    assert data["names"] == {"heavy": "", "free": ""}
 
     # Display names mirror tiers when given
     names = {"heavy": "Alpha", "free": "Delta Free"}
-    res_names = format_select_json(tiers, names=names)
+    res_names = format_select_json(
+        tiers, names=names, snapshot_info={"source": "file"}, settings={}
+    )
     data_names = json.loads(res_names)
     assert data_names["names"] == names
     assert list(data_names)[:3] == ["plan", "tiers", "names"]
 
     # Default provenance
-    res2 = format_select_json(tiers)
+    res2 = format_select_json(tiers, **_select_blocks(tiers))
     data2 = json.loads(res2)
     assert set(stamps) <= data2.keys()
     assert data2["generated_at"].endswith("Z")
 
-    # With profile and explanations
+    # With explanations
     expl = {"heavy": {"model_id": "opencode-go/alpha", "turn_cost_usd": 0.005}}
-    res3 = format_select_json(
-        tiers,
-        profile="coding",
-        explanations=expl,
-    )
+    res3 = format_select_json(tiers, explanations=expl, **_select_blocks(tiers))
     data3 = json.loads(res3)
-    assert data3["profile"] == "coding"
+    assert "profile" not in data3
     assert data3["explanations"] == expl
 
 
@@ -94,10 +101,11 @@ def test_format_select_json_excluded_is_additive():
             tiers,
             explanations={"heavy": {"model_id": tiers["heavy"]}},
             excluded=excluded,
+            **_select_blocks(tiers),
         )
     )
     assert data["excluded"] == excluded
-    assert "excluded" not in json.loads(format_select_json(tiers))
+    assert "excluded" not in json.loads(format_select_json(tiers, **_select_blocks(tiers)))
 
 
 def test_tier_display_names():
@@ -239,7 +247,7 @@ def test_formatters_with_fallbacks():
     }
 
     # JSON format with fallbacks
-    res_json = format_select_json(tiers, fallbacks=fallbacks)
+    res_json = format_select_json(tiers, fallbacks=fallbacks, **_select_blocks(tiers))
     data = json.loads(res_json)
     assert data["fallbacks"] == fallbacks
 
@@ -490,7 +498,7 @@ def test_format_diff_value():
 def test_format_diff_table_infinite_allowance():
     diff = SnapshotDiff(
         plan="go",
-        pricing_changes={"mod": {"monthly_allowance": (float("inf"), 15.0)}},
+        pricing_changes={"mod": {"monthly_allowance": ("unlimited", 15.0)}},
         tier_changes={"free": {"old": "", "new": "opencode-go/mod"}},
     )
     table = format_diff_table(diff)

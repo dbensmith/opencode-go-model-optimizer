@@ -52,10 +52,6 @@ PROFILE_SPECS: dict[str, WorkloadProfile] = {
     ),
 }
 
-WORKLOAD_PROFILES: dict[str, tuple[int, int, int]] = {
-    name: spec.token_mix for name, spec in PROFILE_SPECS.items()
-}
-
 
 def model_burn(m: NormalizedModel) -> float:
     """Return the model's composite burn percentage, defaulting to infinity when unset."""
@@ -70,7 +66,7 @@ def compute_turn_cost(
     """Compute the cost in USD of a standardized agentic turn for a given profile."""
     if m.is_zero_cost:
         return 0.0
-    spec = PROFILE_SPECS.get(profile, PROFILE_SPECS["general"])
+    spec = PROFILE_SPECS[profile]
     t_in, t_cache, t_out = token_mix if token_mix is not None else spec.token_mix
     return (t_in * m.cost.input + t_cache * m.cost.cache_read + t_out * m.cost.output) / 1_000_000.0
 
@@ -138,7 +134,7 @@ def effective_quality(
     weights: tuple[float, float] | None = None,
 ) -> float:
     """Compute effective quality score combining intelligence and coding indices."""
-    spec = PROFILE_SPECS.get(profile, PROFILE_SPECS["general"])
+    spec = PROFILE_SPECS[profile]
     if m.aa_iq is not None and m.aa_coding is not None:
         iq_weight, coding_weight = (
             weights if weights is not None else (spec.iq_weight, spec.coding_weight)

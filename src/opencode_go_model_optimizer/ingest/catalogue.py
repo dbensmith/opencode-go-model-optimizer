@@ -33,38 +33,33 @@ _MONTH_FRACTION = 1.0
 
 def _extract_token_cost(cost_raw: Any) -> TokenCost:
     """Extract TokenCost from either flat CLI format or nested HTTP format."""
-    if not isinstance(cost_raw, dict):
-        return TokenCost()
-
-    # Case 1: Nested HTTP format (cost.text.input.price, etc.)
-    if "text" in cost_raw and isinstance(cost_raw["text"], dict):
-        text_obj = cost_raw["text"]
-        inp_obj = text_obj.get("input", {})
-        inp_price = inp_obj.get("price", 0.0) if isinstance(inp_obj, dict) else inp_obj
-        cache_obj = inp_obj.get("cache", {}) if isinstance(inp_obj, dict) else {}
-        out_obj = text_obj.get("output", {})
-        out_price = out_obj.get("price", 0.0) if isinstance(out_obj, dict) else out_obj
+    raw = cost_raw if isinstance(cost_raw, dict) else {}
+    text = raw.get("text")
+    if isinstance(text, dict):
+        # Nested HTTP format: cost.text.input.price, cost.text.output.price, ...
+        inp = text.get("input")
+        out = text.get("output")
+        inp_price = inp.get("price") if isinstance(inp, dict) else inp
+        out_price = out.get("price") if isinstance(out, dict) else out
+        cache = inp.get("cache") if isinstance(inp, dict) else None
     else:
-        # Case 2: Flat CLI format
-        inp_price = cost_raw.get("input", 0.0)
-        out_price = cost_raw.get("output", 0.0)
-        cache_obj = cost_raw.get("cache", {})
-
-    cache_read = cache_obj.get("read", 0.0) if isinstance(cache_obj, dict) else 0.0
-    cache_write = cache_obj.get("write", 0.0) if isinstance(cache_obj, dict) else 0.0
+        # Flat CLI format.
+        inp_price = raw.get("input")
+        out_price = raw.get("output")
+        cache = raw.get("cache")
 
     return TokenCost(
         input=coerce_nested_float(inp_price),
         output=coerce_nested_float(out_price),
-        cache_read=coerce_nested_float(cache_read),
-        cache_write=coerce_nested_float(cache_write),
+        cache_read=coerce_nested_float(cache.get("read") if isinstance(cache, dict) else None),
+        cache_write=coerce_nested_float(cache.get("write") if isinstance(cache, dict) else None),
     )
 
 
 def _extract_model_limit(limit_raw: Any) -> ModelLimit:
     """Extract context and output token limits."""
     if not isinstance(limit_raw, dict):
-        return ModelLimit()
+        return ModelLimit(context=0, output=0)
     return ModelLimit(
         context=int(limit_raw.get("context", 0) or 0),
         output=int(limit_raw.get("output", 0) or 0),
@@ -220,7 +215,7 @@ def model_from_dict(d: dict[str, Any], profiles: RequestProfiles | None = None) 
     canonical_id = str(d.get("canonical_id") or "")
     model_type = str(d.get("type") or "chat")
     status = str(d.get("status", "active"))
-    release_date = str(d.get("release_date", d.get("last_updated", "")))
+    release_date = str(d.get("release_date", ""))
 
     cost = _extract_token_cost(d.get("cost"))
     limit = _extract_model_limit(d.get("limit"))
@@ -238,11 +233,24 @@ def model_from_dict(d: dict[str, Any], profiles: RequestProfiles | None = None) 
         release_date=release_date,
         cost=cost,
         limit=limit,
-        multipliers=_extract_multipliers(d.get("cost")),
+        monthly_allowance=None,
         plan_allowances=plan_allowances,
+        multipliers=_extract_multipliers(d.get("cost")),
         privacy=_extract_go_privacy(go_raw),
         go_requests=go_requests,
         request_estimates=estimate_requests(model_id, cost, plan_allowances, go_requests, profiles),
+        aa_iq=None,
+        aa_coding=None,
+        speed_tps=None,
+        is_preview=False,
+        is_contributor=False,
+        is_zero_cost=False,
+        tier=None,
+        rank=None,
+        bpe=None,
+        is_pareto=None,
+        composite_burn_pct=None,
+        effective_quality=None,
     )
 
 

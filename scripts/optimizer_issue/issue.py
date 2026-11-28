@@ -254,10 +254,10 @@ def render_issue_markdown(
 ) -> str:
     """Render the Actions summary and Docsify README for the Pareto-only pipeline."""
     site_base = _normalize_site_url(site_url)
-    plan = select_payload.get("plan", "go")
+    plan = select_payload["plan"]
     stamps = read_provenance(select_payload)
-    snap_info = select_payload.get("snapshot") or {}
-    benchmark_source = snap_info.get("benchmark_source", "none")
+    snap_info = select_payload["snapshot"]
+    benchmark_source = snap_info["benchmark_source"]
 
     lines = stale_banner(select_payload, snapshot_payload)
     lines.extend(
@@ -265,7 +265,7 @@ def render_issue_markdown(
             "## OpenCode Go Model Optimizer — Latest Tier Selections",
             "",
             f"- {render_provenance_line(stamps, code=True)}",
-            f"- **Plan**: `{plan}` | **Snapshot**: `{snap_info.get('source', 'file')}` "
+            f"- **Plan**: `{plan}` | **Snapshot**: `{snap_info['source']}` "
             f"| **Benchmarks**: `{benchmark_source}`",
         ]
     )

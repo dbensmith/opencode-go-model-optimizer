@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field, PrivateAttr, field_serializer, field_vali
 from opencode_go_model_optimizer.numbers import parse_inf_float, serialize_inf_float
 
 PLANS: tuple[str, ...] = ("go", "go-plus", "go-teams")
+SNAPSHOT_SCHEMA_VERSION = 2
 
 
 def ensure_utc(dt: datetime) -> datetime:
@@ -242,7 +243,7 @@ class SnapshotMetadata(BaseModel):
 class Snapshot(BaseModel):
     """Normalized, timestamped snapshot of OpenCode Go models and pricing."""
 
-    schema_version: int = 1
+    schema_version: int = SNAPSHOT_SCHEMA_VERSION
     opencode_fetched_at: str
     intelligence_fetched_at: str | None = None
     plan: str = "go"

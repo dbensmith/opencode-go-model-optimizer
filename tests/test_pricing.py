@@ -183,11 +183,6 @@ def test_parse_multipliers_from_fixture():
     assert all(validate_multiplier(x) is None for m in models.values() for x in m.multipliers)
 
 
-def test_old_snapshot_without_multipliers_loads():
-    snap = Snapshot.model_validate({"opencode_fetched_at": "x", "models": [{"id": "a"}]})
-    assert snap.models[0].multipliers == []
-
-
 # --- selection ---------------------------------------------------------------------------
 
 
