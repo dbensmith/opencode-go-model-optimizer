@@ -37,6 +37,7 @@ fast_forward_main() {
 }
 
 if ! $dry_run; then
+  git worktree prune >/dev/null 2>&1 || true
   if ! fetch --prune origin >/dev/null 2>&1; then
     printf 'prune-branches: fetch failed; using existing refs\n' >&2
   fi

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -107,6 +108,18 @@ def test_preserves_local_only_and_checked_out_branches(repo: Path) -> None:
     assert result.returncode == 0, result.stderr
     assert {"refs/heads/local-only", "refs/heads/checked-out"} <= _refs(repo)
     assert result.stdout == ""
+
+
+def test_prunes_branch_after_worktree_directory_disappears(repo: Path) -> None:
+    _git(repo, "branch", "stale")
+    worktree = repo.parent / "stale-worktree"
+    _git(repo, "worktree", "add", str(worktree), "stale")
+    shutil.rmtree(worktree)
+
+    result = _prune(repo)
+
+    assert result.returncode == 0, result.stderr
+    assert "refs/heads/stale" not in _refs(repo)
 
 
 def test_prunes_only_stray_remote_refs(repo: Path) -> None:
