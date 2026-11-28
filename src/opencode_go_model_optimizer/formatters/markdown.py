@@ -113,6 +113,20 @@ def format_privacy(privacy: dict[str, Any] | None) -> str:
     return "; ".join(parts)
 
 
+def render_provenance_line(provenance: dict[str, Any], *, code: bool = False) -> str:
+    """Render the three published timestamps on one line for tables and Markdown."""
+
+    def value(key: str) -> str:
+        text = str(provenance.get(key) or "-")
+        return f"`{text}`" if code else text
+
+    return (
+        f"Generated: {value('generated_at')} | "
+        f"OpenCode data: {value('opencode_fetched_at')} | "
+        f"Intelligence data: {value('intelligence_fetched_at')}"
+    )
+
+
 def render_markdown_table(
     headers: Iterable[str],
     rows: Iterable[Iterable[Any]],

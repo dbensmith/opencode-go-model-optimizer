@@ -8,7 +8,9 @@ from typing import Any
 from opencode_go_model_optimizer.formatters.markdown import (
     render_details_block,
     render_markdown_table,
+    render_provenance_line,
 )
+from opencode_go_model_optimizer.timestamps import read_provenance
 
 from .common import _read_optional_text, _render_select_json_table
 
@@ -162,7 +164,13 @@ def render_dual_optimizer_output_comment(
     allowance_ok = str(allowance_status) == "0"
     secrets_missing = benchmarks == "unavailable"
 
-    lines = [marker, "## Optimizer Tier Selections", ""]
+    prime = pareto_payload or allowance_payload or {}
+    lines = [
+        marker,
+        "## Optimizer Tier Selections",
+        "",
+        f"- {render_provenance_line(read_provenance(prime), code=True)}",
+    ]
     if run_url:
         lines.append(f"- **Workflow Run**: {run_url}")
     if sha:

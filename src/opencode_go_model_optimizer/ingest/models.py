@@ -241,7 +241,8 @@ class Snapshot(BaseModel):
     """Normalized, timestamped snapshot of OpenCode Go models and pricing."""
 
     schema_version: int = 1
-    fetched_at: str
+    opencode_fetched_at: str
+    intelligence_fetched_at: str | None = None
     plan: str = "go"
     models: list[NormalizedModel] = Field(default_factory=list)
     metadata: SnapshotMetadata = Field(default_factory=SnapshotMetadata)

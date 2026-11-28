@@ -13,6 +13,7 @@ from opencode_go_model_optimizer.formatters.markdown import (
     format_int,
 )
 from opencode_go_model_optimizer.ingest.models import NormalizedModel
+from opencode_go_model_optimizer.timestamps import format_timestamp
 
 
 def _model_value_cells(m: NormalizedModel) -> list[str]:
@@ -48,7 +49,7 @@ def _next_change(m: NormalizedModel, criteria: SelectionCriteria | None) -> dict
     if change is None:
         return None
     when, factor = change
-    return {"at": when.isoformat(timespec="minutes"), "multiplier": round(factor, 4)}
+    return {"at": format_timestamp(when), "multiplier": round(factor, 4)}
 
 
 def _model_map(models: list[NormalizedModel]) -> dict[str, NormalizedModel]:

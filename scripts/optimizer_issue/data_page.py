@@ -4,14 +4,17 @@ from __future__ import annotations
 
 from typing import Any
 
-from opencode_go_model_optimizer.formatters.markdown import render_markdown_table
+from opencode_go_model_optimizer.formatters.markdown import (
+    render_markdown_table,
+    render_provenance_line,
+)
 
 from .common import _normalize_site_url, _site_file
 
 
 def render_data_markdown(
     site_url: str | None = None,
-    evaluated_at: str | None = None,
+    provenance: dict[str, Any] | None = None,
     run_url: str | None = None,
     *,
     pareto_ok: bool = True,
@@ -27,8 +30,8 @@ def render_data_markdown(
         "the normalized data collected from every ingest source.",
         "",
     ]
-    if evaluated_at:
-        lines.append(f"- **Updated**: `{evaluated_at}`")
+    if provenance:
+        lines.append(f"- {render_provenance_line(provenance, code=True)}")
     if run_url:
         lines.append(f"- **Workflow Run**: {run_url}")
     if site_base:

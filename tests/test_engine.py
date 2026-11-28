@@ -595,7 +595,7 @@ def test_rank_json_includes_effective_quality():
         cost=TokenCost(output=1.0),
     )
     criteria = SelectionCriteria(profile="coding", weights=(0.2, 0.8))
-    (item,) = json.loads(format_rank_json(rank_catalog([model], criteria)))
+    (item,) = json.loads(format_rank_json(rank_catalog([model], criteria)))["models"]
 
     assert item["effective_quality"] == 88.0
 

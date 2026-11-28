@@ -6,7 +6,7 @@ import re
 import time
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import httpx
 
@@ -17,14 +17,24 @@ from opencode_go_model_optimizer.ingest.cache import (
 )
 from opencode_go_model_optimizer.ingest.docs import norm_name
 from opencode_go_model_optimizer.ingest.http import client_scope
-from opencode_go_model_optimizer.ingest.models import NormalizedModel, ensure_utc
+from opencode_go_model_optimizer.ingest.models import NormalizedModel
 from opencode_go_model_optimizer.numbers import finite_float
+from opencode_go_model_optimizer.timestamps import format_timestamp, parse_timestamp
 
 AA_MODELS_URL = "https://artificialanalysis.ai/api/v2/language/models/free"
 AA_MAX_PAGES = 20
 DEFAULT_AA_CACHE_TTL = 86400
 AA_CACHE_FILENAME = "aa-benchmarks.json"
 AA_RATELIMIT_FILENAME = "aa-ratelimit.json"
+
+
+class CachedBenchmarks(NamedTuple):
+    """Cached AA benchmarks, their age in seconds, and the cache's own fetch time."""
+
+    benchmarks: dict[str, dict[str, Any]]
+    age_seconds: float
+    fetched_at: str | None
+
 
 _AA_EFFORT_TAG_RE = re.compile(
     r"\(\s*(?:max|xhigh|high|medium|low|minimal|non-reasoning)(?:\s*,[^)]*)?\s*\)",
@@ -175,7 +185,7 @@ def _format_epoch_iso(ts: int) -> str | None:
     if ts <= 0:
         return None
     with contextlib.suppress(ValueError, OSError, OverflowError):
-        return datetime.fromtimestamp(ts, tz=UTC).isoformat(timespec="seconds")
+        return format_timestamp(datetime.fromtimestamp(ts, tz=UTC))
     return None
 
 
@@ -184,17 +194,12 @@ def _cache_age_seconds(path: Path, payload: dict[str, Any], now: float) -> float
     fetched_at = payload.get("fetched_at")
     if isinstance(fetched_at, str) and fetched_at.strip():
         with contextlib.suppress(ValueError):
-            ts = ensure_utc(
-                datetime.fromisoformat(fetched_at.strip().replace("Z", "+00:00"))
-            ).timestamp()
-            return max(0.0, now - ts)
+            return max(0.0, now - parse_timestamp(fetched_at).timestamp())
     return max(0.0, now - path.stat().st_mtime)
 
 
-def load_cached_aa_benchmarks_with_age(
-    ttl_seconds: float = 0,
-) -> tuple[dict[str, dict[str, Any]], float] | None:
-    """Load cached AA benchmarks and their age in seconds if within ``ttl_seconds``."""
+def load_cached_aa_benchmarks_with_age(ttl_seconds: float = 0) -> CachedBenchmarks | None:
+    """Load cached AA benchmarks, their age, and their fetch time if within ``ttl_seconds``."""
     if ttl_seconds <= 0:
         return None
     path = get_aa_cache_path()
@@ -212,16 +217,22 @@ def load_cached_aa_benchmarks_with_age(
         return None
     if age > ttl_seconds:
         return None
-    return payload["benchmarks"], age
+    fetched_at = payload.get("fetched_at")
+    stored_at = fetched_at.strip() if isinstance(fetched_at, str) else ""
+    with contextlib.suppress(ValueError):
+        stored_at = format_timestamp(parse_timestamp(stored_at))
+    return CachedBenchmarks(payload["benchmarks"], age, stored_at or None)
 
 
-def save_cached_aa_benchmarks(benchmarks: dict[str, dict[str, Any]]) -> Path | None:
+def save_cached_aa_benchmarks(
+    benchmarks: dict[str, dict[str, Any]], *, fetched_at: str | None = None
+) -> Path | None:
     """Write non-empty Artificial Analysis benchmarks to the local cache directory."""
     if not benchmarks:
         return None
     payload = {
         "schema_version": 1,
-        "fetched_at": datetime.fromtimestamp(time.time(), tz=UTC).isoformat(timespec="seconds"),
+        "fetched_at": fetched_at or format_timestamp(datetime.now(UTC)),
         "benchmarks": benchmarks,
     }
     return write_cache_text(get_aa_cache_path(), json.dumps(payload))

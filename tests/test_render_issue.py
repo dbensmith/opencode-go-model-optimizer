@@ -19,6 +19,16 @@ _MOD = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(_MOD)
 
 
+def _rank_payload(models: list[dict]) -> dict:
+    """Build a rank --format json object for renderer fixtures."""
+    return {
+        "generated_at": "2026-11-28T00:00:00Z",
+        "opencode_fetched_at": "2026-11-28T00:00:00Z",
+        "intelligence_fetched_at": None,
+        "models": models,
+    }
+
+
 def _allowance_payload(payload: dict) -> dict:
     """Derive the allowance side of a dual-method fixture from a Pareto payload."""
     allowance = json.loads(json.dumps(payload))
@@ -38,10 +48,11 @@ def test_render_pareto_issue_markdown(tmp_path: Path) -> None:
         "plan": "go",
         "mode": "pareto",
         "method": "pareto",
-        "evaluated_at": "2026-11-15T16:00:00+00:00",
+        "generated_at": "2026-11-15T16:00:00Z",
+        "opencode_fetched_at": "2026-11-15T16:00:00Z",
+        "intelligence_fetched_at": "2026-11-15T16:00:00Z",
         "snapshot": {
             "source": "live",
-            "fetched_at": "2026-11-15T15:59:59+00:00",
             "benchmark_source": "aa_live",
         },
         "settings": {
@@ -155,10 +166,11 @@ def test_render_dual_issue_markdown_full_comparison_catalog() -> None:
         "plan": "go",
         "mode": "pareto",
         "method": "pareto",
-        "evaluated_at": "2026-11-16T00:00:00+00:00",
+        "generated_at": "2026-11-16T00:00:00Z",
+        "opencode_fetched_at": "2026-11-16T00:00:00Z",
+        "intelligence_fetched_at": "2026-11-16T00:00:00Z",
         "snapshot": {
             "source": "live",
-            "fetched_at": "2026-11-16T00:00:00+00:00",
             "benchmark_source": "aa_live",
         },
         "tiers": {"heavy": "opencode-go/model-a", "free": "opencode-go/model-free"},
@@ -294,7 +306,9 @@ def test_render_data_index_links_every_artifact(tmp_path: Path) -> None:
             {
                 "plan": "go",
                 "mode": "allowance",
-                "evaluated_at": "2026-11-15T16:00:00+00:00",
+                "generated_at": "2026-11-15T16:00:00Z",
+                "opencode_fetched_at": "2026-11-15T16:00:00Z",
+                "intelligence_fetched_at": "2026-11-15T16:00:00Z",
                 "tiers": {},
                 "excluded": [
                     {
@@ -408,10 +422,11 @@ def test_render_dual_allowance_issue_markdown_visuals() -> None:
     payload = {
         "plan": "go",
         "mode": "allowance",
-        "evaluated_at": "2026-11-15T16:00:00+00:00",
+        "generated_at": "2026-11-15T16:00:00Z",
+        "opencode_fetched_at": "2026-11-15T16:00:00Z",
+        "intelligence_fetched_at": "2026-11-15T16:00:00Z",
         "snapshot": {
             "source": "live",
-            "fetched_at": "2026-11-15T16:00:00+00:00",
             "benchmark_source": "none",
         },
         "tiers": {
@@ -453,10 +468,11 @@ def test_render_with_script_output_and_backticks() -> None:
     payload = {
         "plan": "go",
         "mode": "allowance",
-        "evaluated_at": "2026-11-15T16:00:00+00:00",
+        "generated_at": "2026-11-15T16:00:00Z",
+        "opencode_fetched_at": "2026-11-15T16:00:00Z",
+        "intelligence_fetched_at": "2026-11-15T16:00:00Z",
         "snapshot": {
             "source": "live",
-            "fetched_at": "2026-11-15T16:00:00+00:00",
             "benchmark_source": "none",
         },
         "tiers": {"heavy": ""},
@@ -541,10 +557,11 @@ def test_render_analysis_markdown_and_cli(tmp_path: Path) -> None:
         "plan": "go",
         "mode": "pareto",
         "method": "pareto",
-        "evaluated_at": "2026-11-16T00:00:00+00:00",
+        "generated_at": "2026-11-16T00:00:00Z",
+        "opencode_fetched_at": "2026-11-16T00:00:00Z",
+        "intelligence_fetched_at": "2026-11-16T00:00:00Z",
         "snapshot": {
             "source": "live",
-            "fetched_at": "2026-11-16T00:00:00+00:00",
             "benchmark_source": "aa_live",
         },
         "tiers": {"heavy": "opencode-go/model-a", "balanced": "opencode-go/model-b"},
@@ -746,7 +763,9 @@ def test_render_analysis_markdown_uses_stored_quality(tmp_path: Path) -> None:
         select_payload={
             "plan": "go",
             "mode": "pareto",
-            "evaluated_at": "2026-11-16T00:00:00+00:00",
+            "generated_at": "2026-11-16T00:00:00Z",
+            "opencode_fetched_at": "2026-11-16T00:00:00Z",
+            "intelligence_fetched_at": "2026-11-16T00:00:00Z",
             "settings": {"profile": "fast", "weights": [0.2, 0.8]},
         },
         rank_models=rank_models,
@@ -767,10 +786,11 @@ def test_cli_subprocess_from_different_cwd(tmp_path: Path) -> None:
                 "plan": "go",
                 "mode": "pareto",
                 "method": "pareto",
-                "evaluated_at": "2026-11-16T00:00:00+00:00",
+                "generated_at": "2026-11-16T00:00:00Z",
+                "opencode_fetched_at": "2026-11-16T00:00:00Z",
+                "intelligence_fetched_at": "2026-11-16T00:00:00Z",
                 "snapshot": {
                     "source": "live",
-                    "fetched_at": "2026-11-16T00:00:00+00:00",
                     "benchmark_source": "aa_live",
                 },
                 "settings": {"profile": "coding", "weights": None},
@@ -795,18 +815,20 @@ def test_cli_subprocess_from_different_cwd(tmp_path: Path) -> None:
     rank_path = tmp_path / "rank.json"
     rank_path.write_text(
         json.dumps(
-            [
-                {
-                    "full_id": "opencode-go/model-a",
-                    "aa_iq": 80.0,
-                    "aa_coding": 95.0,
-                    "effective_quality": 89.0,
-                    "composite_burn_pct": 50.0,
-                    "monthly_allowance": 30.0,
-                    "is_pareto": True,
-                    "rank": 1,
-                }
-            ]
+            _rank_payload(
+                [
+                    {
+                        "full_id": "opencode-go/model-a",
+                        "aa_iq": 80.0,
+                        "aa_coding": 95.0,
+                        "effective_quality": 89.0,
+                        "composite_burn_pct": 50.0,
+                        "monthly_allowance": 30.0,
+                        "is_pareto": True,
+                        "rank": 1,
+                    }
+                ]
+            )
         ),
         encoding="utf-8",
     )
@@ -1015,10 +1037,11 @@ def test_render_dual_issue_site_and_pareto_failure(tmp_path: Path) -> None:
         "mode": "allowance",
         "method": "allowance",
         "fallback": False,
-        "evaluated_at": "2026-11-28T00:00:00+00:00",
+        "generated_at": "2026-11-28T00:00:00Z",
+        "opencode_fetched_at": "2026-11-28T00:00:00Z",
+        "intelligence_fetched_at": "2026-11-28T00:00:00Z",
         "snapshot": {
             "source": "file",
-            "fetched_at": "2026-11-28T00:00:00+00:00",
             "benchmark_source": "none",
             "benchmark_error": "Artificial Analysis returned HTTP 429",
         },
@@ -1061,7 +1084,6 @@ def test_render_dual_issue_site_and_pareto_failure(tmp_path: Path) -> None:
         "method": "pareto",
         "snapshot": {
             "source": "file",
-            "fetched_at": "2026-11-28T00:00:00+00:00",
             "benchmark_source": "aa_live",
         },
         "tiers": {
@@ -1113,14 +1135,13 @@ def test_render_dual_issue_site_and_pareto_failure(tmp_path: Path) -> None:
     p_sel_p = tmp_path / "p_select.json"
     p_sel_p.write_text(json.dumps(pareto_select), encoding="utf-8")
     a_rank_p = tmp_path / "a_rank.json"
-    a_rank_p.write_text(json.dumps(allowance_rank), encoding="utf-8")
+    a_rank_p.write_text(json.dumps(_rank_payload(allowance_rank)), encoding="utf-8")
     p_rank_p = tmp_path / "p_rank.json"
-    p_rank_p.write_text(json.dumps(pareto_rank), encoding="utf-8")
+    p_rank_p.write_text(json.dumps(_rank_payload(pareto_rank)), encoding="utf-8")
     snap_p = tmp_path / "snapshot.json"
     snap_p.write_text(
         json.dumps(
             {
-                "fetched_at": "2026-11-28T00:00:00+00:00",
                 "metadata": {"benchmark_source": "none", "benchmark_error": "HTTP 429"},
             }
         ),
@@ -1221,3 +1242,66 @@ def test_render_dual_issue_site_and_pareto_failure(tmp_path: Path) -> None:
     assert "*Source: Artificial Analysis (artificialanalysis.ai)*" in md_ok
     assert "Allowance Method: Full Ranked Catalog" in analysis_ok.read_text(encoding="utf-8")
     assert "pareto/rank.json" in data_ok.read_text(encoding="utf-8")
+
+
+def test_every_rendered_output_shows_all_three_timestamps(tmp_path: Path) -> None:
+    stamps = {
+        "generated_at": "2026-11-28T07:00:12Z",
+        "opencode_fetched_at": "2026-11-28T07:00:10Z",
+        "intelligence_fetched_at": "2026-11-27T21:00:00Z",
+    }
+    pareto = {
+        "plan": "go",
+        **stamps,
+        "snapshot": {"source": "file", "benchmark_source": "aa_cache"},
+        "tiers": {"heavy": "opencode-go/model-a"},
+        "explanations": {
+            "heavy": {
+                "model_id": "opencode-go/model-a",
+                "monthly_allowance": 30.0,
+                "output_cost_per_1m": 10.0,
+                "turn_cost_usd": 0.01,
+                "quota_burn_pct": 20.0,
+            }
+        },
+    }
+    allowance = _allowance_payload(pareto)
+    pareto_path = tmp_path / "pareto.json"
+    allowance_path = tmp_path / "allowance.json"
+    pareto_path.write_text(json.dumps(pareto), encoding="utf-8")
+    allowance_path.write_text(json.dumps(allowance), encoding="utf-8")
+
+    issue_path = tmp_path / "issue.md"
+    analysis_path = tmp_path / "analysis.md"
+    data_path = tmp_path / "data.md"
+    assert (
+        _MOD.main(
+            [
+                "--pareto-json",
+                str(pareto_path),
+                "--allowance-json",
+                str(allowance_path),
+                "--output",
+                str(issue_path),
+                "--analysis-output",
+                str(analysis_path),
+                "--data-output",
+                str(data_path),
+            ]
+        )
+        == 0
+    )
+    comment = _MOD.render_dual_optimizer_output_comment(
+        pareto_payload=pareto, allowance_payload=allowance
+    )
+    for rendered in (
+        issue_path.read_text(encoding="utf-8"),
+        analysis_path.read_text(encoding="utf-8"),
+        data_path.read_text(encoding="utf-8"),
+        comment,
+    ):
+        assert "Generated: " in rendered
+        assert "OpenCode data: " in rendered
+        assert "Intelligence data: " in rendered
+        for stamp in stamps.values():
+            assert stamp in rendered

@@ -12,10 +12,10 @@ from opencode_go_model_optimizer.ingest.models import (
 from tests.factories import make_model
 
 
-def _snapshot(fetched_at: str, models: list[NormalizedModel]) -> Snapshot:
+def _snapshot(opencode_fetched_at: str, models: list[NormalizedModel]) -> Snapshot:
     return Snapshot(
         schema_version=1,
-        fetched_at=fetched_at,
+        opencode_fetched_at=opencode_fetched_at,
         plan="go",
         models=models,
         metadata=SnapshotMetadata(),
@@ -99,8 +99,11 @@ def test_diff_snapshots_detects_all_change_kinds():
         plan="go",
     )
 
-    assert diff.old_fetched_at == "2026-01-01T00:00:00Z"
-    assert diff.new_fetched_at == "2026-02-01T00:00:00Z"
+    assert diff.old_opencode_fetched_at == "2026-01-01T00:00:00Z"
+    assert diff.new_opencode_fetched_at == "2026-02-01T00:00:00Z"
+    assert diff.old_intelligence_fetched_at is None
+    assert diff.new_intelligence_fetched_at is None
+    assert diff.generated_at.endswith("Z")
     assert diff.plan == "go"
     assert diff.added == ["added-model"]
     assert diff.removed == ["removed-model"]

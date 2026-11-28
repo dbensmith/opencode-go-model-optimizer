@@ -1,5 +1,6 @@
 """Snapshot drift diffing for catalog and tier assignment changes."""
 
+from datetime import UTC, datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
@@ -9,6 +10,7 @@ from opencode_go_model_optimizer.engine.tiers import STANDARD_TIERS, select_tier
 from opencode_go_model_optimizer.ingest.models import NormalizedModel, Snapshot
 from opencode_go_model_optimizer.ingest.snapshot import plan_models
 from opencode_go_model_optimizer.numbers import serialize_inf_float
+from opencode_go_model_optimizer.timestamps import format_timestamp
 
 ChangeType = Literal["added", "removed", "deprecated", "modified"]
 
@@ -47,8 +49,11 @@ class ModelChange(BaseModel):
 class SnapshotDiff(BaseModel):
     """Difference between two catalog snapshots and their tier assignments."""
 
-    old_fetched_at: str = ""
-    new_fetched_at: str = ""
+    generated_at: str = ""
+    old_opencode_fetched_at: str = ""
+    old_intelligence_fetched_at: str | None = None
+    new_opencode_fetched_at: str = ""
+    new_intelligence_fetched_at: str | None = None
     plan: str = "go"
     added: list[str] = Field(default_factory=list)
     removed: list[str] = Field(default_factory=list)
@@ -198,8 +203,11 @@ def diff_snapshots(
     }
 
     return SnapshotDiff(
-        old_fetched_at=old_snap.fetched_at,
-        new_fetched_at=new_snap.fetched_at,
+        generated_at=format_timestamp(datetime.now(UTC)),
+        old_opencode_fetched_at=old_snap.opencode_fetched_at,
+        old_intelligence_fetched_at=old_snap.intelligence_fetched_at,
+        new_opencode_fetched_at=new_snap.opencode_fetched_at,
+        new_intelligence_fetched_at=new_snap.intelligence_fetched_at,
         plan=plan,
         added=added,
         removed=removed,

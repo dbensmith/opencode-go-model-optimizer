@@ -58,6 +58,7 @@ def create_temp_snapshot(tmp_path: Path) -> Path:
         models,
         privacy=parse_privacy(MDX_TEXT),
         aa_benchmarks=SYNTHETIC_AA_BENCHMARKS,
+        intelligence_fetched_at="2026-11-27T21:00:00Z",
     )
     snap_path = tmp_path / "snapshot.json"
     save_snapshot(snap, snap_path)

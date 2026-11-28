@@ -44,7 +44,7 @@ from tests.factories import make_model
 @pytest.fixture
 def go_only_snapshot(tmp_path: Path) -> Path:
     snap = Snapshot(
-        fetched_at="2026-01-01T00:00:00Z",
+        opencode_fetched_at="2026-01-01T00:00:00Z",
         plan="go",
         models=[
             NormalizedModel(
@@ -278,7 +278,7 @@ def test_cli_rank_filters(tmp_path, capsys):
         ]
     )
     assert rc == 0
-    models = json.loads(capsys.readouterr().out)
+    models = json.loads(capsys.readouterr().out)["models"]
     assert all(m["id"] != "alpha-max" for m in models)
     assert all(m["limit"]["context"] >= 120000 for m in models)
     free_models = [m for m in models if m.get("tier") == "free"]
@@ -467,9 +467,10 @@ def test_cli_rank_plan_fallback_reapplies_effective_plan(go_only_snapshot, capsy
     assert main([*args, "--plan", "go"]) == 0
     direct = json.loads(capsys.readouterr().out)
 
-    assert fallback == direct
-    assert fallback[0]["monthly_allowance"] == 15.0
-    assert fallback[0]["tier"] == "heavy"
+    assert fallback["models"] == direct["models"]
+    assert fallback["opencode_fetched_at"] == direct["opencode_fetched_at"]
+    assert fallback["models"][0]["monthly_allowance"] == 15.0
+    assert fallback["models"][0]["tier"] == "heavy"
 
 
 def test_cli_select_output_file(tmp_path):
@@ -497,8 +498,9 @@ def test_cli_rank_json(tmp_path, capsys):
     assert rc == 0
     captured = capsys.readouterr()
     data = json.loads(captured.out)
-    assert isinstance(data, list)
-    assert len(data) > 0
+    assert isinstance(data, dict)
+    assert data["generated_at"].endswith("Z")
+    assert len(data["models"]) > 0
 
 
 def test_cli_fetch(tmp_path):
@@ -530,7 +532,7 @@ def test_cli_fetch_update_reference_flag_removed():
 def test_load_or_fetch_snapshot_cache_and_plan_models(tmp_path):
     dummy_snap = Snapshot(
         schema_version=1,
-        fetched_at="2026-01-01T00:00:00Z",
+        opencode_fetched_at="2026-01-01T00:00:00Z",
         plan="go-plus",
         models=[make_model("m1")],
         metadata=SnapshotMetadata(),
@@ -549,7 +551,7 @@ def test_load_or_fetch_snapshot_cache_and_plan_models(tmp_path):
     # Snapshot provided with plan_allowances for requested plan
     snap_multi = Snapshot(
         schema_version=1,
-        fetched_at="2026-01-01T00:00:00Z",
+        opencode_fetched_at="2026-01-01T00:00:00Z",
         plan="go",
         models=[make_model("m1", plan_allowances={"go-plus": 60.0})],
         metadata=SnapshotMetadata(),
@@ -564,7 +566,7 @@ def test_load_or_fetch_snapshot_cache_and_plan_models(tmp_path):
     # Live fetch fails with a network error: the consumer cache (any age) is used
     stale_with_allowances = Snapshot(
         schema_version=1,
-        fetched_at="2026-01-01T00:00:00Z",
+        opencode_fetched_at="2026-01-01T00:00:00Z",
         plan="go",
         models=[make_model("cached1", plan_allowances={"go-plus": 100.0})],
         metadata=SnapshotMetadata(),
@@ -614,8 +616,8 @@ def test_handle_rank_formats_and_output_file(tmp_path, capsys):
     rc = main(["rank", "--format", "json", "--snapshot", str(snap_path)])
     assert rc == 0
     data = json.loads(capsys.readouterr().out)
-    assert isinstance(data, list)
-    assert len(data) > 0
+    assert isinstance(data, dict)
+    assert len(data["models"]) > 0
 
     out_file = tmp_path / "rank.json"
     rc = main(
@@ -632,7 +634,8 @@ def test_handle_rank_formats_and_output_file(tmp_path, capsys):
     assert rc == 0
     assert out_file.exists()
     data = json.loads(out_file.read_text(encoding="utf-8"))
-    assert isinstance(data, list)
+    assert isinstance(data, dict)
+    assert "models" in data
 
 
 def test_main_unhandled_command():
@@ -858,7 +861,7 @@ def test_cli_diff_table_json_and_exit_codes(tmp_path, capsys):
     old_path = create_temp_snapshot(tmp_path)
     old_snap = load_snapshot(old_path)
     new_snap = old_snap.model_copy(deep=True)
-    new_snap.fetched_at = "2026-02-01T00:00:00Z"
+    new_snap.opencode_fetched_at = "2026-02-01T00:00:00Z"
     new_snap.models[0].status = "deprecated"
     new_snap.models[0].monthly_allowance = 999.0
     new_path = tmp_path / "new_snapshot.json"
@@ -915,7 +918,7 @@ def test_cli_diff_table_json_and_exit_codes(tmp_path, capsys):
 def test_cli_diff_default_new_and_required_old(tmp_path, capsys):
     old_path = create_temp_snapshot(tmp_path)
     new_snap = load_snapshot(old_path)
-    new_snap.fetched_at = "2026-03-01T00:00:00Z"
+    new_snap.opencode_fetched_at = "2026-03-01T00:00:00Z"
 
     with patch(
         "opencode_go_model_optimizer.cli._load_or_fetch_snapshot",
@@ -1194,7 +1197,7 @@ def test_snapshot_source_tracking(tmp_path):
 
     dummy = Snapshot(
         schema_version=1,
-        fetched_at="2026-01-01T00:00:00Z",
+        opencode_fetched_at="2026-01-01T00:00:00Z",
         plan="go",
         models=[make_model("m1")],
         metadata=SnapshotMetadata(),
@@ -1215,20 +1218,40 @@ def test_snapshot_source_tracking(tmp_path):
 
 def test_select_json_snapshot_provenance(tmp_path, capsys):
     snap_path = create_temp_snapshot(tmp_path)
+    snap = load_snapshot(snap_path)
     assert main(["select", "--snapshot", str(snap_path), "--format", "json"]) == 0
     data = json.loads(capsys.readouterr().out)
-    assert list(data) == ["plan", "tiers", "names", "evaluated_at", "snapshot", "settings"]
+    assert list(data) == [
+        "plan",
+        "tiers",
+        "names",
+        "generated_at",
+        "opencode_fetched_at",
+        "intelligence_fetched_at",
+        "snapshot",
+        "settings",
+    ]
     assert data["snapshot"]["source"] == "file"
-    assert data["snapshot"]["fetched_at"] == load_snapshot(snap_path).fetched_at
+    assert "fetched_at" not in data["snapshot"]
+    assert data["generated_at"].endswith("Z")
+    assert data["opencode_fetched_at"] == snap.opencode_fetched_at
+    assert data["intelligence_fetched_at"] == snap.intelligence_fetched_at
 
     assert main(["rank", "--snapshot", str(snap_path), "--format", "json"]) == 0
-    assert isinstance(json.loads(capsys.readouterr().out), list)
+    ranked = json.loads(capsys.readouterr().out)
+    assert list(ranked) == [
+        "generated_at",
+        "opencode_fetched_at",
+        "intelligence_fetched_at",
+        "models",
+    ]
+    assert ranked["opencode_fetched_at"] == snap.opencode_fetched_at
 
 
 def test_select_strict_empty_tier(tmp_path, capsys):
     snap = Snapshot(
         schema_version=1,
-        fetched_at="2026-01-01T00:00:00Z",
+        opencode_fetched_at="2026-01-01T00:00:00Z",
         plan="go",
         models=[
             make_model(
@@ -1364,14 +1387,14 @@ def test_cli_prints_aa_telemetry_to_stderr(tmp_path, monkeypatch, capsys):
     snap_cool.metadata.benchmark_stats = {
         "requests": 0,
         "cooldown_active": True,
-        "ratelimit_reset": "2026-11-28T19:49:29+00:00",
+        "ratelimit_reset": "2026-11-28T19:49:29Z",
     }
     monkeypatch.setattr(
         "opencode_go_model_optimizer.cli.fetch_and_build_snapshot", lambda **k: snap_cool
     )
     assert main(["fetch", "--out", str(tmp_path / "cool.json")]) == 0
     assert (
-        "Artificial Analysis: 0 requests (cooldown active until 2026-11-28T19:49:29+00:00)"
+        "Artificial Analysis: 0 requests (cooldown active until 2026-11-28T19:49:29Z)"
         in capsys.readouterr().err
     )
 
@@ -1397,7 +1420,7 @@ def test_cli_prints_aa_telemetry_to_stderr(tmp_path, monkeypatch, capsys):
         "pages_fetched": 4,
         "ratelimit_limit": 100,
         "ratelimit_remaining": 96,
-        "ratelimit_reset": "2026-11-28T19:49:29+00:00",
+        "ratelimit_reset": "2026-11-28T19:49:29Z",
     }
     monkeypatch.setattr(
         "opencode_go_model_optimizer.cli.fetch_and_build_snapshot", lambda **k: snap_live
@@ -1405,7 +1428,7 @@ def test_cli_prints_aa_telemetry_to_stderr(tmp_path, monkeypatch, capsys):
     assert main(["select", "--format", "json"]) == 0
     cap = capsys.readouterr()
     assert (
-        "Artificial Analysis: 4 request(s) used, 96/100 remaining, resets at 2026-11-28T19:49:29+00:00"
+        "Artificial Analysis: 4 request(s) used, 96/100 remaining, resets at 2026-11-28T19:49:29Z"
         in cap.err
     )
     assert json.loads(cap.out)["snapshot"]["benchmark_stats"]["requests"] == 4

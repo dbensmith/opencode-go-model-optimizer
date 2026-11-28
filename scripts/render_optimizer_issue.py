@@ -27,6 +27,8 @@ from optimizer_issue.common import (  # noqa: E402
     _read_optional_text,
 )
 
+from opencode_go_model_optimizer.timestamps import read_provenance  # noqa: E402
+
 __all__ = [
     "generate_analysis_svgs",
     "main",
@@ -197,7 +199,7 @@ def _write_site_pages(args: argparse.Namespace, inputs: dict[str, Any]) -> None:
     if args.data_output:
         data_md = render_data_markdown(
             site_url=args.site_url or None,
-            evaluated_at=select_payload.get("evaluated_at"),
+            provenance=read_provenance(select_payload),
             run_url=args.run_url or None,
             pareto_ok=pareto_ok,
             allowance_select_payload=inputs["allowance_payload"],

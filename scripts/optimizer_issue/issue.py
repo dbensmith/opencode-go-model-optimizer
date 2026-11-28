@@ -18,10 +18,12 @@ from opencode_go_model_optimizer.formatters.markdown import (
     render_markdown_table,
     render_mermaid_flowchart,
     render_mermaid_xychart,
+    render_provenance_line,
     sanitize_mermaid_id,
 )
 from opencode_go_model_optimizer.ingest.models import PLANS
 from opencode_go_model_optimizer.numbers import finite_float
+from opencode_go_model_optimizer.timestamps import read_provenance
 
 from .common import (
     _format_settings_lines,
@@ -322,11 +324,10 @@ def render_dual_issue_markdown(
     site_base = _normalize_site_url(site_url)
     primary = pareto_payload or allowance_payload
     plan = primary.get("plan", "go")
-    evaluated_at = primary.get("evaluated_at", "-")
+    stamps = read_provenance(primary)
     snap_info = primary.get("snapshot") or {}
     snap_meta = (snapshot_payload or {}).get("metadata") or {}
     snap_source = snap_info.get("source", "file")
-    fetched_at = (snapshot_payload or {}).get("fetched_at") or snap_info.get("fetched_at", "-")
     benchmark_source = snap_meta.get("benchmark_source") or snap_info.get(
         "benchmark_source", "none"
     )
@@ -337,8 +338,8 @@ def render_dual_issue_markdown(
     lines = [
         "## OpenCode Go Model Optimizer — Latest Tier Selections",
         "",
-        f"- **Updated**: `{evaluated_at}`",
-        f"- **Plan**: `{plan}` | **Snapshot**: `{snap_source}` (`{fetched_at}`) | **Benchmarks**: `{benchmark_source}`",
+        f"- {render_provenance_line(stamps, code=True)}",
+        f"- **Plan**: `{plan}` | **Snapshot**: `{snap_source}` | **Benchmarks**: `{benchmark_source}`",
         f"- **Pareto method (`--mode pareto`, no fallback)**: "
         f"{'**SUCCEEDED**' if pareto_ok else '**FAILED** (no fallback used)'}",
         "- **Allowance method (`--mode allowance`, no fallback)**: **SUCCEEDED**",

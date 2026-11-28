@@ -5,6 +5,7 @@ import math
 from typing import Any
 
 from opencode_go_model_optimizer.engine.diff import SnapshotDiff
+from opencode_go_model_optimizer.formatters.markdown import render_provenance_line
 from opencode_go_model_optimizer.formatters.table import render_table
 
 
@@ -30,11 +31,18 @@ def _format_diff_value(value: Any) -> str:
 
 def format_diff_table(diff: SnapshotDiff) -> str:
     """Format a snapshot diff as human-readable ASCII table sections."""
-    header = (
-        f"Snapshot diff (plan: {diff.plan})\n"
-        f"  old: {diff.old_fetched_at or '-'}\n"
-        f"  new: {diff.new_fetched_at or '-'}"
+    new_line = render_provenance_line(
+        {
+            "generated_at": diff.generated_at,
+            "opencode_fetched_at": diff.new_opencode_fetched_at,
+            "intelligence_fetched_at": diff.new_intelligence_fetched_at,
+        }
     )
+    old_line = (
+        f"Old: OpenCode data: {diff.old_opencode_fetched_at or '-'} | "
+        f"Intelligence data: {diff.old_intelligence_fetched_at or '-'}"
+    )
+    header = f"Snapshot diff (plan: {diff.plan})\n  {new_line}\n  {old_line}"
     if not diff.has_changes():
         return f"{header}\n\nNo catalog or tier changes detected."
 

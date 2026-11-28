@@ -19,9 +19,11 @@ from opencode_go_model_optimizer.formatters.markdown import (
     is_number,
     render_markdown_table,
     render_mermaid_pie,
+    render_provenance_line,
     render_run_settings_lines,
 )
 from opencode_go_model_optimizer.numbers import finite_float
+from opencode_go_model_optimizer.timestamps import read_provenance
 
 _RANKED_CATALOG_COLUMN_NAMES = (
     "Rank",
@@ -171,17 +173,16 @@ def _render_report_header(
 ) -> list[str]:
     """Render the common metadata header shared by run summaries and analysis pages."""
     plan = payload.get("plan", "go")
-    evaluated_at = payload.get("evaluated_at", "-")
+    stamp = read_provenance(payload)
     snapshot = payload.get("snapshot") or {}
     snap_source = snapshot.get("source", "-")
-    fetched_at = snapshot.get("fetched_at", "-")
     benchmark_source = snapshot.get("benchmark_source", "none")
 
     lines = [
         heading,
         "",
-        f"- **Updated**: `{evaluated_at}`",
-        f"- **Plan**: `{plan}` | **Snapshot**: `{snap_source}` (`{fetched_at}`) | **Benchmarks**: `{benchmark_source}`",
+        f"- {render_provenance_line(stamp, code=True)}",
+        f"- **Plan**: `{plan}` | **Snapshot**: `{snap_source}` | **Benchmarks**: `{benchmark_source}`",
     ]
     if run_url:
         lines.append(f"- **Workflow Run**: {run_url}")
@@ -315,12 +316,10 @@ def _read_optional_text(path: str | Path | None) -> str:
 
 
 def _load_rank_models(path: str | None) -> list[dict[str, Any]]:
-    """Load model entries from a ``rank --format json`` output file."""
+    """Load the ``models`` list from a ``rank --format json`` object."""
     if not path:
         return []
     rank_data = _load_json(path)
-    if isinstance(rank_data, list):
-        return rank_data
-    if isinstance(rank_data, dict):
-        return rank_data.get("models") or []
-    return []
+    if not isinstance(rank_data, dict):
+        return []
+    return rank_data.get("models") or []

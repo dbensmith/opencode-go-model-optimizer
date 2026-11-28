@@ -184,7 +184,7 @@ def test_parse_multipliers_from_fixture():
 
 
 def test_old_snapshot_without_multipliers_loads():
-    snap = Snapshot.model_validate({"fetched_at": "x", "models": [{"id": "a"}]})
+    snap = Snapshot.model_validate({"opencode_fetched_at": "x", "models": [{"id": "a"}]})
     assert snap.models[0].multipliers == []
 
 
@@ -231,8 +231,8 @@ def test_list_basis_ignores_multipliers_and_blended_sits_between():
 
 
 def test_diff_reports_added_and_removed_promo():
-    old = Snapshot(fetched_at="a", models=[model("x")])
-    new = Snapshot(fetched_at="b", models=[model("x", whens=[(2, PROMO)])])
+    old = Snapshot(opencode_fetched_at="a", models=[model("x")])
+    new = Snapshot(opencode_fetched_at="b", models=[model("x", whens=[(2, PROMO)])])
     d = diff_snapshots(old, new)
     assert set(d.pricing_changes["x"]) == {"multipliers"}
     before, after = d.pricing_changes["x"]["multipliers"]
@@ -246,7 +246,7 @@ def test_diff_reports_added_and_removed_promo():
 
 
 def _snapshot_file(tmp_path):
-    snap = Snapshot(fetched_at="t", models=_pool())
+    snap = Snapshot(opencode_fetched_at="t", models=_pool())
     p = tmp_path / "s.json"
     p.write_text(snap.model_dump_json())
     return str(p)
@@ -282,7 +282,7 @@ def test_cli_explain_json_reports_multiplier_and_next_change(tmp_path, capsys):
     assert cheap_explanations
     assert all(e["price_multiplier"] == 1 for e in cheap_explanations)
     assert cheap_explanations[0]["next_price_change"] == {
-        "at": "2026-11-16T01:00+00:00",
+        "at": "2026-11-16T01:00:00Z",
         "multiplier": 10.0,
     }
 
@@ -301,7 +301,7 @@ def test_cli_table_explain_and_rank_show_multiplier(tmp_path, capsys):
     assert "Burn %" in table and "BPE" in table
     rank = _run(capsys, "rank", *args)
     assert "Price x" in rank
-    ranked = json.loads(_run(capsys, "rank", *args, "--format", "json"))
+    ranked = json.loads(_run(capsys, "rank", *args, "--format", "json"))["models"]
     by_id = {m["id"]: m for m in ranked}
     assert by_id["cheap"]["price_multiplier"] == 10
     assert by_id["cheap"]["cost"]["output"] == 20.0
@@ -311,7 +311,7 @@ def test_cli_table_explain_and_rank_show_multiplier(tmp_path, capsys):
 def test_cli_list_basis_reproduces_unadjusted_output(tmp_path, capsys):
     s = _snapshot_file(tmp_path)
     plain = Snapshot(
-        fetched_at="t", models=[m.model_copy(update={"multipliers": []}) for m in _pool()]
+        opencode_fetched_at="t", models=[m.model_copy(update={"multipliers": []}) for m in _pool()]
     )
     p = tmp_path / "plain.json"
     p.write_text(plain.model_dump_json())
@@ -319,7 +319,8 @@ def test_cli_list_basis_reproduces_unadjusted_output(tmp_path, capsys):
 
     def sel(path, *extra):
         out = json.loads(_run(capsys, "select", "--snapshot", path, "--explain", *common, *extra))
-        out.pop("evaluated_at")
+        for key in ("generated_at", "opencode_fetched_at", "intelligence_fetched_at"):
+            out.pop(key)
         out.pop("snapshot")
         out.pop("settings", None)
         return out
@@ -331,9 +332,9 @@ def test_cli_list_basis_reproduces_unadjusted_output(tmp_path, capsys):
         data = json.loads(
             _run(capsys, "rank", "--snapshot", path, "--format", "json", *common, *extra)
         )
-        for m in data:
+        for m in data["models"]:
             m.pop("multipliers", None)
-        return data
+        return data["models"]
 
     assert rank(s, "--price-basis", "list") == rank(str(p))
 

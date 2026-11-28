@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import time
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -55,6 +56,7 @@ from opencode_go_model_optimizer.ingest.snapshot import (
     save_cached_snapshot,
     save_snapshot,
 )
+from opencode_go_model_optimizer.timestamps import format_timestamp
 from tests.conftest import FIXTURES_DIR, TEST_CONSOLE_PROFILES
 from tests.factories import make_model
 
@@ -526,7 +528,7 @@ def test_cache_snapshot_paths_and_operations(tmp_path):
     # 5. save_cached_snapshot and load_cached_snapshot roundtrip
     snap = Snapshot(
         schema_version=1,
-        fetched_at="2026-01-01T00:00:00Z",
+        opencode_fetched_at="2026-01-01T00:00:00Z",
         plan="go",
         models=[make_model("cached-m")],
         metadata=SnapshotMetadata(),
@@ -565,7 +567,7 @@ def test_same_plan_cache_load_applies_request_estimate(tmp_path):
         plan_allowances={"go": 15.0},
         request_estimates={"go": estimate},
     )
-    snap = Snapshot(fetched_at="2026-01-01T00:00:00Z", plan="go", models=[model])
+    snap = Snapshot(opencode_fetched_at="2026-01-01T00:00:00Z", plan="go", models=[model])
     with patch.dict(os.environ, {"XDG_CACHE_HOME": str(tmp_path)}):
         save_cached_snapshot(snap)
         loaded = load_cached_snapshot("go", ttl_seconds=3600)
@@ -704,7 +706,7 @@ def test_cross_plan_cache_sharing(tmp_path):
         )
         snap_go = Snapshot(
             schema_version=1,
-            fetched_at="2026-01-01T00:00:00Z",
+            opencode_fetched_at="2026-01-01T00:00:00Z",
             plan="go",
             models=[model],
             metadata=SnapshotMetadata(),
@@ -931,7 +933,7 @@ def test_fetch_aa_benchmarks_429_reports_reset_and_retry_without_leaking_key():
     client = httpx.Client(transport=httpx.MockTransport(handler))
     errors: list[str] = []
     assert fetch_aa_benchmarks("super-secret-key", client=client, errors=errors) == {}
-    assert errors == ["Artificial Analysis returned HTTP 429 (resets at 2026-11-28T19:49:29+00:00)"]
+    assert errors == ["Artificial Analysis returned HTTP 429 (resets at 2026-11-28T19:49:29Z)"]
     assert "super-secret-key" not in errors[0]
 
     clear_aa_rate_limit()
@@ -1120,7 +1122,7 @@ def test_fetch_aa_benchmarks_invalid_payloads_and_error_reporting():
 def test_save_snapshot_atomic_replace_keeps_old_on_failure(tmp_path, monkeypatch):
     import os
 
-    snap = Snapshot(schema_version=1, fetched_at="t", plan="go", models=[])
+    snap = Snapshot(schema_version=1, opencode_fetched_at="t", plan="go", models=[])
     path = tmp_path / "snap.json"
     save_snapshot(snap, path)
     before = path.read_text()
@@ -1911,6 +1913,11 @@ def test_fetch_and_build_snapshot_uses_and_populates_aa_cache(tmp_path):
         snap_live = fetch_and_build_snapshot(plan="go", aa_cache_ttl=86400)
         assert mock_aa.call_count == 1
         assert snap_live.metadata.benchmark_source == "aa_live"
+        assert snap_live.intelligence_fetched_at is not None
+        assert snap_live.intelligence_fetched_at.endswith("Z")
+        assert json.loads(get_aa_cache_path().read_text(encoding="utf-8"))["fetched_at"] == (
+            snap_live.intelligence_fetched_at
+        )
         assert snap_live.metadata.benchmark_error is None
         assert snap_live.metadata.benchmark_stats == {
             "requests": 4,
@@ -1931,6 +1938,33 @@ def test_fetch_and_build_snapshot_uses_and_populates_aa_cache(tmp_path):
         assert snap_cached.metadata.benchmark_stats["cache_hit"] is True
         assert snap_cached.metadata.benchmark_stats["requests"] == 0
         assert snap_cached.models[0].aa_iq == 70.0
+        assert snap_cached.intelligence_fetched_at == snap_live.intelligence_fetched_at
+
+        # A cache hit reports the time stored in the cache, not the time the cache was read.
+        stored_at = format_timestamp(datetime.now(UTC) - timedelta(minutes=10))
+        cache_path = get_aa_cache_path()
+        cache_payload = json.loads(cache_path.read_text(encoding="utf-8"))
+        cache_payload["fetched_at"] = stored_at
+        cache_path.write_text(json.dumps(cache_payload), encoding="utf-8")
+        with patch(
+            "opencode_go_model_optimizer.ingest.snapshot.fetch_catalogue", return_value=[model2]
+        ):
+            snap_old_cache = fetch_and_build_snapshot(plan="go", aa_cache_ttl=86400)
+        assert snap_old_cache.intelligence_fetched_at == stored_at
+
+        # Without an AA key, neither live fetch nor cached AA benchmarks are used.
+        model3 = make_model("snap-m", name="Snap Model", output=2.0, plan_allowances={"go": 50.0})
+        with (
+            patch.dict(os.environ, {"AA_API_KEY": ""}),
+            patch(
+                "opencode_go_model_optimizer.ingest.snapshot.fetch_catalogue", return_value=[model3]
+            ),
+        ):
+            snap_no_aa = fetch_and_build_snapshot(plan="go", aa_cache_ttl=86400)
+        assert snap_no_aa.metadata.benchmark_source == "none"
+        assert snap_no_aa.metadata.benchmark_stats is None
+        assert snap_no_aa.intelligence_fetched_at is None
+        assert snap_no_aa.models[0].aa_iq is None
 
         # Cooldown active when cache is bypassed records cooldown telemetry without HTTP calls.
         save_aa_rate_limit(int(time.time()) + 3600, limit=100, remaining=0)
@@ -1951,3 +1985,4 @@ def test_fetch_and_build_snapshot_uses_and_populates_aa_cache(tmp_path):
         assert snap_cool.metadata.benchmark_stats is not None
         assert snap_cool.metadata.benchmark_stats["cooldown_active"] is True
         assert snap_cool.metadata.benchmark_stats["requests"] == 0
+        assert snap_cool.intelligence_fetched_at is None
