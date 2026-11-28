@@ -200,6 +200,7 @@ def _write_site_pages(args: argparse.Namespace, inputs: dict[str, Any]) -> None:
             evaluated_at=select_payload.get("evaluated_at"),
             run_url=args.run_url or None,
             pareto_ok=pareto_ok,
+            allowance_select_payload=inputs["allowance_payload"],
         )
         _write_text(args.data_output, data_md)
 
