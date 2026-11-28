@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import subprocess
 from pathlib import Path
 
@@ -144,3 +145,9 @@ def test_second_run_is_a_quiet_noop(repo: Path) -> None:
     assert second.returncode == 0, second.stderr
     assert second.stdout == ""
     assert second.stderr == ""
+
+
+def test_paseo_hooks_run_branch_prune() -> None:
+    config = json.loads((_SCRIPT.parents[1] / "paseo.json").read_text(encoding="utf-8"))
+    assert "prune-branches.sh" in config["worktree"]["setup"]
+    assert "prune-branches.sh" in config["worktree"]["teardown"]
