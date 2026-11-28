@@ -2,7 +2,6 @@
 
 import json
 from collections.abc import Callable
-from datetime import UTC, datetime
 from typing import Any
 
 from opencode_go_model_optimizer.engine.criteria import SelectionCriteria
@@ -12,7 +11,10 @@ from opencode_go_model_optimizer.engine.pareto import (
     resolve_burn_basis,
 )
 from opencode_go_model_optimizer.engine.tiers import STANDARD_TIERS
-from opencode_go_model_optimizer.formatters.markdown import format_multiplier
+from opencode_go_model_optimizer.formatters.markdown import (
+    format_multiplier,
+    render_provenance_line,
+)
 from opencode_go_model_optimizer.formatters.table import (
     _burn_basis,
     _model_map,
@@ -22,12 +24,14 @@ from opencode_go_model_optimizer.formatters.table import (
 )
 from opencode_go_model_optimizer.ingest.models import NormalizedModel
 from opencode_go_model_optimizer.numbers import json_allowance, json_count, json_multiplier
+from opencode_go_model_optimizer.timestamps import format_timestamp
+from opencode_go_model_optimizer.timestamps import provenance as make_provenance
 
 
 def format_select_json(
     tiers: dict[str, str],
     plan: str = "go",
-    evaluated_at: str | None = None,
+    provenance: dict[str, Any] | None = None,
     explanations: dict[str, dict[str, Any]] | None = None,
     profile: str | None = None,
     fallbacks: dict[str, list[str]] | None = None,
@@ -41,11 +45,10 @@ def format_select_json(
 
     ``names`` mirrors ``tiers`` with each pick's display name and is omitted when None.
     """
-    ts = evaluated_at or datetime.now(UTC).isoformat(timespec="seconds")
     payload: dict[str, Any] = {"plan": plan, "tiers": tiers}
     if names is not None:
         payload["names"] = {tier: names.get(tier, "") for tier in tiers}
-    payload["evaluated_at"] = ts
+    payload.update(provenance if provenance is not None else make_provenance())
     if snapshot_info is not None:
         payload["snapshot"] = snapshot_info
     if settings is not None:
@@ -81,7 +84,7 @@ def settings_payload(criteria: SelectionCriteria) -> dict[str, Any]:
         "prefer": dict(sorted(criteria.preferred_tiers.items())),
         "tokens": list(criteria.token_mix) if criteria.token_mix else None,
         "weights": list(criteria.weights) if criteria.weights else None,
-        "at": criteria.at.isoformat(timespec="seconds") if criteria.at else None,
+        "at": format_timestamp(criteria.at) if criteria.at else None,
     }
 
 
@@ -192,22 +195,47 @@ def _github_output_line(tier: str, suffix: str, value: str) -> str:
     return f"{key}={value}"
 
 
+def _provenance_lines(
+    provenance: dict[str, Any] | None,
+    line: Callable[[str, str, str], str],
+) -> list[str]:
+    """Format the three published timestamps with a caller-supplied line formatter."""
+    p = provenance if provenance is not None else make_provenance()
+    return [
+        line("generated", "at", str(p.get("generated_at") or "")),
+        line("opencode", "fetched_at", str(p.get("opencode_fetched_at") or "")),
+        line("intelligence", "fetched_at", str(p.get("intelligence_fetched_at") or "")),
+    ]
+
+
 def format_select_env(
     tiers: dict[str, str],
     fallbacks: dict[str, list[str]] | None = None,
     names: dict[str, str] | None = None,
+    provenance: dict[str, Any] | None = None,
 ) -> str:
     """Format tier selection as shell environment variable assignments."""
-    return _format_tier_lines(tiers, fallbacks, names, _env_line)
+    return "\n".join(
+        [
+            *_provenance_lines(provenance, _env_line),
+            _format_tier_lines(tiers, fallbacks, names, _env_line),
+        ]
+    )
 
 
 def format_select_github_output(
     tiers: dict[str, str],
     fallbacks: dict[str, list[str]] | None = None,
     names: dict[str, str] | None = None,
+    provenance: dict[str, Any] | None = None,
 ) -> str:
     """Format tier selection as GitHub Actions key=value output lines."""
-    return _format_tier_lines(tiers, fallbacks, names, _github_output_line)
+    return "\n".join(
+        [
+            *_provenance_lines(provenance, _github_output_line),
+            _format_tier_lines(tiers, fallbacks, names, _github_output_line),
+        ]
+    )
 
 
 def format_select_table(
@@ -216,10 +244,12 @@ def format_select_table(
     plan: str = "go",
     explain: bool = False,
     criteria: SelectionCriteria | None = None,
+    provenance: dict[str, Any] | None = None,
 ) -> str:
     """Format tier selection as a human-readable ASCII table."""
     profile, token_mix, basis = _burn_basis(criteria)
     model_map = _model_map(models)
+    header = render_provenance_line(provenance if provenance is not None else make_provenance())
 
     headers = [
         "Tier",
@@ -271,4 +301,4 @@ def format_select_table(
                 row.append(format_multiplier(m.price_multiplier, _next_change(m, criteria)))
         rows.append(row)
 
-    return render_table(headers, rows)
+    return f"{header}\n{render_table(headers, rows)}"

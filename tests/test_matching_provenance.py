@@ -65,9 +65,10 @@ def test_warning_for_zero_priced_model_with_allowance():
     assert not any("no go.monthly_usage" in w for w in snap.warnings)
 
 
-def test_snapshot_backward_compatible_without_new_fields():
-    snap = Snapshot.model_validate_json('{"fetched_at": "t", "metadata": {}}')
+def test_snapshot_minimal_payload():
+    snap = Snapshot.model_validate_json('{"opencode_fetched_at": "t", "metadata": {}}')
     assert snap.warnings == []
+    assert snap.intelligence_fetched_at is None
     assert snap.metadata.benchmark_source == "none"
 
 

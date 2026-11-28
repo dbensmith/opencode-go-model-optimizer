@@ -8,7 +8,8 @@ from typing import Any
 from opencode_go_model_optimizer.engine.tiers import STANDARD_TIERS
 from opencode_go_model_optimizer.ingest.artificial_analysis import DEFAULT_AA_CACHE_TTL
 from opencode_go_model_optimizer.ingest.http import package_version
-from opencode_go_model_optimizer.ingest.models import PLANS, ensure_utc
+from opencode_go_model_optimizer.ingest.models import PLANS
+from opencode_go_model_optimizer.timestamps import parse_timestamp
 
 PROG = "opencode-go-model-optimizer"
 TIERS = tuple(STANDARD_TIERS)
@@ -88,10 +89,9 @@ def _prefer_arg(value: str) -> str:
 def _parse_at(value: str) -> datetime:
     """Parse an ISO 8601 timestamp (UTC when no timezone is given)."""
     try:
-        dt = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+        return parse_timestamp(value)
     except ValueError as exc:
         raise argparse.ArgumentTypeError(f"--at must be an ISO 8601 time, got {value!r}") from exc
-    return ensure_utc(dt)
 
 
 def _build_parent_parsers() -> tuple[

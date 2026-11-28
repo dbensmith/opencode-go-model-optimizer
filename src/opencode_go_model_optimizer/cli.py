@@ -52,7 +52,6 @@ from opencode_go_model_optimizer.ingest.models import (
     Snapshot,
     SnapshotMetadata,
     effective_plan,
-    ensure_utc,
 )
 from opencode_go_model_optimizer.ingest.snapshot import (
     fetch_and_build_snapshot,
@@ -62,6 +61,7 @@ from opencode_go_model_optimizer.ingest.snapshot import (
     save_cached_snapshot,
     save_snapshot,
 )
+from opencode_go_model_optimizer.timestamps import parse_timestamp, provenance
 
 
 def _env_non_negative_int(env_var: str, default: int = 0) -> float:
@@ -177,7 +177,7 @@ class SnapshotUnavailableError(ValueError):
 def _age(fetched_at: str) -> str:
     """Human-readable age of an ISO timestamp (e.g. '3d 4h'), or 'unknown'."""
     try:
-        then = ensure_utc(datetime.fromisoformat(fetched_at))
+        then = parse_timestamp(fetched_at)
     except ValueError:
         return "unknown"
     seconds = int((datetime.now(UTC) - then).total_seconds())
@@ -213,7 +213,8 @@ def _load_or_fetch_snapshot(
             ) from exc
         print(
             f"{_PROG}: warning: live fetch failed ({type(exc).__name__}: {exc}); "
-            f"using local cache fetched at {stale.fetched_at} ({_age(stale.fetched_at)} old)",
+            f"using local cache fetched at {stale.opencode_fetched_at} "
+            f"({_age(stale.opencode_fetched_at)} old)",
             file=sys.stderr,
         )
         return LoadedSnapshot(stale, "stale-cache")
@@ -313,9 +314,9 @@ def _format_select_output(
     fallbacks = selection.candidates if criteria.top_n > 1 else None
     names = tier_display_names(tiers, selection.models)
     snap = loaded.snapshot
+    stamps = provenance(snap.opencode_fetched_at, snap.intelligence_fetched_at)
     snapshot_info: dict[str, object] = {
         "source": loaded.source,
-        "fetched_at": snap.fetched_at,
         "benchmark_source": snap.metadata.benchmark_source,
     }
     if snap.metadata.benchmark_error:
@@ -327,6 +328,7 @@ def _format_select_output(
         "json": lambda: format_select_json(
             tiers,
             plan=plan,
+            provenance=stamps,
             explanations=explain_tiers(tiers, selection.models, criteria) if explain else None,
             excluded=selection.excluded if explain else None,
             profile=criteria.profile,
@@ -341,10 +343,13 @@ def _format_select_output(
             plan=plan,
             explain=explain,
             criteria=criteria,
+            provenance=stamps,
         ),
-        "env": lambda: format_select_env(tiers, fallbacks=fallbacks, names=names),
+        "env": lambda: format_select_env(
+            tiers, fallbacks=fallbacks, names=names, provenance=stamps
+        ),
         "github-output": lambda: format_select_github_output(
-            tiers, fallbacks=fallbacks, names=names
+            tiers, fallbacks=fallbacks, names=names, provenance=stamps
         ),
         "compact": lambda: format_select_compact(tiers, names=names),
     }
@@ -405,7 +410,12 @@ def handle_rank(args: argparse.Namespace) -> int:
         ranked = rank_catalog(models, criteria)
     except BenchmarksUnavailableError as exc:
         raise _enrich_benchmark_error(exc, snap.metadata) from exc
-    out = format_rank_json(ranked) if args.format == "json" else format_rank_table(ranked)
+    stamps = provenance(snap.opencode_fetched_at, snap.intelligence_fetched_at)
+    out = (
+        format_rank_json(ranked, stamps)
+        if args.format == "json"
+        else format_rank_table(ranked, stamps)
+    )
     _write_output(out, args.output)
     return 0
 

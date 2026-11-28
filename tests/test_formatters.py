@@ -43,10 +43,16 @@ from tests.factories import make_model
 
 def test_format_select_json():
     tiers = {"heavy": "opencode-go/alpha", "free": "opencode-go/delta"}
-    res = format_select_json(tiers, plan="go-plus", evaluated_at="2026-11-10T00:00:00Z")
+    stamps = {
+        "generated_at": "2026-11-10T00:00:02Z",
+        "opencode_fetched_at": "2026-11-10T00:00:00Z",
+        "intelligence_fetched_at": "2026-11-09T23:00:00Z",
+    }
+    res = format_select_json(tiers, plan="go-plus", provenance=stamps)
     data = json.loads(res)
     assert data["plan"] == "go-plus"
-    assert data["evaluated_at"] == "2026-11-10T00:00:00Z"
+    assert not {"mode", "method", "fallback", "requested_mode"} & data.keys()
+    assert {key: data[key] for key in stamps} == stamps
     assert data["tiers"] == tiers
     assert "names" not in data
 
@@ -57,10 +63,11 @@ def test_format_select_json():
     assert data_names["names"] == names
     assert list(data_names)[:3] == ["plan", "tiers", "names"]
 
-    # Default evaluated_at
+    # Default provenance
     res2 = format_select_json(tiers)
     data2 = json.loads(res2)
-    assert "evaluated_at" in data2
+    assert set(stamps) <= data2.keys()
+    assert data2["generated_at"].endswith("Z")
 
     # With profile and explanations
     expl = {"heavy": {"model_id": "opencode-go/alpha", "turn_cost_usd": 0.005}}
@@ -187,6 +194,36 @@ def test_format_select_github_output():
     assert "free=" in partial_gh
 
 
+def test_provenance_in_env_github_and_table_outputs():
+    tiers = {"heavy": "opencode-go/alpha"}
+    stamps = {
+        "generated_at": "2026-11-28T07:00:12Z",
+        "opencode_fetched_at": "2026-11-28T07:00:10Z",
+        "intelligence_fetched_at": "2026-11-27T21:00:00Z",
+    }
+    env = format_select_env(tiers, provenance=stamps)
+    assert 'OPENCODE_MODEL_GENERATED_AT="2026-11-28T07:00:12Z"' in env
+    assert 'OPENCODE_MODEL_OPENCODE_FETCHED_AT="2026-11-28T07:00:10Z"' in env
+    assert 'OPENCODE_MODEL_INTELLIGENCE_FETCHED_AT="2026-11-27T21:00:00Z"' in env
+
+    github = format_select_github_output(tiers, provenance=stamps)
+    assert "generated_at=2026-11-28T07:00:12Z" in github
+    assert "opencode_fetched_at=2026-11-28T07:00:10Z" in github
+    assert "intelligence_fetched_at=2026-11-27T21:00:00Z" in github
+
+    for table in (
+        format_select_table(tiers, [make_model("alpha")], provenance=stamps),
+        format_rank_table([make_model("alpha")], stamps),
+    ):
+        assert table.splitlines()[0] == (
+            "Generated: 2026-11-28T07:00:12Z | OpenCode data: 2026-11-28T07:00:10Z | "
+            "Intelligence data: 2026-11-27T21:00:00Z"
+        )
+
+    null_stamps = {**stamps, "intelligence_fetched_at": None}
+    assert "Intelligence data: -" in format_rank_table([], null_stamps).splitlines()[0]
+
+
 def test_formatters_with_fallbacks():
     tiers = {
         "heavy": "opencode-go/mod-h1",
@@ -287,12 +324,22 @@ def test_format_rank_table_pareto():
 
 def test_format_rank_json():
     m = make_model("json-m", monthly_allowance=40.0)
-    data_str = format_rank_json([m])
-    data = json.loads(data_str)
-    assert isinstance(data, list)
-    assert len(data) == 1
-    assert data[0]["id"] == "json-m"
-    assert data[0]["monthly_allowance"] == 40.0
+    stamps = {
+        "generated_at": "2026-11-10T00:00:02Z",
+        "opencode_fetched_at": "2026-11-10T00:00:00Z",
+        "intelligence_fetched_at": None,
+    }
+    data = json.loads(format_rank_json([m], stamps))
+    assert list(data) == [
+        "generated_at",
+        "opencode_fetched_at",
+        "intelligence_fetched_at",
+        "models",
+    ]
+    assert {key: data[key] for key in stamps} == stamps
+    assert len(data["models"]) == 1
+    assert data["models"][0]["id"] == "json-m"
+    assert data["models"][0]["monthly_allowance"] == 40.0
 
 
 def test_render_table_column_mismatch():
@@ -374,8 +421,10 @@ def test_explain_tiers_and_table():
 
 def _sample_diff() -> SnapshotDiff:
     return SnapshotDiff(
-        old_fetched_at="2026-01-01T00:00:00Z",
-        new_fetched_at="2026-02-01T00:00:00Z",
+        generated_at="2026-02-01T00:00:05Z",
+        old_opencode_fetched_at="2026-01-01T00:00:00Z",
+        new_opencode_fetched_at="2026-02-01T00:00:00Z",
+        new_intelligence_fetched_at="2026-01-31T23:00:00Z",
         plan="go",
         added=["new-model"],
         removed=["old-model"],
@@ -395,13 +444,20 @@ def test_format_diff_json_and_table():
     diff = _sample_diff()
 
     parsed = json.loads(format_diff_json(diff))
+    assert parsed["generated_at"] == "2026-02-01T00:00:05Z"
+    assert parsed["old_opencode_fetched_at"] == "2026-01-01T00:00:00Z"
+    assert parsed["new_opencode_fetched_at"] == "2026-02-01T00:00:00Z"
+    assert parsed["new_intelligence_fetched_at"] == "2026-01-31T23:00:00Z"
     assert parsed["added"] == ["new-model"]
     assert parsed["removed"] == ["old-model"]
     assert parsed["tier_changes"]["heavy"]["new"] == "new-model"
 
     table = format_diff_table(diff)
     assert "Snapshot diff (plan: go)" in table
-    assert "old: 2026-01-01T00:00:00Z" in table
+    assert "method:" not in table
+    assert "Generated: 2026-02-01T00:00:05Z" in table
+    assert "Intelligence data: 2026-01-31T23:00:00Z" in table
+    assert "Intelligence data: -" in table
     assert "Added models:" in table
     assert "Removed models:" in table
     assert "Status changes:" in table
@@ -414,8 +470,8 @@ def test_format_diff_json_and_table():
 
 def test_format_diff_table_no_changes():
     diff = SnapshotDiff(
-        old_fetched_at="2026-01-01T00:00:00Z",
-        new_fetched_at="2026-01-01T00:00:00Z",
+        old_opencode_fetched_at="2026-01-01T00:00:00Z",
+        new_opencode_fetched_at="2026-01-01T00:00:00Z",
         plan="go",
     )
     assert "No catalog or tier changes detected." in format_diff_table(diff)
@@ -547,7 +603,7 @@ def test_format_select_table_explain_multiplier_and_missing_padding():
     for line in data_rows:
         assert line.count("|") == 12
     assert "Price x" in data_rows[0]
-    assert "x1 (-> x2 @ 2026-12-01T00:00+00:00)" in data_rows[1]
+    assert "x1 (-> x2 @ 2026-12-01T00:00:00Z)" in data_rows[1]
     assert "| light" in data_rows[3] and "opencode-go/missing" in data_rows[3]
     assert "| free" in data_rows[4] and "| None " in data_rows[4]
 
@@ -610,7 +666,7 @@ def test_settings_payload_and_diff_privacy_changes():
     assert payload["prefer"] == {"heavy": "m1"}
     assert payload["tokens"] == [1000, 500, 200]
     assert payload["weights"] == [0.6, 0.3, 0.1]
-    assert payload["at"] == "2026-11-10T12:00:00+00:00"
+    assert payload["at"] == "2026-11-10T12:00:00Z"
 
     diff = SnapshotDiff(
         plan="go",

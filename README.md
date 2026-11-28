@@ -264,14 +264,25 @@ uvx opencode-go-model-optimizer select --format json
       "light": "Model C",
       "free": "Model D"
     },
-    "evaluated_at": "2026-11-11T02:47:40+00:00",
+    "generated_at": "2026-11-11T02:47:40Z",
+    "opencode_fetched_at": "2026-11-11T02:47:38Z",
+    "intelligence_fetched_at": "2026-11-11T02:47:37Z",
     "snapshot": {
       "source": "live",
-      "fetched_at": "2026-11-11T02:47:38+00:00",
       "benchmark_source": "aa_live"
     }
   }
   ```
+  Every published output carries three ISO 8601 UTC timestamps with second precision and a
+  `Z` suffix: `generated_at` is when the picks or ranking were computed,
+  `opencode_fetched_at` is when the OpenCode catalogue, prices and docs were fetched, and
+  `intelligence_fetched_at` is when the Artificial Analysis benchmark data was fetched (the
+  cache's own fetch time on a cache hit, or `null` when no AA data is available). They appear
+  at the top level of `select` and `rank` JSON, for both snapshots in `diff` JSON, as
+  `OPENCODE_MODEL_GENERATED_AT`, `OPENCODE_MODEL_OPENCODE_FETCHED_AT` and
+  `OPENCODE_MODEL_INTELLIGENCE_FETCHED_AT` in `env`, as `generated_at`, `opencode_fetched_at`
+  and `intelligence_fetched_at` in `github-output`, and on the first line of every table and
+  rendered report.
   Every `select` format pairs each pick's model ID with its catalogue display name:
   `names` mirrors `tiers` in JSON, the table adds a **Model Name** column, `compact`
   lines append the display name (`<tier> <model_id> <display name>`), `env` adds
@@ -311,7 +322,8 @@ uvx opencode-go-model-optimizer select --format json
   | 1    | model-a  | heavy  | 1.000 | 92  | 4.2%   | $30.00     | $10.00/1M   | 2026-10-13 |
   | 2    | model-b  | -      | 0.840 | 78  | 1.1%   | $15.00     | $0.87/1M    | 2026-09-22 |
   ```
-  `--format table` is the default.
+  `--format table` is the default. `rank --format json` returns an object with the three
+  timestamps and a `models` array of ranked entries.
 
 - **`diff`**: Compares catalog, pricing, status, capability/benchmark (context, max output, AA IQ/coding, speed), and tier assignments between two snapshots:
   ```bash
@@ -370,7 +382,7 @@ Paid ranking requires a free Artificial Analysis key in `AA_API_KEY`; it stays o
 ### Offline Usage
 
 - `--snapshot <file>` reads a local snapshot JSON and makes no network calls, so it works fully offline. Use it with your own `fetch` output.
-- When a live fetch fails, the tool uses your local cache (of any age, ignoring the TTL) and prints a warning with the cache's `fetched_at` and age to stderr. The JSON `snapshot.source` field reports `stale-cache` in that case. If there is no cache it fails with an error suggesting `--snapshot` or `fetch`.
+- When a live fetch fails, the tool uses your local cache (of any age, ignoring the TTL) and prints a warning with the cache's `opencode_fetched_at` and age to stderr. The JSON `snapshot.source` field reports `stale-cache` in that case. If there is no cache it fails with an error suggesting `--snapshot` or `fetch`.
 - `--cache-ttl <seconds>` (or `OPENCODE_GO_CACHE_TTL`) serves a fresh-enough cache instead of fetching, for that many seconds. The default is `0` (always fetch).
 
 ### Shell / CI Usage

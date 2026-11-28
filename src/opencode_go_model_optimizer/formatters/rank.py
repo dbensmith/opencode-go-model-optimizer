@@ -2,8 +2,12 @@
 
 import json
 from collections.abc import Callable
+from typing import Any
 
-from opencode_go_model_optimizer.formatters.markdown import format_multiplier
+from opencode_go_model_optimizer.formatters.markdown import (
+    format_multiplier,
+    render_provenance_line,
+)
 from opencode_go_model_optimizer.formatters.table import (
     _append_column,
     _model_value_cells,
@@ -13,9 +17,12 @@ from opencode_go_model_optimizer.formatters.table import (
 )
 from opencode_go_model_optimizer.ingest.models import NormalizedModel
 from opencode_go_model_optimizer.numbers import json_count, json_multiplier
+from opencode_go_model_optimizer.timestamps import provenance as make_provenance
 
 
-def format_rank_table(ranked_models: list[NormalizedModel]) -> str:
+def format_rank_table(
+    ranked_models: list[NormalizedModel], provenance: dict[str, Any] | None = None
+) -> str:
     """Format full Pareto catalog ranking as an ASCII table."""
     headers = [
         "Rank",
@@ -62,11 +69,14 @@ def format_rank_table(ranked_models: list[NormalizedModel]) -> str:
         if any(has_value(m) for m in ranked_models):
             _append_column(headers, rows, header, (format_cell(m) for m in ranked_models))
 
-    return render_table(headers, rows)
+    header = render_provenance_line(provenance if provenance is not None else make_provenance())
+    return f"{header}\n{render_table(headers, rows)}"
 
 
-def format_rank_json(ranked_models: list[NormalizedModel]) -> str:
-    """Format full catalog ranking as JSON array."""
+def format_rank_json(
+    ranked_models: list[NormalizedModel], provenance: dict[str, Any] | None = None
+) -> str:
+    """Format full catalog ranking as a JSON object with provenance and ``models``."""
     data = []
     for m in ranked_models:
         item = m.model_dump(mode="json", exclude_none=True)
@@ -78,4 +88,7 @@ def format_rank_json(ranked_models: list[NormalizedModel]) -> str:
         if m.price_multiplier is not None:
             item["price_multiplier"] = json_multiplier(m.price_multiplier)
         data.append(item)
-    return json.dumps(data, indent=2)
+    return json.dumps(
+        {**(provenance if provenance is not None else make_provenance()), "models": data},
+        indent=2,
+    )

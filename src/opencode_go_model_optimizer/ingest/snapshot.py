@@ -46,6 +46,7 @@ from opencode_go_model_optimizer.ingest.models import (
     plan_allowance_for,
 )
 from opencode_go_model_optimizer.ingest.models_dev import MODELS_DEV_URL, fetch_models_dev
+from opencode_go_model_optimizer.timestamps import format_timestamp
 
 __all__ = [
     "apply_plan",
@@ -238,6 +239,7 @@ def create_snapshot(
     benchmark_error: str | None = None,
     benchmark_error_transient: bool = False,
     benchmark_stats: dict[str, Any] | None = None,
+    intelligence_fetched_at: str | None = None,
     warnings: list[str] | None = None,
     privacy: dict[str, dict[str, Any]] | None = None,
     sources: dict[str, dict[str, Any]] | None = None,
@@ -250,7 +252,6 @@ def create_snapshot(
         models_dev_metadata=models_dev_metadata,
     )
     now = datetime.now(UTC)
-    now_utc = now.isoformat(timespec="seconds")
     if privacy is not None:
         if not privacy:
             all_warnings.append(
@@ -262,7 +263,8 @@ def create_snapshot(
 
     return Snapshot(
         schema_version=1,
-        fetched_at=now_utc,
+        opencode_fetched_at=format_timestamp(now),
+        intelligence_fetched_at=intelligence_fetched_at,
         plan=plan,
         models=merged_models,
         metadata=SnapshotMetadata(
@@ -366,7 +368,7 @@ class _SourceRecorder:
         entry = {
             "url": str(response.request.url),
             "status": response.status_code,
-            "fetched_at": datetime.now(UTC).isoformat(timespec="seconds"),
+            "fetched_at": format_timestamp(datetime.now(UTC)),
             "sha256": hashlib.sha256(body).hexdigest(),
             "bytes": len(body),
         }
@@ -463,20 +465,23 @@ def _fetch_and_build(
     benchmark_source = "none"
     benchmark_error: str | None = None
     benchmark_stats: dict[str, Any] | None = None
+    intelligence_fetched_at: str | None = None
     if cached_result is not None:
-        aa_benchmarks, cache_age = cached_result
+        aa_benchmarks = cached_result.benchmarks
         benchmark_source = "aa_cache"
+        intelligence_fetched_at = cached_result.fetched_at
         benchmark_stats = {
             "requests": 0,
             "cache_hit": True,
-            "cache_age_seconds": int(cache_age),
+            "cache_age_seconds": int(cached_result.age_seconds),
         }
     elif aa_key:
         if aa_stats:
             benchmark_stats = aa_stats
         if fetched_aa:
             aa_benchmarks = fetched_aa
-            save_cached_aa_benchmarks(aa_benchmarks)
+            intelligence_fetched_at = format_timestamp(datetime.now(UTC))
+            save_cached_aa_benchmarks(aa_benchmarks, fetched_at=intelligence_fetched_at)
             benchmark_source = "aa_live"
         else:
             benchmark_error = (
@@ -496,6 +501,7 @@ def _fetch_and_build(
         benchmark_error=benchmark_error,
         benchmark_error_transient=bool(aa_stats.get("error_transient")),
         benchmark_stats=benchmark_stats,
+        intelligence_fetched_at=intelligence_fetched_at,
         warnings=warnings,
         sources=recorder.sources,
     )

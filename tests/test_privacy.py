@@ -92,7 +92,9 @@ def test_missing_privacy_warning_only_covers_active_chat_models():
 
 
 def test_old_snapshot_without_privacy_loads():
-    snap = Snapshot.model_validate_json('{"fetched_at": "t", "models": [{"id": "a", "name": "A"}]}')
+    snap = Snapshot.model_validate_json(
+        '{"opencode_fetched_at": "t", "models": [{"id": "a", "name": "A"}]}'
+    )
     assert snap.models[0].privacy is None
 
 
@@ -274,7 +276,7 @@ def test_explain_and_rank_include_privacy(tmp_path, capsys):
         )
         == 0
     )
-    data = json.loads(capsys.readouterr().out)
+    data = json.loads(capsys.readouterr().out)["models"]
     assert any(d.get("privacy", {}).get("requires_global_region") for d in data)
     assert (
         main(
@@ -300,11 +302,11 @@ def test_explain_and_rank_include_privacy(tmp_path, capsys):
 def test_diff_reports_privacy_changes():
     anchor = _benchmarked_paid("anchor")
     old = Snapshot(
-        fetched_at="a",
+        opencode_fetched_at="a",
         models=[anchor, _benchmarked_paid("a", privacy=Privacy(retention_days=0, zdr=True))],
     )
     new = Snapshot(
-        fetched_at="b",
+        opencode_fetched_at="b",
         models=[
             anchor,
             _benchmarked_paid(
