@@ -24,7 +24,7 @@ def test_docsify_files_exist() -> None:
     assert "name: 'OpenCode Go Optimizer'" in index_content
     assert "{{REPO_URL}}" in index_content
     assert "{{REPO_URL}}" in sidebar_content
-    assert "{{ISSUES_URL}}" not in index_content + sidebar_content + data_content
+    assert not re.search(r"\{\{ISSUES_[A-Z_]+\}\}", index_content + sidebar_content + data_content)
     assert "GitHub Issue" not in readme_content
     assert "select.json" in sidebar_content
     assert "loadSidebar: true" in index_content
@@ -291,7 +291,7 @@ def test_workflow_has_pages_and_pr_comment() -> None:
     assert "out/site" in workflow_text
     assert "sed -i" in workflow_text
     assert "{{REPO_URL}}" in workflow_text
-    assert "{{ISSUES_URL}}" not in workflow_text
+    assert not re.search(r"\{\{ISSUES_[A-Z_]+\}\}", workflow_text)
 
 
 def test_docsify_analysis_page_and_sidebar() -> None:
@@ -340,10 +340,9 @@ def test_composite_action_and_hardening() -> None:
 
     ci_path = _ROOT / ".github" / "workflows" / "ci.yml"
     optimizer_path = _ROOT / ".github" / "workflows" / "run-optimizer.yml"
-    publish_path = _ROOT / ".github" / "workflows" / "publish-results.yml"
     pr_ci_path = _ROOT / ".github" / "workflows" / "pr-ci.yml"
 
-    for path in (ci_path, optimizer_path, publish_path, pr_ci_path):
+    for path in (ci_path, optimizer_path, pr_ci_path):
         assert path.is_file()
         text = path.read_text(encoding="utf-8")
         assert "./.github/actions/setup-env" in text
@@ -407,12 +406,11 @@ def test_no_hardcoded_personal_or_repo_identifiers() -> None:
 def test_no_interpolation_in_run_blocks_and_valid_multiline_indent() -> None:
     ci_path = _ROOT / ".github" / "workflows" / "ci.yml"
     optimizer_path = _ROOT / ".github" / "workflows" / "run-optimizer.yml"
-    publish_path = _ROOT / ".github" / "workflows" / "publish-results.yml"
     pages_path = _ROOT / ".github" / "workflows" / "publish-pages.yml"
     action_path = _ROOT / ".github" / "actions" / "setup-env" / "action.yml"
     pr_ci_path = _ROOT / ".github" / "workflows" / "pr-ci.yml"
 
-    for path in (ci_path, optimizer_path, publish_path, pages_path, action_path, pr_ci_path):
+    for path in (ci_path, optimizer_path, pages_path, action_path, pr_ci_path):
         assert path.is_file()
         text = path.read_text(encoding="utf-8")
         run_indent: int | None = None

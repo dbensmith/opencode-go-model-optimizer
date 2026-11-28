@@ -15,24 +15,22 @@ Accurate tier selections published at a stable public JSON endpoint that consume
 - ✓ Evaluate OpenCode Go catalogue pricing and monthly allowances into `heavy`, `balanced`, `light`, and `free` tier selections — existing
 - ✓ Provide Pareto selection using Artificial Analysis benchmarks and an independent allowance-based selection mode — existing
 - ✓ Require benchmarks for Pareto and permit fallback to allowance only with `--allow-fallback` — existing
-- ✓ Provide `select`, `rank`, `diff`, `fetch`, and `report` CLI commands — existing
+- ✓ Provide `select`, `rank`, `diff`, and `fetch` CLI commands — existing
 - ✓ Emit machine-readable JSON from `select`, `rank`, and `diff`, plus shell and GitHub Actions output formats from `select` — existing
 - ✓ Normalize timestamped snapshots with local snapshot caching, stale-cache recovery, provenance, and Artificial Analysis benchmark caching — existing
 - ✓ Apply privacy, region, training, zero-data-retention, and retention-day filters — existing
 - ✓ Account for time-aware price multipliers, workload profiles, token mixes, and quota-burn estimates — existing
 - ✓ Run paired Pareto and Allowance methods in CI — existing
-- ✓ Render optimizer findings, selection explanations, run settings, and Mermaid diagrams for the GitHub issue, step summary, and Docsify analysis/data pages — existing
+- ✓ Render optimizer findings, selection explanations, run settings, and Mermaid diagrams for the Actions step summary, PR comments, and Docsify analysis/data pages — existing
 - ✓ Generate SVG Pareto-frontier, catalog-ranking, and multi-plan comparison charts for the Docsify analysis/data pages — existing
 - ✓ Deploy Docsify pages with raw JSON datasets (`select.json`, `rank.json`, `plans/*.json`, the normalized snapshot, and supporting artifacts) to GitHub Pages — existing
+- ✓ Publish a canonical `select.json` at the Pages root on every Run Optimizer run — PR #75
+- ✓ Publish excluded models with their exclusion reasons on Pages as part of normal runs — PR #77
 - ✓ Post per-method optimizer results and a separate CI status comment to pull requests — existing
-- ✓ Publish a twice-daily machine-readable `results.json` report and human-readable README to a single-commit orphan `results` branch — existing
 
 ### Active
 
-- [ ] Publish a canonical `select.json` (`--mode auto --allow-fallback --explain --top-n 3`, `go` plan) at the Pages root on every Run Optimizer run, so AA availability does not suppress the canonical output
-- [ ] Publish excluded models with their exclusion reasons on Pages as part of normal runs
 - [ ] Run the live contract tests on the Run Optimizer schedule
-- [ ] Retire the orphan `results` branch, the `report` command and the optimizer GitHub issue; Pages, the step summary and PR comments replace them
 - [ ] Code goals: modularity, DRY, and fewer lines of code without losing core functionality
 
 ### Out of Scope
@@ -45,7 +43,7 @@ Accurate tier selections published at a stable public JSON endpoint that consume
 
 ## Context
 
-The repository is an existing Python package that ingests the OpenCode API and docs, models.dev metadata, and optional Artificial Analysis benchmarks into a normalized snapshot. Selection applies eligibility and privacy filters before running Pareto or allowance ranking and rendering CLI output. The same run data feeds transparent publishing through the optimizer issue and step summary, per-method and CI-status PR comments, Docsify analysis/data pages with SVG/Mermaid charts and raw JSON datasets, and the scheduled orphan `results` branch report. Offline tests use synthetic fixtures; live contract and browser verification remain opt-in.
+The repository is an existing Python package that ingests the OpenCode API and docs, models.dev metadata, and optional Artificial Analysis benchmarks into a normalized snapshot. Selection applies eligibility and privacy filters before running Pareto or allowance ranking and rendering CLI output. The same run data feeds transparent publishing through the Actions step summary, per-method and CI-status PR comments, and Docsify analysis/data pages with SVG/Mermaid charts and raw JSON datasets. Offline tests use synthetic fixtures; live contract and browser verification remain opt-in.
 
 ## Constraints
 
@@ -62,7 +60,7 @@ The repository is an existing Python package that ingests the OpenCode API and d
 | Pareto requires benchmarks; fallback only with `--allow-fallback` (PR #65) | avoid silently mislabelled selections | — Pending |
 | Removed single-method render paths and legacy snapshot compatibility (PRs #67, #70) | dual-method flow is the only one CI uses | ✓ Good |
 | Consumers read a static `select.json` on GitHub Pages instead of running the CLI (2026-11-28) | removes per-consumer retrieval/run plumbing; one public endpoint | — Pending |
-| Canonical endpoint uses `--mode auto --allow-fallback` (2026-11-28) | AA 429 cooldowns made `pareto/select.json` 404; explicit `fallback` flag publishes allowance selections without silent mislabelling | — Pending |
+| Canonical endpoint uses `--mode auto --allow-fallback` (2026-11-28) | AA 429 cooldowns made `pareto/select.json` 404; explicit `fallback` flag publishes allowance selections without silent mislabelling | ✓ Good (PR #75) |
 
 ## Evolution
 
@@ -82,4 +80,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-11-28 after pivot to the Pages JSON endpoint for consumers*
+*Last updated: 2026-11-28 after retiring the report pipeline and publishing exclusion reasons on Pages*
