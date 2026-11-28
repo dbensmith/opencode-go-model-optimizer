@@ -1,8 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+export GIT_TERMINAL_PROMPT=0
+
 dry_run=false
 [[ "${1:-}" != "--dry-run" ]] || dry_run=true
+
+fetch() {
+  if command -v timeout >/dev/null 2>&1; then
+    timeout 20 git fetch "$@"
+  else
+    git fetch "$@"
+  fi
+}
 
 prune_branch() {
   local branch=$1 mode=$2
@@ -20,12 +30,12 @@ fast_forward_main() {
   if [[ -n "$worktree" ]]; then
     git -C "$worktree" merge --ff-only --quiet origin/main >/dev/null 2>&1 || true
   else
-    git fetch origin main:main >/dev/null 2>&1 || true
+    fetch origin main:main >/dev/null 2>&1 || true
   fi
 }
 
 if ! $dry_run; then
-  if ! git fetch --prune origin >/dev/null 2>&1; then
+  if ! fetch --prune origin >/dev/null 2>&1; then
     printf 'prune-branches: fetch failed; using existing refs\n' >&2
   fi
   if git show-ref --verify --quiet refs/heads/main; then
