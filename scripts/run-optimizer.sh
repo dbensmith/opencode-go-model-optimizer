@@ -18,7 +18,6 @@
 set -euo pipefail
 
 SECRET_REF="${AA_SECRET_REF:-}"
-MODE="${OPTIMIZER_MODE:-pareto}"
 
 die() { printf 'run-optimizer: %s\n' "$*" >&2; exit 1; }
 
@@ -91,6 +90,6 @@ else
 fi
 
 if command -v uv >/dev/null 2>&1; then
-  exec uv run opencode-go-model-optimizer select --mode "$MODE" --format table --explain "$@"
+  exec uv run opencode-go-model-optimizer select --format table --explain "$@"
 fi
-exec opencode-go-model-optimizer select --mode "$MODE" --format table --explain "$@"
+exec opencode-go-model-optimizer select --format table --explain "$@"

@@ -1315,6 +1315,24 @@ def test_cli_missing_aa_benchmarks_fail_with_reason(tmp_path, capsys):
         assert "Artificial Analysis returned HTTP 429" in captured.err
 
 
+def test_cli_select_uses_stale_aa_data_and_reports_error(tmp_path, capsys):
+    """Stale intelligence is still usable; picks succeed and carry the AA error."""
+    snap = load_snapshot(create_temp_snapshot(tmp_path))
+    snap.metadata.benchmark_source = "aa_stale"
+    snap.metadata.benchmark_error = "Artificial Analysis returned HTTP 429"
+    path = tmp_path / "stale.json"
+    save_snapshot(snap, path)
+
+    assert main(["select", "--snapshot", str(path), "--format", "json", "--explain"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["snapshot"]["benchmark_source"] == "aa_stale"
+    assert data["snapshot"]["benchmark_error"] == "Artificial Analysis returned HTTP 429"
+    assert data["tiers"]["heavy"] == "opencode-go/alpha-max"
+
+    assert main(["rank", "--snapshot", str(path), "--format", "json"]) == 0
+    assert len(json.loads(capsys.readouterr().out)["models"]) > 0
+
+
 def test_cli_env_aa_cache_ttl_accepts_inf(monkeypatch):
     monkeypatch.delenv("OPENCODE_GO_AA_CACHE_TTL", raising=False)
     assert _aa_cache_ttl(argparse.Namespace(aa_cache_ttl=None)) == 86400

@@ -6,7 +6,8 @@ name: Publish Pages
 # without re-running the optimizer. It wakes whenever Run Optimizer completes
 # successfully on main (push, schedule, or manual run); a workflow_dispatch run
 # deploys the docs-site artifact of a specific Run Optimizer run id, or of the
-# latest successful run when no id is given.
+# latest successful run when no id is given. A failed Run Optimizer never
+# deploys, so the site keeps its last good publish.
 #
 # Splitting the artifact upload (in run-optimizer.yml) from this deploy also
 # avoids the back-to-back upload→deploy race where deploy-pages queried the
@@ -40,8 +41,7 @@ jobs:
     timeout-minutes: 5
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      github.event.workflow_run.conclusion == 'success' ||
-      github.event.workflow_run.conclusion == 'failure'
+      github.event.workflow_run.conclusion == 'success'
     outputs:
       has_artifact: ${{ steps.source.outputs.has_artifact }}
     permissions:

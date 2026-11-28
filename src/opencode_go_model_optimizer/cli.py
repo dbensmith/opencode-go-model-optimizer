@@ -61,7 +61,7 @@ from opencode_go_model_optimizer.ingest.snapshot import (
     save_cached_snapshot,
     save_snapshot,
 )
-from opencode_go_model_optimizer.timestamps import parse_timestamp, provenance
+from opencode_go_model_optimizer.timestamps import format_age, provenance
 
 
 def _env_non_negative_int(env_var: str, default: int = 0) -> float:
@@ -141,6 +141,8 @@ def _format_duration_short(seconds: int) -> str:
 
 def _print_aa_telemetry(snap: Snapshot) -> None:
     """Print Artificial Analysis request/cache/cooldown telemetry to stderr."""
+    if snap.metadata.benchmark_source == "aa_stale":
+        return  # the stale-cache warning already carries the full detail
     stats = snap.metadata.benchmark_stats
     if not stats:
         return
@@ -174,16 +176,7 @@ class SnapshotUnavailableError(ValueError):
     """Live fetch failed and there is no local cache to fall back to."""
 
 
-def _age(fetched_at: str) -> str:
-    """Human-readable age of an ISO timestamp (e.g. '3d 4h'), or 'unknown'."""
-    try:
-        then = parse_timestamp(fetched_at)
-    except ValueError:
-        return "unknown"
-    seconds = int((datetime.now(UTC) - then).total_seconds())
-    days, rest = divmod(max(seconds, 0), 86400)
-    hours, rest = divmod(rest, 3600)
-    return f"{days}d {hours}h" if days else f"{hours}h {rest // 60}m"
+_age = format_age
 
 
 def _load_or_fetch_snapshot(

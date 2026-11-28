@@ -12,7 +12,7 @@ from opencode_go_model_optimizer.formatters.markdown import (
 )
 from opencode_go_model_optimizer.timestamps import read_provenance
 
-from .common import _read_optional_text, _render_select_json_table
+from .common import _read_optional_text, _render_select_json_table, stale_banner
 
 _CI_STEPS = (
     (
@@ -59,11 +59,7 @@ def render_ci_comment_markdown(
         if sha
         else "<!-- ci-job-results-comment -->"
     )
-    lines = [
-        marker,
-        "## CI Job Results",
-        "",
-    ]
+    lines = [marker, "## CI Job Results", ""]
     if run_url:
         lines.append(f"- **Workflow Run**: {run_url}")
     if sha:
@@ -107,166 +103,98 @@ def render_ci_comment_markdown(
             )
             if details:
                 lines.extend([*details, ""])
-
     return "\n".join(lines).strip() + "\n"
 
 
-def _render_dual_method_body(
-    payload: dict[str, Any] | None,
-    stderr_text: str,
+def render_optimizer_output_comment(
     *,
-    failed: bool,
-    empty_message: str,
-    stderr_summary: str,
-    include_aa: bool,
-) -> list[str]:
-    lines: list[str] = []
-    if payload is None:
-        lines.append(empty_message)
-    else:
-        table, _ = _render_select_json_table(payload, include_aa=include_aa)
-        lines.extend(table)
-
-    if stderr_text.strip():
-        lines.extend(
-            [
-                "",
-                *render_details_block(
-                    stderr_summary,
-                    stderr_text,
-                    open_by_default=(failed or payload is None),
-                ),
-            ]
-        )
-    return lines
-
-
-def render_dual_optimizer_output_comment(
-    *,
-    pareto_payload: dict[str, Any] | None = None,
-    allowance_payload: dict[str, Any] | None = None,
-    pareto_stderr: str | Path | None = None,
-    allowance_stderr: str | Path | None = None,
-    pareto_status: str | int | None = None,
-    allowance_status: str | int | None = None,
+    select_payload: dict[str, Any] | None = None,
+    stderr_text: str | Path | None = None,
+    status: str | int | None = None,
     run_url: str | None = None,
     sha: str | None = None,
-    benchmarks: str | None = None,
     fetch_log: str | Path | None = None,
+    snapshot_payload: dict[str, Any] | None = None,
 ) -> str:
-    """Render a PR comment showing both Pareto and Allowance outputs without fallback."""
+    """Render a PR comment showing the optimizer's single Pareto-only output."""
     marker = (
         f"<!-- optimizer-output-comment:commit={sha} -->"
         if sha
         else "<!-- optimizer-output-comment -->"
     )
-    pareto_ok = str(pareto_status) == "0"
-    pareto_unavailable = str(pareto_status) == "4"
-    allowance_ok = str(allowance_status) == "0"
-    secrets_missing = benchmarks == "unavailable"
+    ok = str(status) == "0"
+    unavailable = str(status) == "4"
+    failed = not ok and not unavailable
+    payload = select_payload or {}
+    info = payload.get("snapshot") or (snapshot_payload or {}).get("metadata") or {}
+    benchmark_source = info.get("benchmark_source", "none")
 
-    prime = pareto_payload or allowance_payload or {}
-    lines = [
-        marker,
-        "## Optimizer Tier Selections",
-        "",
-        f"- {render_provenance_line(read_provenance(prime), code=True)}",
-    ]
+    lines = [marker]
+    lines.extend(stale_banner(payload, snapshot_payload))
+    lines.extend(
+        [
+            "## Optimizer Tier Selections",
+            "",
+            f"- {render_provenance_line(read_provenance(payload), code=True)}",
+            f"- **Benchmarks**: `{benchmark_source}`",
+        ]
+    )
     if run_url:
         lines.append(f"- **Workflow Run**: {run_url}")
     if sha:
         lines.append(f"- **Commit**: `{sha}`")
-    if benchmarks == "live":
-        lines.append("- **Benchmarks**: Artificial Analysis live fetch (key loaded from 1Password)")
-    elif benchmarks == "cache":
-        lines.append("- **Benchmarks**: Artificial Analysis cached benchmarks")
-    elif secrets_missing:
-        lines.append("- **Benchmarks**: unavailable on this run (1Password secrets absent)")
-
-    if pareto_ok:
-        lines.append("- **Pareto method (`--mode pareto`, no fallback)**: PASS")
-    elif secrets_missing:
-        lines.append(
-            "- **Pareto method (`--mode pareto`, no fallback)**: UNAVAILABLE "
-            "(1Password secrets absent on fork PR; no fallback used)"
-        )
-    elif pareto_unavailable:
-        lines.append(
-            "- **Pareto method (`--mode pareto`, no fallback)**: UNAVAILABLE "
-            "(temporary Artificial Analysis failure, exit `4`; no fallback used)"
-        )
-    else:
-        lines.append(
-            f"- **Pareto method (`--mode pareto`, no fallback)**: **FAILED** "
-            f"(exit `{pareto_status}` — no fallback used)"
-        )
-
-    if allowance_ok:
-        lines.append("- **Allowance method (`--mode allowance`)**: PASS")
-    else:
-        lines.append(
-            f"- **Allowance method (`--mode allowance`)**: **FAILED** (exit `{allowance_status}`)"
-        )
+    if status is not None:
+        status_text = str(status)
+        if status_text == "0":
+            result = "PASS"
+        elif status_text == "4":
+            result = "**UNAVAILABLE** (transient AA failure, exit `4`)"
+        else:
+            result = f"**FAILED** (exit `{status_text}`)**"
+        lines.append(f"- **Result**: {result}")
     lines.append("")
 
-    if not pareto_ok and not secrets_missing:
-        state = (
-            "unavailable because of a transient Artificial Analysis failure"
-            if pareto_unavailable
-            else "failed"
-        )
+    if unavailable:
         lines.extend(
             [
-                "> [!NOTE]" if pareto_unavailable else "> [!CAUTION]",
-                f"> **Pareto calculation {state} (no fallback used).** See the error output below.",
+                "> [!NOTE]",
+                "> **Pareto calculation temporarily unavailable (transient Artificial Analysis failure).** "
+                "See the stderr below.",
+                "",
+            ]
+        )
+    elif failed:
+        lines.extend(
+            [
+                "> [!CAUTION]",
+                f"> **Pareto calculation failed (exit `{status}`).** See the stderr below.",
                 "",
             ]
         )
 
-    lines.extend(["### Pareto Method (`--mode pareto`, no fallback)", ""])
-    empty_msg = (
-        "Pareto calculation unavailable (1Password secrets absent; no fallback used)."
-        if secrets_missing and not pareto_ok
-        else "Pareto calculation unavailable (transient Artificial Analysis failure; no fallback used)."
-        if pareto_unavailable
-        else "Pareto selection failed (no fallback applied)."
-        if not pareto_ok
-        else "The optimizer produced no output."
-    )
-    pareto_failed = not pareto_ok and not secrets_missing and not pareto_unavailable
-    lines.extend(
-        _render_dual_method_body(
-            pareto_payload,
-            _read_optional_text(pareto_stderr),
-            failed=pareto_failed,
-            empty_message=empty_msg,
-            stderr_summary="Pareto stderr",
-            include_aa=True,
+    if (ok or unavailable) and payload:
+        table, _ = _render_select_json_table(payload, include_aa=True)
+        lines.extend(table)
+    else:
+        message = (
+            "No selection output: no AA data could be retrieved for this run."
+            if unavailable
+            else "The optimizer produced no selection output."
         )
-    )
+        lines.append(message)
 
-    lines.extend(["", "### Allowance Method (`--mode allowance`)", ""])
-    lines.extend(
-        _render_dual_method_body(
-            allowance_payload,
-            _read_optional_text(allowance_stderr),
-            failed=not allowance_ok,
-            empty_message="No allowance output produced.",
-            stderr_summary="Allowance stderr",
-            include_aa=False,
+    stderr = _read_optional_text(stderr_text)
+    if stderr.strip():
+        lines.extend(
+            ["", *render_details_block("Optimizer stderr", stderr, open_by_default=failed)]
         )
-    )
 
     fetch_text = _read_optional_text(fetch_log)
-    if fetch_text:
-        fetch_details = render_details_block(
-            "Snapshot fetch log",
-            fetch_text,
-            open_by_default=pareto_failed,
-        )
-        if fetch_details:
-            lines.extend(["", *fetch_details])
+    if fetch_text.strip():
+        details = render_details_block("Snapshot fetch log", fetch_text, open_by_default=failed)
+        if details:
+            lines.extend(["", *details])
 
-    if pareto_ok and benchmarks in ("live", "cache"):
+    if benchmark_source in ("aa_live", "aa_cache", "aa_stale"):
         lines.extend(["", "*Source: Artificial Analysis (artificialanalysis.ai)*"])
     return "\n".join(lines).strip() + "\n"

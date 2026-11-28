@@ -1,6 +1,7 @@
 """Shared pytest fixtures and test constants."""
 
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -49,6 +50,11 @@ def _stub_console_profiles(monkeypatch):
         "opencode_go_model_optimizer.ingest.snapshot.fetch_console_profiles",
         lambda *args, **kwargs: TEST_CONSOLE_PROFILES,
     )
+
+
+def isolated_env(**values: str) -> dict[str, str]:
+    """Env overrides for ``patch.dict(clear=True)`` that keep the isolated cache dir."""
+    return {"XDG_CACHE_HOME": os.environ.get("XDG_CACHE_HOME", ""), **values}
 
 
 def create_temp_snapshot(tmp_path: Path) -> Path:

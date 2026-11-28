@@ -142,11 +142,11 @@ def test_workflow_has_pages_and_pr_comment() -> None:
     # Permissions
     assert "pull-requests: write" in pr_ci_text
     assert "pull-requests: write" in ci_text
-    # Pareto gets its own check run so exit 4 can be neutral without hiding other failures.
-    for text in (pr_ci_text, workflow_text):
-        assert "checks: write" in text
-        assert "scripts/pareto_check.py" in text
-        assert "Pareto check run" in text
+    # PRs get a dedicated neutral Pareto check so exit 4 does not hide other failures.
+    # On main an exit-4 AA outage still fails the run.
+    assert "checks: write" in pr_ci_text
+    assert "scripts/pareto_check.py" in pr_ci_text
+    assert "Pareto check run" in pr_ci_text
 
     # Triggers and jobs structure
     # A PR run must only contain jobs that can actually run on a PR: the PR
@@ -175,7 +175,7 @@ def test_workflow_has_pages_and_pr_comment() -> None:
     # PR-comment step, which is skipped for push/schedule runs.
     assert "pull-requests: write" in workflow_text
 
-    # The optimizer runs BOTH methods without fallback on PRs and posts both outputs.
+    # PR CI runs one Pareto-only select and posts its output as a single comment.
     assert "optimizer-output:" in pr_ci_text
     assert "needs: test" in pr_ci_text
     assert "Detect 1Password configuration" in pr_ci_text
@@ -190,20 +190,23 @@ def test_workflow_has_pages_and_pr_comment() -> None:
     pr_fetch_block = pr_ci_text.split("Fetch snapshot", 1)[1].split("Run optimizer", 1)[0]
     assert 'OPENCODE_GO_AA_CACHE_TTL: "inf"' in pr_fetch_block
     assert "--allow-fallback" not in pr_ci_text
-    assert "--format json --explain --allow-global-region --allow-free-training" in pr_ci_text
+    assert "--mode" not in pr_ci_text
+    assert "--format json --explain" in pr_ci_text
+    assert "--allow-global-region --allow-free-training" in pr_ci_text
     assert "continue-on-error: true" in pr_ci_text
     assert "Render optimizer output comment" in pr_ci_text
     assert "scripts/render_optimizer_issue.py" in pr_ci_text
-    assert "--pareto-json out/pareto.json" in pr_ci_text
-    assert "--pareto-stderr out/pareto.err" in pr_ci_text
-    assert "--allowance-json out/allowance.json" in pr_ci_text
-    assert "--allowance-stderr out/allowance.err" in pr_ci_text
-    assert "_combined.txt" not in pr_ci_text
+    assert "--select-json out/select.json" in pr_ci_text
+    assert "--select-stderr out/select.err" in pr_ci_text
+    assert "--select-status" in pr_ci_text
+    assert "--snapshot-json out/snapshot.json" in pr_ci_text
+    assert "--pareto" not in pr_ci_text
+    assert "--allowance" not in pr_ci_text
     assert "optimizer-output-comment:commit=" in pr_ci_text
     assert "Post or update PR comment with optimizer output" in pr_ci_text
     assert "Fail if the optimizer run failed" in pr_ci_text
     # Exit 4 alone must leave the PR job green; anything else still fails.
-    assert '"$pareto_status" -ne 4' in pr_ci_text
+    assert "steps.optimizer.outputs.select_status != '4'" in pr_ci_text
 
     # PR comment in ci.yml
     assert "Render CI results comment" in ci_text
@@ -217,7 +220,11 @@ def test_workflow_has_pages_and_pr_comment() -> None:
         line for line in workflow_text.splitlines() if not line.lstrip().startswith("#")
     )
     assert "id-token: write" not in workflow_without_comments
-    assert "issues: write" not in workflow_text
+    # Only the dedicated monitor job holds issues: write.
+    monitor_block = workflow_text.split("monitor-aa:", 1)[1]
+    assert "issues: write" in monitor_block
+    optimize_block = workflow_text.split("optimize:", 1)[1].split("monitor-aa:", 1)[0]
+    assert "issues: write" not in optimize_block
     assert "contents: read" in workflow_text
 
     assert "github-pages" not in workflow_text
@@ -226,12 +233,12 @@ def test_workflow_has_pages_and_pr_comment() -> None:
     assert "Configure GitHub Pages" in workflow_text
     assert "Upload Docsify site artifact" in workflow_text
 
-    # Both methods run without fallback against one shared snapshot, and both are
-    # staged and published before the final failure check.
+    # One Pareto-only pipeline stages and publishes the shared snapshot.
     assert "id: pages" in workflow_text
     assert "SITE_URL: ${{ steps.pages.outputs.base_url }}" in workflow_text
     assert "--site-url" in workflow_text
     assert "--data-output out/data.md" in workflow_text
+    assert "--models-output out/models.json" in workflow_text
     assert "uv run opencode-go-model-optimizer fetch" in workflow_text
     assert "Restore Artificial Analysis cache" in workflow_text
     assert "Save Artificial Analysis cache" in workflow_text
@@ -259,6 +266,8 @@ def test_workflow_has_pages_and_pr_comment() -> None:
         )[0]
         assert "benchmark_source == 'aa_live'" in save_block
     assert "refresh_aa" not in workflow_text
+    assert "--mode " not in workflow_text
+    assert "--allow-fallback" not in workflow_text
     # Every non-push trigger fetches AA live; pushes reuse the cache.
     fetch_block = workflow_text.split("Fetch snapshot for this run", 1)[1].split(
         "Save Artificial Analysis cache", 1
@@ -266,29 +275,28 @@ def test_workflow_has_pages_and_pr_comment() -> None:
     assert '"$EVENT_NAME" != "push"' in fetch_block
     assert 'OPENCODE_GO_AA_CACHE_TTL="0"' in fetch_block
     assert '"86400"' in fetch_block
-    assert "--mode auto --allow-fallback" in workflow_text
     assert "out/site/select.json" in workflow_text
-    method_block = workflow_text.split("run_method() {", 1)[1].split("run_method pareto", 1)[0]
-    assert "--allow-fallback" not in method_block
+    assert "--format json --explain --top-n 3" in workflow_text
     assert "out/snapshot.json" in workflow_text
     assert "out/site/snapshot.json" in workflow_text
-    assert "cp -a out/pareto out/site/pareto" in workflow_text
-    assert "cp -a out/allowance out/site/allowance" in workflow_text
+    assert "cp -a out/plans out/site/plans" in workflow_text
+    assert "cp out/models.json out/site/models.json" in workflow_text
     assert "cp out/free-matrix.json out/site/free-matrix.json" in workflow_text
     assert "out/site/full-output.txt" in workflow_text
     assert "out/site/fetch-log.txt" in workflow_text
     assert "out/site/data.md" in workflow_text
-    assert workflow_text.index("Configure GitHub Pages") < workflow_text.index(
-        "Run optimizer (Pareto & Allowance, no fallback)"
-    )
-    assert "Create or update GitHub issue" not in workflow_text
+    assert workflow_text.index("Configure GitHub Pages") < workflow_text.index("Run optimizer\n")
+    assert "Open, update or close the AA-failure issue" in workflow_text
+    assert "scripts/aa_failure_issue.py" in workflow_text
+    assert "github.ref == 'refs/heads/main'" in workflow_text
+    assert "always() && github.ref" in workflow_text
     assert 'cat out/issue.md >> "$GITHUB_STEP_SUMMARY"' in workflow_text
     assert "cp out/issue.md out/site/README.md" in workflow_text
     assert workflow_text.index("Upload Docsify site artifact") < workflow_text.index(
-        "Fail if an optimizer calculation failed"
+        "Fail if the optimizer failed"
     )
-    # Exit 4 alone must not fail the scheduled job; allowance/canonical still do.
-    assert "pareto_status != '4'" in workflow_text
+    # On main an exit-4 AA outage still fails the run and blocks deployment.
+    assert "optimizer_status != '0'" in workflow_text
 
     assert "actions/configure-pages@v6" in workflow_text
 
@@ -299,7 +307,7 @@ def test_workflow_has_pages_and_pr_comment() -> None:
     assert "types: [completed]" in pages_text
     assert "workflow_dispatch:" in pages_text
     assert "github.event.workflow_run.conclusion == 'success'" in pages_text
-    assert "github.event.workflow_run.conclusion == 'failure'" in pages_text
+    assert "github.event.workflow_run.conclusion == 'failure'" not in pages_text
     assert "has_artifact" in pages_text
     assert "pages: write" in pages_text
     assert "id-token: write" in pages_text
@@ -311,15 +319,11 @@ def test_workflow_has_pages_and_pr_comment() -> None:
     assert "actions/deploy-pages@v5" in pages_text
     assert "Deploy to GitHub Pages" in pages_text
 
-    # Check generation of analysis.md and dual-method rank/plan JSONs
+    # Check generation of analysis.md and the single rank/plan JSON set.
     assert "out/site/analysis.md" in workflow_text
-    assert "out/pareto/rank.json" in workflow_text
-    assert "out/allowance/rank.json" in workflow_text
-    assert "--pareto-rank-json out/pareto/rank.json" in workflow_text
-    assert "--allowance-rank-json out/allowance/rank.json" in workflow_text
-    assert "--pareto-plan-json" in workflow_text
-    assert "--allowance-plan-json" in workflow_text
-    assert "--pareto-error out/pareto/error.txt" in workflow_text
+    assert "--rank-json out/rank.json" in workflow_text
+    assert "--select-json out/site/select.json" in workflow_text
+    assert "--plan-json" in workflow_text
     assert "--free-matrix-json" in workflow_text
     assert "--charts-dir out/charts" in workflow_text
     assert "out/site/charts" in workflow_text
@@ -344,14 +348,17 @@ def test_docsify_analysis_page_and_sidebar() -> None:
     assert "analysis.md" in sidebar_text
     assert "data.md" in sidebar_text
     assert "select.json" in sidebar_text
-    assert "pareto/select.json" in sidebar_text
-    assert "pareto/rank.json" in sidebar_text
-    assert "pareto/plans/go.json" in sidebar_text
-    assert "allowance/select.json" in sidebar_text
-    assert "allowance/rank.json" in sidebar_text
-    assert "allowance/plans/go.json" in sidebar_text
+    assert "rank.json" in sidebar_text
+    assert "models.json" in sidebar_text
+    assert "plans/go.json" in sidebar_text
+    assert "pareto/" not in sidebar_text
+    assert "allowance/" not in sidebar_text
     assert "snapshot.json" in sidebar_text
     assert "free-matrix.json" in sidebar_text
+    for placeholder in ("README.md", "data.md"):
+        assert "paired Pareto and Allowance" not in (docs_dir / placeholder).read_text(
+            encoding="utf-8"
+        )
 
 
 def test_readme_clean_hardcoded_examples() -> None:
@@ -389,7 +396,7 @@ def test_composite_action_and_hardening() -> None:
     # PR-comment step; reusable workflows fail at startup without that grant.
     optimizer_text = optimizer_path.read_text(encoding="utf-8")
     assert "pull-requests: write" in optimizer_text
-    assert "issues: write" not in optimizer_text
+    assert "issues: write" in optimizer_text.split("monitor-aa:", 1)[1]
 
     pr_ci_text = (_ROOT / ".github" / "workflows" / "pr-ci.yml").read_text(encoding="utf-8")
     assert "pull-requests: write" in pr_ci_text

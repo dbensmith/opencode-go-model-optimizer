@@ -8,6 +8,7 @@ from typing import Any
 
 __all__ = [
     "PROVENANCE_KEYS",
+    "format_age",
     "format_timestamp",
     "parse_timestamp",
     "provenance",
@@ -28,6 +29,20 @@ def parse_timestamp(value: str) -> datetime:
     """Parse an ISO 8601 timestamp (``Z`` or numeric offset) into an aware UTC datetime."""
     parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+
+
+def format_age(timestamp: str | None) -> str:
+    """Human-readable age of an ISO timestamp (e.g. ``3d 4h``), or ``unknown``."""
+    if not timestamp:
+        return "unknown"
+    try:
+        then = parse_timestamp(timestamp)
+    except ValueError:
+        return "unknown"
+    seconds = int((datetime.now(UTC) - then).total_seconds())
+    days, rest = divmod(max(seconds, 0), 86400)
+    hours, rest = divmod(rest, 3600)
+    return f"{days}d {hours}h" if days else f"{hours}h {rest // 60}m"
 
 
 def provenance(

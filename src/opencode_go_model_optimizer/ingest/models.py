@@ -229,7 +229,7 @@ class SnapshotMetadata(BaseModel):
     source_catalogue: str = ""
     source_docs: str = ""
     catalogue_count: int = 0
-    benchmark_source: str = "none"  # "aa_live", "aa_cache", or "none"
+    benchmark_source: str = "none"  # "aa_live", "aa_cache", "aa_stale", or "none"
     benchmark_error: str | None = None
     # True when the benchmark failure was transient (rate limit/cooldown, 5xx, network).
     benchmark_error_transient: bool = False
