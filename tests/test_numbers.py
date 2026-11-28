@@ -10,7 +10,7 @@ def test_numeric_helpers():
     assert n.coerce_nested_float("n/a") == 0.0 and n.finite_float("n/a") is None
     assert n.coerce_nested_float({"price": 5.0}) == 5.0
     assert n.coerce_nested_float({"price": "bad", "default": 1.25}) == 0.0
-    assert n.coerce_nested_float({"key": "bad", "another": 7.5}) == 7.5
+    assert n.coerce_nested_float({"key": "bad", "another": 7.5}) == 0.0
     assert n.finite_float(float("inf")) is None and n.finite_float(float("nan")) is None
     assert n.serialize_inf_float(float("inf")) == "unlimited" and n.serialize_inf_float(1.5) == 1.5
     assert n.serialize_inf_float(None) is None

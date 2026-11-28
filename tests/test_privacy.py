@@ -91,13 +91,6 @@ def test_missing_privacy_warning_only_covers_active_chat_models():
     ]
 
 
-def test_old_snapshot_without_privacy_loads():
-    snap = Snapshot.model_validate_json(
-        '{"opencode_fetched_at": "t", "models": [{"id": "a", "name": "A"}]}'
-    )
-    assert snap.models[0].privacy is None
-
-
 def _m(mid, privacy=None, out=0.0, allowance=None, release_date="", benchmark=False):
     scores = SYNTHETIC_AA_BENCHMARKS["betapro"] if benchmark else {}
     return make_model(

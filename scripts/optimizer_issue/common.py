@@ -156,11 +156,7 @@ def _format_settings_lines(
         return []
     return [
         "",
-        *render_run_settings_lines(
-            effective_settings,
-            heading="### Run Settings",
-            default_top_n=1,
-        ),
+        *render_run_settings_lines(effective_settings, heading="### Run Settings"),
     ]
 
 
@@ -173,11 +169,11 @@ def _render_report_header(
     include_pages_home: bool,
 ) -> list[str]:
     """Render the common metadata header shared by run summaries and analysis pages."""
-    plan = payload.get("plan", "go")
+    plan = payload["plan"]
     stamp = read_provenance(payload)
-    snapshot = payload.get("snapshot") or {}
-    snap_source = snapshot.get("source", "-")
-    benchmark_source = snapshot.get("benchmark_source", "none")
+    snapshot = payload["snapshot"]
+    snap_source = snapshot["source"]
+    benchmark_source = snapshot["benchmark_source"]
 
     lines = [
         heading,
@@ -205,21 +201,9 @@ def _ranked_catalog_cells(m: dict[str, Any]) -> list[str]:
     burn_s = format_burn(_model_burn_pct(m))
     allowance_s = format_allowance_value(m.get("monthly_allowance"))
 
-    if m.get("is_zero_cost"):
-        output_s = "Free"
-    else:
-        cost_dict = m.get("cost") or {}
-        output_cost = cost_dict.get("output")
-        if output_cost is not None:
-            output_s = format_cost_value(output_cost)
-        else:
-            output_s = format_cost_value(m.get("output_cost_per_1m"))
+    output_s = "Free" if m.get("is_zero_cost") else format_cost_value(m["cost"]["output"])
 
-    limit_dict = m.get("limit") or {}
-    ctx_val = limit_dict.get("context") if limit_dict else None
-    if ctx_val is None:
-        ctx_val = m.get("context")
-    ctx_s = format_int(ctx_val)
+    ctx_s = format_int(m["limit"]["context"])
 
     rank_val = m.get("rank")
     rank_s = str(rank_val) if rank_val is not None else "-"

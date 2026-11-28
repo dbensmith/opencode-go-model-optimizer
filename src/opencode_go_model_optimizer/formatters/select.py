@@ -33,28 +33,22 @@ def format_select_json(
     plan: str = "go",
     provenance: dict[str, Any] | None = None,
     explanations: dict[str, dict[str, Any]] | None = None,
-    profile: str | None = None,
     fallbacks: dict[str, list[str]] | None = None,
-    snapshot_info: dict[str, Any] | None = None,
-    settings: dict[str, Any] | None = None,
-    names: dict[str, str] | None = None,
     *,
+    names: dict[str, str],
+    snapshot_info: dict[str, Any],
+    settings: dict[str, Any],
     excluded: list[dict[str, object]] | None = None,
 ) -> str:
-    """Format tier selection as standard JSON.
-
-    ``names`` mirrors ``tiers`` with each pick's display name and is omitted when None.
-    """
-    payload: dict[str, Any] = {"plan": plan, "tiers": tiers}
-    if names is not None:
-        payload["names"] = {tier: names.get(tier, "") for tier in tiers}
+    """Format tier selection as JSON with required names/snapshot/settings blocks."""
+    payload: dict[str, Any] = {
+        "plan": plan,
+        "tiers": tiers,
+        "names": {tier: names[tier] for tier in tiers},
+        "snapshot": snapshot_info,
+        "settings": settings,
+    }
     payload.update(provenance if provenance is not None else make_provenance())
-    if snapshot_info is not None:
-        payload["snapshot"] = snapshot_info
-    if settings is not None:
-        payload["settings"] = settings
-    if profile is not None and profile != "general":
-        payload["profile"] = profile
     if fallbacks is not None:
         payload["fallbacks"] = fallbacks
     if explanations is not None:

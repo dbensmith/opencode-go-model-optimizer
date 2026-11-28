@@ -1,6 +1,6 @@
 """Pareto tier allocator mapping benchmarked models to capability tiers."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from opencode_go_model_optimizer.engine.criteria import (
     SelectionCriteria,
@@ -77,8 +77,8 @@ class TierSelection:
     primary: dict[str, str]
     candidates: dict[str, list[str]]
     models: list[NormalizedModel]
-    tier_rankings: dict[str, list[NormalizedModel]] = field(default_factory=dict)
-    excluded: list[dict[str, object]] = field(default_factory=list)
+    tier_rankings: dict[str, list[NormalizedModel]]
+    excluded: list[dict[str, object]]
 
 
 def _is_unused(m: NormalizedModel, used: set[str]) -> bool:

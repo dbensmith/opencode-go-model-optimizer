@@ -16,7 +16,6 @@ from opencode_go_model_optimizer.engine import (
 from opencode_go_model_optimizer.engine.criteria import SelectionCriteria, is_eligible_free
 from opencode_go_model_optimizer.engine.free_tier import rank_free_models, recency_key
 from opencode_go_model_optimizer.engine.pareto import (
-    WORKLOAD_PROFILES,
     compute_burn_pct,
     compute_quota_burn_pct,
     compute_turn_cost,
@@ -26,7 +25,6 @@ from opencode_go_model_optimizer.engine.pareto import (
 )
 from opencode_go_model_optimizer.engine.tiers import (
     BenchmarksUnavailableError,
-    TierSelection,
     rank_catalog,
     select_tiers,
 )
@@ -656,7 +654,7 @@ def test_min_context_filtering():
 
 
 def test_workload_profiles():
-    assert set(WORKLOAD_PROFILES.keys()) == {"general", "coding", "reasoning", "fast"}
+    assert set(PROFILE_SPECS.keys()) == {"general", "coding", "reasoning", "fast"}
 
     m = make_model(
         "test-mod",
@@ -674,8 +672,8 @@ def test_workload_profiles():
     cost_coding = compute_turn_cost(m, profile="coding")
     cost_reasoning = compute_turn_cost(m, profile="reasoning")
     cost_fast = compute_turn_cost(m, profile="fast")
-    cost_fallback = compute_turn_cost(m, profile="unknown_profile")
-    assert cost_fallback == cost_gen
+    with pytest.raises(KeyError):
+        compute_turn_cost(m, profile="unknown_profile")
     assert cost_coding > cost_gen
     assert cost_reasoning > cost_gen
     assert cost_fast < cost_gen
@@ -1257,11 +1255,7 @@ def test_token_mix_and_weights_flow_through_pareto():
     assert ranked[0].effective_quality == 50.0
 
 
-def test_tier_selection_defaults_and_rankings():
-    selection = TierSelection(primary={"free": "f"}, candidates={"free": ["f"]}, models=[])
-    assert selection.tier_rankings == {}
-    assert selection.excluded == []
-
+def test_tier_selection_rankings():
     m1 = make_model("p1", output=10.0, monthly_allowance=100.0, aa_iq=90.0)
     m2 = make_model("p2", output=5.0, monthly_allowance=50.0, aa_iq=70.0)
     m3 = make_model("p3", output=1.0, monthly_allowance=20.0, aa_iq=50.0)
@@ -1278,11 +1272,9 @@ def test_tier_selection_defaults_and_rankings():
 
 def test_profile_specs_sync_and_exports():
     assert set(PROFILE_SPECS.keys()) == {"general", "coding", "reasoning", "fast"}
-    assert set(WORKLOAD_PROFILES.keys()) == set(PROFILE_SPECS.keys())
 
-    for name, spec in PROFILE_SPECS.items():
+    for spec in PROFILE_SPECS.values():
         assert isinstance(spec, WorkloadProfile)
-        assert WORKLOAD_PROFILES[name] == spec.token_mix
 
     assert PROFILE_SPECS["general"] == WorkloadProfile(
         token_mix=(750, 60000, 250), iq_weight=0.7, coding_weight=0.3, speed_scaled=False

@@ -53,9 +53,7 @@ def _next_change(m: NormalizedModel, criteria: SelectionCriteria | None) -> dict
 
 
 def _model_map(models: list[NormalizedModel]) -> dict[str, NormalizedModel]:
-    mapping = {m.full_id: m for m in models}
-    mapping.update({m.id: m for m in models})
-    return mapping
+    return {m.full_id: m for m in models}
 
 
 def _privacy_cell(m: NormalizedModel) -> str:

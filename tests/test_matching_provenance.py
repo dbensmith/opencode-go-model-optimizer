@@ -12,8 +12,7 @@ from opencode_go_model_optimizer.ingest.catalogue import (
     DEFAULT_MODELS_HTTP_URL,
     parse_catalogue_http,
 )
-from opencode_go_model_optimizer.ingest.docs import DOCS_URLS
-from opencode_go_model_optimizer.ingest.models import Snapshot
+from opencode_go_model_optimizer.ingest.docs import DOCS_URL
 from opencode_go_model_optimizer.ingest.models_dev import MODELS_DEV_URL, parse_models_dev
 from opencode_go_model_optimizer.ingest.snapshot import (
     create_snapshot,
@@ -63,13 +62,6 @@ def test_warning_for_zero_priced_model_with_allowance():
     warning = next(w for w in snap.warnings if "catalogue anomaly" in w)
     assert "odd" in warning
     assert not any("no go.monthly_usage" in w for w in snap.warnings)
-
-
-def test_snapshot_minimal_payload():
-    snap = Snapshot.model_validate_json('{"opencode_fetched_at": "t", "metadata": {}}')
-    assert snap.warnings == []
-    assert snap.intelligence_fetched_at is None
-    assert snap.metadata.benchmark_source == "none"
 
 
 def test_models_dev_scoped_to_opencode_go():
@@ -170,9 +162,7 @@ def test_source_provenance_records_digests_not_bodies():
             return httpx.Response(200, json=OC)
         if url == MODELS_DEV_URL:
             return httpx.Response(200, content=b"{}")
-        if url == DOCS_URLS[0]:
-            return httpx.Response(404)
-        if url == DOCS_URLS[1]:
+        if url == DOCS_URL:
             return httpx.Response(200, content=mdx_bytes)
         return httpx.Response(500)
 
@@ -182,8 +172,8 @@ def test_source_provenance_records_digests_not_bodies():
     assert client.event_hooks["response"] == []  # hook removed again
     sources = snap.metadata.sources
     assert set(sources) == {"catalogue", "docs", "models_dev"}
-    assert sources["docs"]["status"] == 200  # the 404 mirror did not overwrite the success
-    assert sources["docs"]["url"] == DOCS_URLS[1]
+    assert sources["docs"]["status"] == 200
+    assert sources["docs"]["url"] == DOCS_URL
     assert sources["docs"]["sha256"] == hashlib.sha256(mdx_bytes).hexdigest()
     assert sources["docs"]["bytes"] == len(mdx_bytes)
     assert sources["models_dev"]["bytes"] == 2

@@ -2,6 +2,7 @@
 
 import concurrent.futures
 import hashlib
+import json
 import math
 import os
 import sys
@@ -32,7 +33,7 @@ from opencode_go_model_optimizer.ingest.catalogue import (
 )
 from opencode_go_model_optimizer.ingest.console import CONSOLE_PAGE_URL, fetch_console_profiles
 from opencode_go_model_optimizer.ingest.docs import (
-    DOCS_URLS,
+    DOCS_URL,
     fetch_docs_mdx,
     norm_name,
     parse_privacy,
@@ -40,6 +41,7 @@ from opencode_go_model_optimizer.ingest.docs import (
 from opencode_go_model_optimizer.ingest.http import atomic_write_text, client_scope
 from opencode_go_model_optimizer.ingest.models import (
     PLANS,
+    SNAPSHOT_SCHEMA_VERSION,
     NormalizedModel,
     Privacy,
     Snapshot,
@@ -84,7 +86,7 @@ def _lookup_named_row(
     m: NormalizedModel, by_norm: dict[str, dict[str, Any]]
 ) -> tuple[str, dict[str, Any]] | None:
     """Find a docs row by display name or model ID (normalized first)."""
-    for key in (norm_name(m.name), norm_name(m.id), m.id, m.name):
+    for key in (norm_name(m.name), norm_name(m.id)):
         row = by_norm.get(key)
         if row:
             return key, row
@@ -266,7 +268,7 @@ def create_snapshot(
     apply_plan(merged_models, plan)
 
     return Snapshot(
-        schema_version=1,
+        schema_version=SNAPSHOT_SCHEMA_VERSION,
         opencode_fetched_at=format_timestamp(now),
         intelligence_fetched_at=intelligence_fetched_at,
         plan=plan,
@@ -292,10 +294,45 @@ def save_snapshot(snapshot: Snapshot, path: str | Path) -> None:
     atomic_write_text(p, snapshot.model_dump_json(indent=2))
 
 
+_SNAPSHOT_KEYS = ("schema_version", "opencode_fetched_at", "plan", "models", "metadata", "warnings")
+
+
+def _validate_snapshot_payload(payload: Any) -> Snapshot:
+    """Validate a payload against the current snapshot schema only."""
+    if not isinstance(payload, dict):
+        raise ValueError("snapshot must be a JSON object")
+    version = payload.get("schema_version")
+    if version != SNAPSHOT_SCHEMA_VERSION:
+        raise ValueError(
+            f"snapshot schema v{version}, expected v{SNAPSHOT_SCHEMA_VERSION}; re-run fetch"
+        )
+    missing = [key for key in _SNAPSHOT_KEYS if key not in payload]
+    if missing:
+        raise ValueError(f"snapshot missing {', '.join(missing)}; re-run fetch")
+    models = payload["models"]
+    if not isinstance(models, list):
+        raise ValueError("snapshot models must be a list; re-run fetch")
+    # Privacy and multipliers can be absent from live data; every other model field is
+    # part of the current schema and must be present in a published snapshot.
+    optional = frozenset({"privacy", "multipliers"})
+    model_fields = tuple(NormalizedModel.model_fields)
+    for index, model in enumerate(models):
+        if not isinstance(model, dict):
+            raise ValueError(f"snapshot model {index} must be an object; re-run fetch")
+        missing_model_keys = [
+            key for key in model_fields if key not in model and key not in optional
+        ]
+        if missing_model_keys:
+            raise ValueError(
+                f"snapshot model {index} missing {', '.join(missing_model_keys)}; re-run fetch"
+            )
+    return Snapshot.model_validate(payload)
+
+
 def load_snapshot(path: str | Path) -> Snapshot:
-    """Load and validate snapshot from a JSON file."""
+    """Load a snapshot, rejecting any file that is not the current schema."""
     p = Path(path)
-    return Snapshot.model_validate_json(p.read_bytes())
+    return _validate_snapshot_payload(json.loads(p.read_text(encoding="utf-8")))
 
 
 def get_cache_snapshot_path(plan: str = "go") -> Path:
@@ -324,7 +361,7 @@ def load_cached_snapshot(plan: str = "go", ttl_seconds: float = 3600) -> Snapsho
         if payload is None:
             continue
         try:
-            snap = Snapshot.model_validate(payload)
+            snap = _validate_snapshot_payload(payload)
         except ValueError:
             continue
         if candidate == plan:
@@ -347,7 +384,7 @@ def save_cached_snapshot(snapshot: Snapshot) -> Path | None:
 
 _SOURCE_LABELS: dict[str, str] = {
     DEFAULT_MODELS_HTTP_URL: "catalogue",
-    **dict.fromkeys(DOCS_URLS, "docs"),
+    DOCS_URL: "docs",
     MODELS_DEV_URL: "models_dev",
     CONSOLE_PAGE_URL: "console",
 }
@@ -377,10 +414,7 @@ class _SourceRecorder:
             "bytes": len(body),
         }
         with self._lock:
-            previous = self.sources.get(label)
-            # Keep a successful fetch over a later failed mirror attempt.
-            if previous is None or previous["status"] != 200 or response.status_code == 200:
-                self.sources[label] = entry
+            self.sources[label] = entry
 
 
 def fetch_and_build_snapshot(

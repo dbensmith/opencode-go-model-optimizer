@@ -146,7 +146,7 @@ def test_snapshot_lifecycle(tmp_path):
 
     models = parse_catalogue_http(data)
     snap = create_snapshot(models, privacy=parse_privacy(mdx_text))
-    assert snap.schema_version == 1
+    assert snap.schema_version == 2
     assert snap.plan == "go"
     assert len(snap.models) == 14
 
@@ -203,7 +203,7 @@ def test_extract_token_cost_and_model_limit_edge_cases():
     }
     cost_dict = _extract_token_cost(nested_dict_cache)
     assert cost_dict.input == 0.15
-    assert cost_dict.cache_write == 0.25
+    assert cost_dict.cache_write == 0.0
 
     # Flat CLI format with cache dictionary
     flat = {
@@ -340,32 +340,14 @@ def test_fetch_docs_mdx_retries_and_errors():
         content = fetch_docs_mdx(client=custom_client)
         assert content == "# Docs MDX"
 
-    # 2. Retry across DOCS_URLS: first URL fails, second succeeds
-    call_count = 0
-
-    def mock_retry_get(url):
-        nonlocal call_count
-        call_count += 1
-        if call_count == 1:
-            raise httpx.ConnectError("Network unreachable")
-        return httpx.Response(200, text="# Recovered MDX", request=httpx.Request("GET", url))
-
-    with patch("httpx.Client.get", side_effect=mock_retry_get):
-        content = fetch_docs_mdx()
-        assert content == "# Recovered MDX"
-        assert call_count == 2
-
-    # 3. All URLs fail -> raises last exception
+    # 2. A failed fetch propagates instead of trying a mirror
     with (
-        patch(
-            "httpx.Client.get",
-            side_effect=httpx.ConnectError("All URLs failed"),
-        ),
+        patch("httpx.Client.get", side_effect=httpx.ConnectError("Network unreachable")),
         pytest.raises(httpx.ConnectError),
     ):
         fetch_docs_mdx()
 
-    # 4. Custom single URL fails -> raises directly
+    # 3. Custom URL fails -> raises directly
     with (
         patch(
             "httpx.Client.get",
@@ -378,13 +360,6 @@ def test_fetch_docs_mdx_retries_and_errors():
         pytest.raises(httpx.HTTPStatusError),
     ):
         fetch_docs_mdx(url="http://custom.url/docs.mdx")
-
-    # 5. Empty DOCS_URLS list raises RequestError (line 172)
-    with (
-        patch("opencode_go_model_optimizer.ingest.docs.DOCS_URLS", []),
-        pytest.raises(httpx.RequestError),
-    ):
-        fetch_docs_mdx()
 
 
 def test_fetch_aa_benchmarks():
@@ -531,7 +506,7 @@ def test_cache_snapshot_paths_and_operations(tmp_path):
 
     # 5. save_cached_snapshot and load_cached_snapshot roundtrip
     snap = Snapshot(
-        schema_version=1,
+        schema_version=2,
         opencode_fetched_at="2026-01-01T00:00:00Z",
         plan="go",
         models=[make_model("cached-m")],
@@ -709,7 +684,7 @@ def test_cross_plan_cache_sharing(tmp_path):
             plan_allowances={"go": 15.0, "go-plus": 60.0, "go-teams": float("inf")},
         )
         snap_go = Snapshot(
-            schema_version=1,
+            schema_version=2,
             opencode_fetched_at="2026-01-01T00:00:00Z",
             plan="go",
             models=[model],
@@ -1149,7 +1124,7 @@ def test_fetch_aa_benchmarks_invalid_payloads_and_error_reporting():
 def test_save_snapshot_atomic_replace_keeps_old_on_failure(tmp_path, monkeypatch):
     import os
 
-    snap = Snapshot(schema_version=1, opencode_fetched_at="t", plan="go", models=[])
+    snap = Snapshot(schema_version=2, opencode_fetched_at="t", plan="go", models=[])
     path = tmp_path / "snap.json"
     save_snapshot(snap, path)
     before = path.read_text()
@@ -1172,6 +1147,32 @@ def _umask() -> int:
     mask = os.umask(0)
     os.umask(mask)
     return mask
+
+
+def test_load_snapshot_rejects_old_schema_and_incomplete_models(tmp_path):
+    from tests.conftest import create_temp_snapshot
+
+    path = create_temp_snapshot(tmp_path)
+    payload = json.loads(path.read_text(encoding="utf-8"))
+
+    old = dict(payload, schema_version=1)
+    path.write_text(json.dumps(old), encoding="utf-8")
+    with pytest.raises(ValueError, match="snapshot schema v1, expected v2; re-run fetch"):
+        load_snapshot(path)
+
+    model = dict(payload["models"][0])
+    del model["cost"]
+    incomplete = dict(payload, models=[model])
+    path.write_text(json.dumps(incomplete), encoding="utf-8")
+    with pytest.raises(ValueError, match="snapshot model 0 missing cost; re-run fetch"):
+        load_snapshot(path)
+
+    # An old cached snapshot counts as no cache at all.
+    with patch.dict(os.environ, {"XDG_CACHE_HOME": str(tmp_path)}):
+        cache_path = save_cached_snapshot(Snapshot.model_validate(payload))
+        assert cache_path is not None
+        cache_path.write_text(json.dumps(old), encoding="utf-8")
+        assert load_cached_snapshot(ttl_seconds=math.inf) is None
 
 
 def test_lookup_named_row_matches_id_or_name():
@@ -1730,13 +1731,14 @@ def test_aa_benchmark_cache_lifecycle(tmp_path):
         assert loaded_age[0] == data
         assert loaded_age[1] >= 7199
 
-        # Falls back to mtime when fetched_at is absent or unparseable.
+        # A missing or unparseable fetched_at means no cache (never a file-mtime guess).
+        saved.write_text(json.dumps({"schema_version": 1, "benchmarks": data}), encoding="utf-8")
+        assert load_cached_aa_benchmarks_with_age(ttl_seconds=3600) is None
         saved.write_text(
             json.dumps({"schema_version": 1, "fetched_at": "bad-ts", "benchmarks": data}),
             encoding="utf-8",
         )
-        loaded = load_cached_aa_benchmarks_with_age(ttl_seconds=3600)
-        assert loaded is not None and loaded[0] == data
+        assert load_cached_aa_benchmarks_with_age(ttl_seconds=math.inf) is None
         with patch("time.time", return_value=time.time() + 4000):
             assert load_cached_aa_benchmarks_with_age(ttl_seconds=3600) is None
 

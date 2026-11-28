@@ -250,7 +250,6 @@ def render_run_settings_lines(
     settings: dict[str, Any],
     *,
     heading: str = "### Run Settings",
-    default_top_n: int = 1,
 ) -> list[str]:
     """Render the Run Settings Markdown section from an effective settings/criteria dict."""
     if not settings:
@@ -258,22 +257,22 @@ def render_run_settings_lines(
     lines = [
         heading,
         "",
-        f"- **Profile**: `{settings.get('profile', 'general')}` "
-        f"| **Price basis**: `{settings.get('price_basis', '-')}` "
-        f"| **Burn basis**: `{settings.get('burn_basis', '-')}` "
-        f"| **Top N**: `{settings.get('top_n', default_top_n)}`",
-        f"- **Global regions**: {'allowed' if settings.get('allow_global_region') else 'blocked'} "
-        f"| **Paid training**: {'allowed' if settings.get('allow_paid_training') else 'blocked'} "
-        f"| **Free training**: {'allowed' if settings.get('allow_free_training') else 'blocked'}",
-        f"- **Filters**: max retention `{settings.get('max_retention_days') or 'none'}` "
-        f"| ZDR required `{settings.get('require_zdr', False)}` "
-        f"| min context `{settings.get('min_context', 0)}` "
-        f"| min output `{settings.get('min_output', 0)}` "
-        f"| max output cost `{settings.get('max_output_cost') or 'none'}` "
-        f"| max burn `{settings.get('max_burn') or 'none'}`",
+        f"- **Profile**: `{settings['profile']}` "
+        f"| **Price basis**: `{settings['price_basis']}` "
+        f"| **Burn basis**: `{settings['burn_basis']}` "
+        f"| **Top N**: `{settings['top_n']}`",
+        f"- **Global regions**: {'allowed' if settings['allow_global_region'] else 'blocked'} "
+        f"| **Paid training**: {'allowed' if settings['allow_paid_training'] else 'blocked'} "
+        f"| **Free training**: {'allowed' if settings['allow_free_training'] else 'blocked'}",
+        f"- **Filters**: max retention `{settings['max_retention_days'] or 'none'}` "
+        f"| ZDR required `{settings['require_zdr']}` "
+        f"| min context `{settings['min_context']}` "
+        f"| min output `{settings['min_output']}` "
+        f"| max output cost `{settings['max_output_cost'] or 'none'}` "
+        f"| max burn `{settings['max_burn'] or 'none'}`",
     ]
-    skip = settings.get("skip") or []
-    prefer = settings.get("prefer") or {}
+    skip = settings["skip"]
+    prefer = settings["prefer"]
     if skip or prefer:
         extras: list[str] = []
         if skip:

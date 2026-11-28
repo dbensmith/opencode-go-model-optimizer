@@ -6,10 +6,6 @@ from typing import Any
 _INF_STRINGS = frozenset({"unlimited", "inf", "+inf", "infinity"})
 
 
-def _is_scalar(value: Any) -> bool:
-    return not isinstance(value, bool) and isinstance(value, (int, float, str))
-
-
 def parse_float(value: Any, *, default: float | None = None) -> float | None:
     """Parse a scalar float, rejecting booleans and returning ``default`` on failure."""
     if value is None or isinstance(value, bool):
@@ -34,20 +30,13 @@ def parse_inf_float(value: Any, *, default: float | None = None) -> float | None
 
 
 def coerce_nested_float(value: Any) -> float:
-    """Coerce catalogue price shapes to a float, returning ``0.0`` when unavailable."""
-    if value is None or isinstance(value, bool):
+    """Coerce a published catalogue price to a float, or ``0.0`` when unavailable."""
+    if isinstance(value, dict):
+        value = value.get("price")
+    if isinstance(value, bool):
         return 0.0
     if isinstance(value, (int, float)):
         return float(value)
-    if isinstance(value, dict):
-        for key in ("price", "default", "standard"):
-            candidate = value.get(key)
-            if _is_scalar(candidate):
-                return coerce_nested_float(candidate)
-        for candidate in value.values():
-            if _is_scalar(candidate) and (parsed := parse_float(candidate)) is not None:
-                return parsed
-        return 0.0
     return parse_float(value, default=0.0)
 
 
