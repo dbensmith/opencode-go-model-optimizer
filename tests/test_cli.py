@@ -14,6 +14,7 @@ import pytest
 from opencode_go_model_optimizer.cli import (
     LoadedSnapshot,
     SnapshotUnavailableError,
+    _aa_cache_ttl,
     _age,
     _load_or_fetch_snapshot,
     _parse_preferred_tiers,
@@ -1273,6 +1274,7 @@ def test_cli_missing_aa_benchmarks_fail_with_reason(tmp_path, capsys):
         model.aa_coding = None
     snap.metadata.benchmark_source = "none"
     snap.metadata.benchmark_error = "Artificial Analysis returned HTTP 429"
+    snap.metadata.benchmark_error_transient = True
     snap_path = tmp_path / "no_aa.json"
     save_snapshot(snap, snap_path)
 
@@ -1282,12 +1284,70 @@ def test_cli_missing_aa_benchmarks_fail_with_reason(tmp_path, capsys):
         ["diff", "--old", str(snap_path), "--new", str(snap_path), "--format", "json"],
     )
     for command in commands:
-        assert main(command) == 1
+        assert main(command) == 4
         captured = capsys.readouterr()
         assert captured.out == ""
         assert "BenchmarksUnavailableError" in captured.err
         assert "no eligible paid models have benchmark data" in captured.err
         assert "Artificial Analysis returned HTTP 429" in captured.err
+
+
+def test_cli_env_aa_cache_ttl_accepts_inf(monkeypatch):
+    monkeypatch.delenv("OPENCODE_GO_AA_CACHE_TTL", raising=False)
+    assert _aa_cache_ttl(argparse.Namespace(aa_cache_ttl=None)) == 86400
+
+    monkeypatch.setenv("OPENCODE_GO_AA_CACHE_TTL", "inf")
+    assert math.isinf(_aa_cache_ttl(argparse.Namespace(aa_cache_ttl=None)))
+    # Explicit --aa-cache-ttl still wins over the env value.
+    assert _aa_cache_ttl(argparse.Namespace(aa_cache_ttl=600)) == 600
+
+
+def _snapshot_with_aa_error(tmp_path, message: str, *, transient: bool):
+    snap = load_snapshot(create_temp_snapshot(tmp_path))
+    for model in snap.models:
+        model.aa_iq = None
+        model.aa_coding = None
+    snap.metadata.benchmark_source = "none"
+    snap.metadata.benchmark_error = message
+    snap.metadata.benchmark_error_transient = transient
+    snap_path = tmp_path / "aa_err.json"
+    save_snapshot(snap, snap_path)
+    return snap_path
+
+
+def test_cli_transient_aa_error_exits_four(tmp_path, capsys):
+    snap_path = _snapshot_with_aa_error(
+        tmp_path, "Artificial Analysis returned HTTP 429", transient=True
+    )
+
+    # A transient failure is reported neutrally as exit 4, not as a real error.
+    assert main(["select", "--snapshot", str(snap_path)]) == 4
+    err = capsys.readouterr().err
+    assert "HTTP 429" in err
+
+    assert main(["rank", "--snapshot", str(snap_path)]) == 4
+    assert "HTTP 429" in capsys.readouterr().err
+    assert main(["diff", "--old", str(snap_path), "--new", str(snap_path)]) == 4
+    assert "HTTP 429" in capsys.readouterr().err
+
+
+def test_cli_real_aa_error_exits_one(tmp_path, capsys):
+    snap_path = _snapshot_with_aa_error(
+        tmp_path, "Artificial Analysis returned HTTP 401 (invalid key)", transient=False
+    )
+    assert main(["select", "--snapshot", str(snap_path)]) == 1
+    err = capsys.readouterr().err
+    assert "HTTP 401" in err
+
+    # No eligible benchmarks and no recorded AA failure is also a real failure.
+    snap = load_snapshot(create_temp_snapshot(tmp_path))
+    for model in snap.models:
+        model.aa_iq = None
+        model.aa_coding = None
+    no_bench_path = tmp_path / "no_bench.json"
+    save_snapshot(snap, no_bench_path)
+    assert main(["select", "--snapshot", str(no_bench_path)]) == 1
+    capsys.readouterr()
 
 
 def test_cli_select_passes_aa_cache_ttl(tmp_path, monkeypatch, capsys):

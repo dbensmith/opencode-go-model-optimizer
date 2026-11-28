@@ -236,6 +236,7 @@ def create_snapshot(
     models_dev_metadata: dict[str, dict[str, Any]] | None = None,
     benchmark_source: str = "none",
     benchmark_error: str | None = None,
+    benchmark_error_transient: bool = False,
     benchmark_stats: dict[str, Any] | None = None,
     warnings: list[str] | None = None,
     privacy: dict[str, dict[str, Any]] | None = None,
@@ -270,6 +271,7 @@ def create_snapshot(
             catalogue_count=len(models),
             benchmark_source=benchmark_source,
             benchmark_error=benchmark_error,
+            benchmark_error_transient=benchmark_error_transient,
             benchmark_stats=benchmark_stats,
             sources=dict(sources or {}),
         ),
@@ -383,8 +385,9 @@ def fetch_and_build_snapshot(
     """Fetch live data from catalogue and docs and build a Snapshot.
 
     Benchmarks come from Artificial Analysis when ``AA_API_KEY`` is set (using cached
-    benchmarks when ``aa_cache_ttl > 0`` and fresh, otherwise fetching live); otherwise
-    ``benchmark_source`` is ``"none"``.
+    benchmarks when ``aa_cache_ttl > 0`` and fresh, otherwise fetching live);
+    ``aa_cache_ttl=math.inf`` accepts a cache of any age, fetching live on a miss.
+    Otherwise ``benchmark_source`` is ``"none"``.
     """
     recorder = _SourceRecorder()
     with client_scope(client) as active_client:
@@ -491,6 +494,7 @@ def _fetch_and_build(
         privacy=parse_privacy(docs_text),
         benchmark_source=benchmark_source,
         benchmark_error=benchmark_error,
+        benchmark_error_transient=bool(aa_stats.get("error_transient")),
         benchmark_stats=benchmark_stats,
         warnings=warnings,
         sources=recorder.sources,
