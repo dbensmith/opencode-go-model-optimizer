@@ -2,31 +2,32 @@
 
 ## What This Is
 
-`opencode-go-model-optimizer` is a decoupled CLI engine that evaluates the active OpenCode Go catalogue—pricing, monthly allowances, privacy constraints, and optional Artificial Analysis benchmarks—and assigns models to the `heavy`, `balanced`, `light`, and `free` tiers without being bound to any specific consumer framework. Consumers such as OpenCode or Paseo profile tooling do not need to install or run the CLI: CI publishes the CLI's JSON output as a static file on GitHub Pages (`https://dbensmith.github.io/opencode-go-model-optimizer/select.json`), so a consumer reads the selected tiers from one public endpoint, with explicit `method` and `fallback` fields identifying how they were calculated. Humans audit optimizer runs through the Docsify analysis/data pages, the Actions step summary, and the paired-method PR comment.
+`opencode-go-model-optimizer` is a decoupled CLI engine that evaluates the active OpenCode Go catalogue—pricing, monthly allowances, privacy constraints, and Artificial Analysis benchmarks—and assigns models to the `heavy`, `balanced`, `light`, and `free` tiers without being bound to any consumer framework. Pareto analysis of benchmark quality against quota burn is the only ranking method for paid tiers; the `free` tier uses release recency.
+
+Consumers read the published `select.json` on GitHub Pages instead of running the CLI. Humans audit runs through the Docsify README, analysis and data pages, the Actions step summary, and a single PR comment. When AA cannot be refreshed, all of these surfaces open with an "Intelligence rankings outdated" banner showing the cached data's timestamp, age and the fetch error.
 
 ## Core Value
 
-Accurate tier selections published at a stable public JSON endpoint that consumers can read without running anything, alongside human-readable pages explaining why each model was chosen.
+Accurate Pareto tier selections at a stable public JSON endpoint, with transparent provenance and an honest warning whenever the intelligence behind the picks is stale.
 
 ## Requirements
 
 ### Validated
 
-- ✓ Evaluate OpenCode Go catalogue pricing and monthly allowances into `heavy`, `balanced`, `light`, and `free` tier selections — existing
-- ✓ Provide Pareto selection using Artificial Analysis benchmarks and an independent allowance-based selection mode — existing
-- ✓ Require benchmarks for Pareto and permit fallback to allowance only with `--allow-fallback` — existing
-- ✓ Provide `select`, `rank`, `diff`, and `fetch` CLI commands — existing
-- ✓ Emit machine-readable JSON from `select`, `rank`, and `diff`, plus shell and GitHub Actions output formats from `select` — existing
-- ✓ Normalize timestamped snapshots with local snapshot caching, stale-cache recovery, provenance, and Artificial Analysis benchmark caching — existing
-- ✓ Apply privacy, region, training, zero-data-retention, and retention-day filters — existing
-- ✓ Account for time-aware price multipliers, workload profiles, token mixes, and quota-burn estimates — existing
-- ✓ Run paired Pareto and Allowance methods in CI — existing
-- ✓ Render optimizer findings, selection explanations, run settings, and Mermaid diagrams for the Actions step summary, PR comments, and Docsify analysis/data pages — existing
-- ✓ Generate SVG Pareto-frontier, catalog-ranking, and multi-plan comparison charts for the Docsify analysis/data pages — existing
-- ✓ Deploy Docsify pages with raw JSON datasets (`select.json`, `rank.json`, `plans/*.json`, the normalized snapshot, and supporting artifacts) to GitHub Pages — existing
-- ✓ Publish a canonical `select.json` at the Pages root on every Run Optimizer run — PR #75
-- ✓ Publish excluded models with their exclusion reasons on Pages as part of normal runs — PR #77
-- ✓ Post per-method optimizer results and a separate CI status comment to pull requests — existing
+- ✓ Evaluate OpenCode Go catalogue pricing and monthly allowances into `heavy`, `balanced`, `light`, and `free` tier selections
+- ✓ Rank paid tiers with Pareto efficiency over Artificial Analysis benchmarks and quota burn; free tier by release recency
+- ✓ `select`, `rank`, `diff`, and `fetch` CLI commands with JSON, table, env and GitHub Actions outputs
+- ✓ Normalized timestamped snapshots, local snapshot caching, stale OpenCode snapshot recovery, and AA benchmark caching
+- ✓ Privacy, region, training, zero-data-retention and retention-day filters
+- ✓ Time-aware price multipliers, workload profiles, token mixes and quota-burn estimates
+- ✓ Stale-if-error AA fetch: fresh cache within TTL, live refresh otherwise, last cached benchmarks of any age on failure with `benchmark_source: "aa_stale"` and a loud stderr warning
+- ✓ Key-less runs use cached benchmarks; with no cached benchmarks at all, ranking fails non-zero
+- ✓ One Pareto-only optimizer pipeline per output in CI, with hash-keyed AA cache restore/save and no special CI flag
+- ✓ Publish only on successful optimizer runs; a failed run keeps the last good Pages deploy
+- ✓ A single `aa-failure` labelled issue is opened or updated while intelligence data is stale or absent, and closed with a comment when AA recovers
+- ✓ Status, provenance timestamps and stale banner in the Actions step summary, PR comment and Docsify pages
+- ✓ All-models table and `models.json` covering every catalogue model: selected, eligible but unselected with a reason, dropped with its exclusion reason, and an AA-ranking flag
+- ✓ SVG Pareto-frontier, catalog-ranking and multi-plan comparison charts
 
 ### Active
 
@@ -35,49 +36,30 @@ Accurate tier selections published at a stable public JSON endpoint that consume
 
 ### Out of Scope
 
-- Consumer-specific integrations (e.g. generating OpenCode or Paseo profile files) — the engine stays consumer-agnostic; consumers read the published Pages JSON endpoint.
-- Consumers retrieving or running the CLI themselves — the Pages endpoint removes that need.
-- Withholding AA-derived data from publication — owner decision (2026-11-28): Pages publishes the full CLI JSON, with AA metrics included when available.
-- Silent fallback from Pareto to allowance without `--allow-fallback` — PR #65 made fallback explicit so unavailable or failed benchmarks cannot produce silently mislabeled selections.
-- Legacy single-method issue/page rendering and backward-compatibility re-export facades — PRs #67 and #70 removed them; CI consumes the paired Pareto/Allowance flow.
+- Consumer-specific integrations (profile file generation, consumer-side installs) — consumers read the published JSON endpoint.
+- Withholding AA-derived data from publication — Pages publishes the full CLI JSON with AA metrics when available.
+- A second ranking method or an allowance-based fallback — Pareto is the only method.
 
 ## Context
 
-The repository is an existing Python package that ingests the OpenCode API and docs, models.dev metadata, and optional Artificial Analysis benchmarks into a normalized snapshot. Selection applies eligibility and privacy filters before running Pareto or allowance ranking and rendering CLI output. The same run data feeds transparent publishing through the Actions step summary, per-method and CI-status PR comments, and Docsify analysis/data pages with SVG/Mermaid charts and raw JSON datasets. Offline tests use synthetic fixtures; live contract and browser verification remain opt-in.
+The CLI ingests the OpenCode API and docs, models.dev metadata and Artificial Analysis benchmarks into a normalized snapshot. Selection applies eligibility and privacy filters before Pareto ranking and renders CLI output; the same data feeds the Actions step summary, a single PR comment, Docsify pages with SVG/Mermaid charts, and raw JSON datasets. A separate monitor job watches benchmark health across scheduled runs and manages one GitHub issue. Offline tests use synthetic fixtures; live contract and browser verification are opt-in.
 
 ## Constraints
 
-- **Compatibility — JSON output is a public contract**: The CLI `--format json` output of `select`, `rank`, and `diff` exists so consumers can parse it easily (downstream consumers, e.g. profile tooling, depend on it). Additive fields are fine; renaming or removing keys requires explicit owner sign-off plus migration notes. Internal script inputs (e.g. `scripts/render_optimizer_issue.py` flags) are not part of the contract. Published artifacts are consumer-facing too: the canonical Pages endpoint `select.json` is the primary consumer contract, and the other Pages raw JSON (`pareto/`, `allowance/`, `pareto/plans/*.json`, `allowance/plans/*.json`, `snapshot.json`) follows the same additive-only rule, with owner sign-off and migration notes required for removed or renamed keys.
-- **Tech stack**: Python `>=3.15` (`requires-python`), `uv`, `ruff`, and `pytest` — declared in `pyproject.toml` and used by the documented development workflow.
+- **Compatibility — JSON output is a public contract**: the CLI `--format json` output of `select`, `rank` and `diff` is parsed by downstream consumers. Additive fields are fine; removing or renaming keys needs owner sign-off. Internal renderer flags are not part of the contract; `select.json` is the primary published endpoint, alongside `rank.json`, `models.json`, `plans/*.json` and `snapshot.json`.
+- **Tech stack**: Python `>=3.15`, `uv`, `ruff`, and `pytest`, declared in `pyproject.toml` and used by the documented development workflow.
 - **Privacy defaults**: Global-region models and training endpoints are excluded unless explicitly allowed; ZDR and retention filters fail closed when requested — selection must not silently weaken privacy criteria.
+- **Stale intelligence is explicit**: cached benchmarks beyond their TTL are served with `aa_stale` metadata, a stderr warning and a published banner. The site never silently presents stale rankings as fresh.
 
 ## Key Decisions
 
-| Decision | Rationale | Outcome |
-|----------|-----------|---------|
-| JSON output treated as a stable consumer contract | consumers parse it to build profiles | ✓ Good (verified 2026-11-28: a before/after schema diff across PRs #59–#70 showed only additive keys) |
-| Keep the engine consumer-agnostic | consumer integrations live in consumers, which parse the JSON contract | ✓ Good |
-| Pareto requires benchmarks; fallback only with `--allow-fallback` (PR #65) | avoid silently mislabelled selections | — Pending |
-| Removed single-method render paths and legacy snapshot compatibility (PRs #67, #70) | dual-method flow is the only one CI uses | ✓ Good |
-| Consumers read a static `select.json` on GitHub Pages instead of running the CLI (2026-11-28) | removes per-consumer retrieval/run plumbing; one public endpoint | — Pending |
-| Canonical endpoint uses `--mode auto --allow-fallback` (2026-11-28) | AA 429 cooldowns made `pareto/select.json` 404; explicit `fallback` flag publishes allowance selections without silent mislabelling | ✓ Good (PR #75) |
-
-## Evolution
-
-This document evolves at phase transitions and milestone boundaries.
-
-**After each phase transition** (via `/gsd-transition`):
-1. Requirements invalidated? → Move to Out of Scope with reason
-2. Requirements validated? → Move to Validated with phase reference
-3. New requirements emerged? → Add to Active
-4. Decisions to log? → Add to Key Decisions
-5. "What This Is" still accurate? → Update if drifted
-
-**After each milestone** (via `/gsd-complete-milestone`):
-1. Full review of all sections
-2. Core Value check — still the right priority?
-3. Audit Out of Scope — reasons still valid?
-4. Update Context with current state
-
----
-*Last updated: 2026-11-28 after retiring the report pipeline and publishing exclusion reasons on Pages*
+| Decision | Rationale |
+| --- | --- |
+| Pareto over AA benchmarks is the only ranking method | one transparent, benchmark-backed ranking instead of competing methods |
+| Stale-if-error for AA data | OpenCode data is the most important input; serve valid picks and label the intelligence as stale |
+| Use cached benchmarks even without an AA key | a key-less run cannot fetch live, so a cache is still better than no ranking data |
+| Fail only when no AA data exists at all | avoids mislabelled or benchmark-free paid picks |
+| Publish only on successful runs | a failed optimizer run must not replace the last good site |
+| One `aa-failure` issue with a dedicated label | a single tracked item for AA health, updated automatically and closed on recovery |
+| Publish the status of every catalogue model | unselected and dropped models must be auditable, including those without AA ranking |
+| Keep the engine consumer-agnostic | consumers parse the published JSON contract |

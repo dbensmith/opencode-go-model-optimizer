@@ -1952,7 +1952,7 @@ def test_fetch_and_build_snapshot_uses_and_populates_aa_cache(tmp_path):
             snap_old_cache = fetch_and_build_snapshot(plan="go", aa_cache_ttl=86400)
         assert snap_old_cache.intelligence_fetched_at == stored_at
 
-        # Without an AA key, neither live fetch nor cached AA benchmarks are used.
+        # Without an AA key, a fresh cached benchmark file is still served.
         model3 = make_model("snap-m", name="Snap Model", output=2.0, plan_allowances={"go": 50.0})
         with (
             patch.dict(os.environ, {"AA_API_KEY": ""}),
@@ -1960,11 +1960,11 @@ def test_fetch_and_build_snapshot_uses_and_populates_aa_cache(tmp_path):
                 "opencode_go_model_optimizer.ingest.snapshot.fetch_catalogue", return_value=[model3]
             ),
         ):
-            snap_no_aa = fetch_and_build_snapshot(plan="go", aa_cache_ttl=86400)
-        assert snap_no_aa.metadata.benchmark_source == "none"
-        assert snap_no_aa.metadata.benchmark_stats is None
-        assert snap_no_aa.intelligence_fetched_at is None
-        assert snap_no_aa.models[0].aa_iq is None
+            snap_no_key = fetch_and_build_snapshot(plan="go", aa_cache_ttl=86400)
+        assert snap_no_key.metadata.benchmark_source == "aa_cache"
+        assert snap_no_key.metadata.benchmark_error is None
+        assert snap_no_key.intelligence_fetched_at == stored_at
+        assert snap_no_key.models[0].aa_iq == 70.0
 
         # Cooldown active when cache is bypassed records cooldown telemetry without HTTP calls.
         save_aa_rate_limit(int(time.time()) + 3600, limit=100, remaining=0)
@@ -2049,3 +2049,47 @@ def test_failed_aa_fetch_without_cache_has_no_benchmarks(capsys):
     assert snap.intelligence_fetched_at is None
     assert all(m.aa_iq is None for m in snap.models)
     assert any("HTTP 401" in w for w in snap.warnings)
+
+
+def test_keyless_run_uses_any_age_aa_cache(tmp_path, capsys):
+    """No key means no live fetch: any cached benchmarks are served as stale."""
+    from opencode_go_model_optimizer.ingest.artificial_analysis import save_cached_aa_benchmarks
+
+    model = make_model("snap-m", name="Snap Model", output=2.0, plan_allowances={"go": 50.0})
+    aa_data = {"snapmodel": {"iq": 70.0, "coding": 65.0, "tps": 80.0}}
+    stale_at = format_timestamp(datetime.now(UTC) - timedelta(days=9))
+    save_cached_aa_benchmarks(aa_data, fetched_at=stale_at)
+
+    with (
+        patch.dict(os.environ, isolated_env(), clear=True),
+        patch("opencode_go_model_optimizer.ingest.snapshot.fetch_catalogue", return_value=[model]),
+        patch("opencode_go_model_optimizer.ingest.snapshot.fetch_docs_mdx", return_value=""),
+        patch("opencode_go_model_optimizer.ingest.snapshot.fetch_models_dev", return_value={}),
+    ):
+        snap = fetch_and_build_snapshot(plan="go", aa_cache_ttl=3600)
+
+    assert snap.metadata.benchmark_source == "aa_stale"
+    assert snap.metadata.benchmark_error == "AA_API_KEY is not set"
+    assert snap.intelligence_fetched_at == stale_at
+    assert snap.models[0].aa_iq == 70.0
+    err = capsys.readouterr().err
+    assert "warning: Artificial Analysis fetch failed; using cached benchmarks" in err
+    assert "AA_API_KEY is not set" in err and stale_at in err and "old)" in err
+
+
+def test_keyless_run_without_aa_cache_has_no_benchmarks(capsys):
+    """A key-less run with no cache at all keeps the non-zero ranking failure."""
+    model = make_model("snap-m", name="Snap Model", output=2.0, plan_allowances={"go": 50.0})
+    with (
+        patch.dict(os.environ, isolated_env(), clear=True),
+        patch("opencode_go_model_optimizer.ingest.snapshot.fetch_catalogue", return_value=[model]),
+        patch("opencode_go_model_optimizer.ingest.snapshot.fetch_docs_mdx", return_value=""),
+        patch("opencode_go_model_optimizer.ingest.snapshot.fetch_models_dev", return_value={}),
+    ):
+        snap = fetch_and_build_snapshot(plan="go", aa_cache_ttl=3600)
+
+    assert snap.metadata.benchmark_source == "none"
+    assert snap.metadata.benchmark_error == "AA_API_KEY is not set"
+    assert snap.intelligence_fetched_at is None
+    assert all(m.aa_iq is None for m in snap.models)
+    assert any("benchmarks unavailable" in w for w in snap.warnings)

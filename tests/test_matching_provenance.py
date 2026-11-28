@@ -109,9 +109,11 @@ def test_benchmark_source_live_and_none():
     snap = _build({"AA_API_KEY": "k"}, aa)
     assert snap.metadata.benchmark_source == "aa_live"
     assert snap.warnings == []
+    # Without a key, the benchmarks cached by the first run are served as stale.
     snap = _build({}, {})
-    assert snap.metadata.benchmark_source == "none"
-    assert all(m.aa_iq is None for m in snap.models)
+    assert snap.metadata.benchmark_source == "aa_stale"
+    assert snap.metadata.benchmark_error == "AA_API_KEY is not set"
+    assert any(m.aa_iq is not None for m in snap.models)
 
 
 def test_aa_key_set_but_fetch_empty_warns_and_records_error():

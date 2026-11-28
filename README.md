@@ -381,7 +381,7 @@ flowchart LR
 
 ### API keys
 
-Paid ranking requires a free Artificial Analysis key in `AA_API_KEY`; it stays on your machine and only your own runs use it. The free tier does not use AA data. If a fresh fetch fails, cached benchmarks of any age are served and `benchmark_source` becomes `aa_stale` with a loud stderr warning; only a run with no AA data at all fails. When you display AA-derived values (`aa_iq`, `aa_coding`, `speed_tps`), attribute them: "Source: Artificial Analysis (artificialanalysis.ai)". `aa_coding` is taken from the `artificial_analysis_engineering_index` Capability Index. When AA lists multiple reasoning-effort rows for the same model family (`Max`, `High`, `Low`, `Non-reasoning`), the canonical flagship entry is matched rather than letting lower-effort variants overwrite it.
+Paid ranking needs Artificial Analysis benchmarks from a free key in `AA_API_KEY` or the local cache; a key stays on your machine and only your own runs use it. The free tier does not use AA data. Without a key, or when a fresh fetch fails, cached benchmarks of any age are served and `benchmark_source` becomes `aa_stale` with a loud stderr warning; only a run with no AA data at all fails. When you display AA-derived values (`aa_iq`, `aa_coding`, `speed_tps`), attribute them: "Source: Artificial Analysis (artificialanalysis.ai)". `aa_coding` is taken from the `artificial_analysis_engineering_index` Capability Index. When AA lists multiple reasoning-effort rows for the same model family (`Max`, `High`, `Low`, `Non-reasoning`), the canonical flagship entry is matched rather than letting lower-effort variants overwrite it.
 
 ### Offline Usage
 

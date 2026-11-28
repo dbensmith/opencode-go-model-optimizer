@@ -420,9 +420,7 @@ def _fetch_and_build(
 ) -> Snapshot:
     aa_key = os.environ.get("AA_API_KEY")
     cached_result = (
-        load_cached_aa_benchmarks_with_age(ttl_seconds=aa_cache_ttl)
-        if aa_key and aa_cache_ttl > 0
-        else None
+        load_cached_aa_benchmarks_with_age(ttl_seconds=aa_cache_ttl) if aa_cache_ttl > 0 else None
     )
     aa_errors: list[str] = []
     aa_stats: dict[str, Any] = {}
@@ -484,8 +482,8 @@ def _fetch_and_build(
         save_cached_aa_benchmarks(aa_benchmarks, fetched_at=intelligence_fetched_at)
         benchmark_source = "aa_live"
     else:
-        # Stale-if-error: a failed (or unattempted) live fetch falls back to any
-        # cached benchmarks, regardless of age, so OpenCode picks keep serving.
+        # Stale-if-error: a failed (or unattempted, e.g. no AA key) live fetch
+        # falls back to any cached benchmarks, whatever their age.
         if aa_errors:
             benchmark_error = "; ".join(aa_errors)
         elif not aa_key:
@@ -494,7 +492,7 @@ def _fetch_and_build(
             benchmark_error = "no Artificial Analysis benchmarks returned"
         if aa_stats:
             benchmark_stats = aa_stats
-        stale = load_cached_aa_benchmarks_with_age(ttl_seconds=math.inf) if aa_key else None
+        stale = load_cached_aa_benchmarks_with_age(ttl_seconds=math.inf)
         if stale is not None:
             aa_benchmarks = stale.benchmarks
             benchmark_source = "aa_stale"
