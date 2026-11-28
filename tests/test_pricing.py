@@ -41,6 +41,8 @@ def dt(s: str) -> datetime:
 
 
 def model(mid="m", out=10.0, whens=(), **kw) -> NormalizedModel:
+    kw.setdefault("aa_iq", 60.0)
+    kw.setdefault("aa_coding", 55.0)
     return make_model(
         mid,
         input=out / 4,
@@ -190,7 +192,7 @@ def test_old_snapshot_without_multipliers_loads():
 
 
 def _pool():
-    """'cheap' beats 'steady' in allowance mode only while its 3x peak multiplier is off."""
+    """'cheap' beats 'steady' only while its 10x peak multiplier is off."""
     cheap = model("cheap", out=2.0, whens=[(10, PEAK)])
     steady = model("steady", out=6.0)
     pricey = model("pricey", out=40.0)
@@ -231,13 +233,13 @@ def test_list_basis_ignores_multipliers_and_blended_sits_between():
 def test_diff_reports_added_and_removed_promo():
     old = Snapshot(fetched_at="a", models=[model("x")])
     new = Snapshot(fetched_at="b", models=[model("x", whens=[(2, PROMO)])])
-    d = diff_snapshots(old, new, mode="allowance")
+    d = diff_snapshots(old, new)
     assert set(d.pricing_changes["x"]) == {"multipliers"}
     before, after = d.pricing_changes["x"]["multipliers"]
     assert before == [] and after[0]["factor"] == 2
     assert d.has_changes()
-    assert "multipliers" in diff_snapshots(new, old, mode="allowance").pricing_changes["x"]
-    assert not diff_snapshots(new, new, mode="allowance").has_changes()
+    assert "multipliers" in diff_snapshots(new, old).pricing_changes["x"]
+    assert not diff_snapshots(new, new).has_changes()
 
 
 # --- CLI ---------------------------------------------------------------------------------
@@ -259,7 +261,7 @@ def test_cli_explain_json_reports_multiplier_and_next_change(tmp_path, capsys):
     s = _snapshot_file(tmp_path)
     out = json.loads(
         _run(
-            capsys, "select", "--snapshot", s, "--mode", "allowance", "--explain",
+            capsys, "select", "--snapshot", s, "--explain",
             "--price-basis", "now", "--at", "2026-11-09T02:00",
         )
     )  # fmt: skip
@@ -270,13 +272,19 @@ def test_cli_explain_json_reports_multiplier_and_next_change(tmp_path, capsys):
     assert steady and "price_multiplier" not in steady[0]
     out = json.loads(
         _run(
-            capsys, "select", "--snapshot", s, "--mode", "allowance", "--explain",
+            capsys, "select", "--snapshot", s, "--explain",
             "--price-basis", "now", "--at", "2026-11-14T02:00",
         )
     )  # fmt: skip
-    (cheap,) = [e for e in out["explanations"].values() if e["model_id"].endswith("/cheap")]
-    assert cheap["price_multiplier"] == 1
-    assert cheap["next_price_change"] == {"at": "2026-11-16T01:00+00:00", "multiplier": 10.0}
+    cheap_explanations = [
+        e for e in out["explanations"].values() if e["model_id"].endswith("/cheap")
+    ]
+    assert cheap_explanations
+    assert all(e["price_multiplier"] == 1 for e in cheap_explanations)
+    assert cheap_explanations[0]["next_price_change"] == {
+        "at": "2026-11-16T01:00+00:00",
+        "multiplier": 10.0,
+    }
 
 
 def test_cli_table_explain_and_rank_show_multiplier(tmp_path, capsys):
@@ -284,15 +292,13 @@ def test_cli_table_explain_and_rank_show_multiplier(tmp_path, capsys):
     args = (
         "--snapshot",
         s,
-        "--mode",
-        "allowance",
         "--price-basis",
         "now",
         "--at",
         "2026-11-09T02:00",
     )
     table = _run(capsys, "select", *args, "--format", "table", "--explain")
-    assert "Price x" in table and "x10" in table
+    assert "Burn %" in table and "BPE" in table
     rank = _run(capsys, "rank", *args)
     assert "Price x" in rank
     ranked = json.loads(_run(capsys, "rank", *args, "--format", "json"))
@@ -309,7 +315,7 @@ def test_cli_list_basis_reproduces_unadjusted_output(tmp_path, capsys):
     )
     p = tmp_path / "plain.json"
     p.write_text(plain.model_dump_json())
-    common = ("--mode", "allowance", "--at", "2026-11-09T02:00")
+    common = ("--at", "2026-11-09T02:00")
 
     def sel(path, *extra):
         out = json.loads(_run(capsys, "select", "--snapshot", path, "--explain", *common, *extra))

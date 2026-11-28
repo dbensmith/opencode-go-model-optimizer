@@ -26,4 +26,6 @@ def live_docs():
 @pytest.fixture(scope="session")
 def live_snapshot():
     """One live snapshot (no Artificial Analysis) shared by the whole live session."""
-    return fetch_and_build_snapshot(plan="go", use_aa=False)
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.delenv("AA_API_KEY", raising=False)
+        return fetch_and_build_snapshot(plan="go")

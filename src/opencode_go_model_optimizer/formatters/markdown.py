@@ -236,7 +236,6 @@ def render_run_settings_lines(
     settings: dict[str, Any],
     *,
     heading: str = "### Run Settings",
-    default_mode: str = "allowance",
     default_top_n: int = 1,
 ) -> list[str]:
     """Render the Run Settings Markdown section from an effective settings/criteria dict."""
@@ -245,9 +244,7 @@ def render_run_settings_lines(
     lines = [
         heading,
         "",
-        f"- **Mode**: `{settings.get('mode', default_mode)}` "
-        f"| **Fallback**: {'allowed' if settings.get('allow_fallback') else 'disabled'} "
-        f"| **Profile**: `{settings.get('profile', 'general')}` "
+        f"- **Profile**: `{settings.get('profile', 'general')}` "
         f"| **Price basis**: `{settings.get('price_basis', '-')}` "
         f"| **Burn basis**: `{settings.get('burn_basis', '-')}` "
         f"| **Top N**: `{settings.get('top_n', default_top_n)}`",

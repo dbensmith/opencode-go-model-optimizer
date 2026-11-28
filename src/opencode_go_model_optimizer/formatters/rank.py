@@ -9,46 +9,42 @@ from opencode_go_model_optimizer.formatters.table import (
     _model_value_cells,
     _privacy_cell,
     _requests_cell,
-    format_method_banner,
     render_table,
 )
 from opencode_go_model_optimizer.ingest.models import NormalizedModel
 from opencode_go_model_optimizer.numbers import json_count, json_multiplier
 
 
-def format_rank_table(
-    ranked_models: list[NormalizedModel],
-    mode: str = "allowance",
-    *,
-    fell_back: bool = False,
-) -> str:
-    """Format full catalog ranking as an ASCII table."""
-    is_pareto = mode == "pareto"
-    headers = ["Rank", "Model ID", "Tier"]
-    if is_pareto:
-        headers.extend(["BPE", "IQ", "Burn %", "Allowance", "Output Cost", "Release"])
-    else:
-        headers.extend(["Allowance", "Output Cost", "Release Date", "Context", "Status"])
+def format_rank_table(ranked_models: list[NormalizedModel]) -> str:
+    """Format full Pareto catalog ranking as an ASCII table."""
+    headers = [
+        "Rank",
+        "Model ID",
+        "Tier",
+        "BPE",
+        "IQ",
+        "Burn %",
+        "Allowance",
+        "Output Cost",
+        "Release",
+    ]
 
     rows: list[list[str]] = []
     for m in ranked_models:
-        row = [str(m.rank or "-"), m.id, m.tier or "-"]
-        allow_str, cost_str, context_str = _model_value_cells(m)
-        release_str = m.release_date or "-"
-        if is_pareto:
-            row.extend(
-                [
-                    f"{m.bpe:.3f}" if m.bpe is not None else "-",
-                    f"{m.aa_iq:.1f}" if m.aa_iq is not None else "-",
-                    f"{m.composite_burn_pct:.1f}%" if m.composite_burn_pct is not None else "-",
-                    allow_str,
-                    cost_str,
-                    release_str,
-                ]
-            )
-        else:
-            row.extend([allow_str, cost_str, release_str, context_str, m.status])
-        rows.append(row)
+        allow_str, cost_str, _ = _model_value_cells(m)
+        rows.append(
+            [
+                str(m.rank or "-"),
+                m.id,
+                m.tier or "-",
+                f"{m.bpe:.3f}" if m.bpe is not None else "-",
+                f"{m.aa_iq:.1f}" if m.aa_iq is not None else "-",
+                f"{m.composite_burn_pct:.1f}%" if m.composite_burn_pct is not None else "-",
+                allow_str,
+                cost_str,
+                m.release_date or "-",
+            ]
+        )
 
     optional_columns: tuple[
         tuple[str, Callable[[NormalizedModel], bool], Callable[[NormalizedModel], str]],
@@ -66,8 +62,7 @@ def format_rank_table(
         if any(has_value(m) for m in ranked_models):
             _append_column(headers, rows, header, (format_cell(m) for m in ranked_models))
 
-    banner = format_method_banner(mode, fell_back=fell_back)
-    return f"{banner}\n{render_table(headers, rows)}"
+    return render_table(headers, rows)
 
 
 def format_rank_json(ranked_models: list[NormalizedModel]) -> str:

@@ -23,6 +23,7 @@ from opencode_go_model_optimizer.ingest.snapshot import (
 )
 from tests.conftest import CATALOGUE_HTTP_DATA as OC
 from tests.conftest import MDX_TEXT as MDX
+from tests.conftest import SYNTHETIC_AA_BENCHMARKS
 from tests.factories import make_model
 
 
@@ -95,7 +96,8 @@ def test_old_snapshot_without_privacy_loads():
     assert snap.models[0].privacy is None
 
 
-def _m(mid, privacy=None, out=0.0, allowance=None, release_date=""):
+def _m(mid, privacy=None, out=0.0, allowance=None, release_date="", benchmark=False):
+    scores = SYNTHETIC_AA_BENCHMARKS["betapro"] if benchmark else {}
     return make_model(
         mid,
         name=mid,
@@ -105,7 +107,15 @@ def _m(mid, privacy=None, out=0.0, allowance=None, release_date=""):
         plan_allowances={"go": allowance} if allowance is not None else {},
         privacy=privacy,
         release_date=release_date,
+        aa_iq=scores.get("iq"),
+        aa_coding=scores.get("coding"),
     )
+
+
+def _benchmarked_paid(mid="paid", **kwargs):
+    kwargs.setdefault("out", 1.0)
+    kwargs.setdefault("allowance", 15.0)
+    return _m(mid, benchmark=True, **kwargs)
 
 
 @pytest.mark.parametrize(
@@ -164,31 +174,41 @@ def test_privacy_reason_reports_non_training_failure():
 def test_free_tier_privacy_defaults():
     glob = _m("glob", Privacy(requires_global_region=True))
     local = _m("local", Privacy())
+    paid = _benchmarked_paid()
     # Global-region models are blocked by default.
-    assert select_tiers([glob, local], SelectionCriteria()).primary["free"] == "opencode-go/local"
-    assert select_tiers([glob], SelectionCriteria()).primary["free"] == ""
+    assert (
+        select_tiers([glob, local, paid], SelectionCriteria()).primary["free"]
+        == "opencode-go/local"
+    )
+    assert select_tiers([glob, paid], SelectionCriteria()).primary["free"] == ""
     allowed = SelectionCriteria(allow_global_region=True)
-    assert select_tiers([glob, local], allowed).primary["free"] == "opencode-go/glob"
+    assert select_tiers([glob, local, paid], allowed).primary["free"] == "opencode-go/glob"
 
     # Free models that train are blocked by default.
     train = _m("train", Privacy(trains_on_data=True))
-    assert select_tiers([train], SelectionCriteria()).primary["free"] == ""
+    assert select_tiers([train, paid], SelectionCriteria()).primary["free"] == ""
     assert (
-        select_tiers([train], SelectionCriteria(allow_free_training=True)).primary["free"]
+        select_tiers([train, paid], SelectionCriteria(allow_free_training=True)).primary["free"]
         == "opencode-go/train"
     )
 
 
 def test_select_without_privacy_data_unchanged():
-    models = [_m("a"), _m("b", out=2.0, allowance=15.0)]
+    models = [_m("a"), _m("b", out=2.0, allowance=15.0, benchmark=True)]
     base = select_tiers(models, SelectionCriteria()).primary
     assert base == select_tiers(models, SelectionCriteria(allow_global_region=True)).primary
 
 
 def _snapshot_file(tmp_path: Path) -> Path:
     models = [
-        _m("paid", Privacy(retention_days=30, zdr=False), out=2.0, allowance=30.0),
-        _m("zdr-paid", Privacy(retention_days=0, zdr=True), out=3.0, allowance=30.0),
+        _m("paid", Privacy(retention_days=30, zdr=False), out=2.0, allowance=30.0, benchmark=True),
+        _m(
+            "zdr-paid",
+            Privacy(retention_days=0, zdr=True),
+            out=3.0,
+            allowance=30.0,
+            benchmark=True,
+        ),
         _m(
             "free-global",
             Privacy(retention_days=0, zdr=True, requires_global_region=True),
@@ -204,9 +224,7 @@ def _snapshot_file(tmp_path: Path) -> Path:
 
 
 def _select(tmp_path, capsys, *flags):
-    rc = main(
-        ["select", "--snapshot", str(_snapshot_file(tmp_path)), "--mode", "allowance", *flags]
-    )
+    rc = main(["select", "--snapshot", str(_snapshot_file(tmp_path)), *flags])
     cap = capsys.readouterr()
     assert rc == 0
     return json.loads(cap.out), cap.err
@@ -280,10 +298,19 @@ def test_explain_and_rank_include_privacy(tmp_path, capsys):
 
 
 def test_diff_reports_privacy_changes():
-    old = Snapshot(fetched_at="a", models=[_m("a", Privacy(retention_days=0, zdr=True))])
+    anchor = _benchmarked_paid("anchor")
+    old = Snapshot(
+        fetched_at="a",
+        models=[anchor, _benchmarked_paid("a", privacy=Privacy(retention_days=0, zdr=True))],
+    )
     new = Snapshot(
         fetched_at="b",
-        models=[_m("a", Privacy(retention_days=30, zdr=False, requires_global_region=True))],
+        models=[
+            anchor,
+            _benchmarked_paid(
+                "a", privacy=Privacy(retention_days=30, zdr=False, requires_global_region=True)
+            ),
+        ],
     )
     d = diff_snapshots(old, new)
     assert d.privacy_changes["a"]["retention_days"] == (0, 30)

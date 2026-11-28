@@ -1,18 +1,16 @@
-"""Engines for ranking and capability tier allocation."""
+"""Engines for Pareto ranking and capability tier allocation."""
 
-from opencode_go_model_optimizer.engine.allowance import (
+from opencode_go_model_optimizer.engine.criteria import (
+    SelectionCriteria,
     is_eligible_free,
-    is_eligible_paid,
-    rank_free_models,
-    rank_paid_models,
-    tie_break_key,
+    passes_privacy,
 )
-from opencode_go_model_optimizer.engine.criteria import SelectionCriteria, passes_privacy
 from opencode_go_model_optimizer.engine.diff import (
     ModelChange,
     SnapshotDiff,
     diff_snapshots,
 )
+from opencode_go_model_optimizer.engine.free_tier import rank_free_models, recency_key
 from opencode_go_model_optimizer.engine.pareto import (
     BURN_BASES,
     PROFILE_SPECS,
@@ -24,7 +22,6 @@ from opencode_go_model_optimizer.engine.pareto import (
     effective_quality,
     evaluate_pareto,
     filter_benchmarked_models,
-    fisher_jenks_3_clusters,
     model_burn,
 )
 from opencode_go_model_optimizer.engine.pricing import (
@@ -37,9 +34,6 @@ from opencode_go_model_optimizer.engine.tiers import (
     BenchmarksUnavailableError,
     TierSelection,
     rank_catalog,
-    rank_catalog_with_method,
-    resolve_calculation_method,
-    resolve_mode,
     select_tiers,
 )
 
@@ -64,17 +58,11 @@ __all__ = [
     "effective_quality",
     "evaluate_pareto",
     "filter_benchmarked_models",
-    "fisher_jenks_3_clusters",
     "is_eligible_free",
-    "is_eligible_paid",
     "model_burn",
     "passes_privacy",
     "rank_catalog",
-    "rank_catalog_with_method",
     "rank_free_models",
-    "rank_paid_models",
-    "resolve_calculation_method",
-    "resolve_mode",
+    "recency_key",
     "select_tiers",
-    "tie_break_key",
 ]

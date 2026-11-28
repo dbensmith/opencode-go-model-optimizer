@@ -333,18 +333,14 @@ def render_dual_issue_markdown(
     )
     benchmark_error = snap_meta.get("benchmark_error") or snap_info.get("benchmark_error")
 
-    pareto_ok = (
-        pareto_payload is not None
-        and pareto_payload["method"] == "pareto"
-        and not pareto_payload.get("fallback")
-    )
+    pareto_ok = pareto_payload is not None
     pareto_unavailable = not pareto_ok and str(pareto_status) == "4"
     if pareto_ok:
         pareto_label = "**SUCCEEDED**"
     elif pareto_unavailable:
         pareto_label = "**UNAVAILABLE** (transient Artificial Analysis failure, exit `4`)"
     else:
-        pareto_label = "**FAILED** (no fallback used)"
+        pareto_label = "**FAILED**"
 
     lines = [
         "## OpenCode Go Model Optimizer — Latest Tier Selections",
@@ -411,17 +407,7 @@ def render_dual_issue_markdown(
 
     settings = primary.get("settings") or {}
     if settings:
-        lines.extend(
-            _format_settings_lines(
-                primary,
-                "pareto + allowance",
-                settings={
-                    **settings,
-                    "mode": "pareto + allowance (no fallback)",
-                    "allow_fallback": False,
-                },
-            )
-        )
+        lines.extend(_format_settings_lines(primary))
 
     has_aa_data = False
     if pareto_ok and pareto_payload is not None:

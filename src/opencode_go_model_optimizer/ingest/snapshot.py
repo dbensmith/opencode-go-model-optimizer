@@ -380,13 +380,12 @@ class _SourceRecorder:
 def fetch_and_build_snapshot(
     plan: str = "go",
     client: httpx.Client | None = None,
-    use_aa: bool = True,
     aa_cache_ttl: float = 0,
 ) -> Snapshot:
     """Fetch live data from catalogue and docs and build a Snapshot.
 
-    Benchmarks come from Artificial Analysis when ``AA_API_KEY`` and ``use_aa`` are set
-    (using cached benchmarks when ``aa_cache_ttl > 0`` and fresh, otherwise fetching live);
+    Benchmarks come from Artificial Analysis when ``AA_API_KEY`` is set (using cached
+    benchmarks when ``aa_cache_ttl > 0`` and fresh, otherwise fetching live);
     ``aa_cache_ttl=math.inf`` accepts a cache of any age, fetching live on a miss.
     Otherwise ``benchmark_source`` is ``"none"``.
     """
@@ -397,9 +396,7 @@ def fetch_and_build_snapshot(
         hooks["response"] = [*original_hooks, recorder]
         active_client.event_hooks = hooks
         try:
-            return _fetch_and_build(
-                plan, active_client, use_aa, recorder, aa_cache_ttl=aa_cache_ttl
-            )
+            return _fetch_and_build(plan, active_client, recorder, aa_cache_ttl=aa_cache_ttl)
         finally:
             hooks = active_client.event_hooks
             hooks["response"] = original_hooks
@@ -414,12 +411,11 @@ def _format_error_detail(errors: list[str]) -> str:
 def _fetch_and_build(
     plan: str,
     active_client: httpx.Client,
-    use_aa: bool,
     recorder: _SourceRecorder,
     *,
     aa_cache_ttl: float = 0,
 ) -> Snapshot:
-    aa_key = os.environ.get("AA_API_KEY") if use_aa else None
+    aa_key = os.environ.get("AA_API_KEY")
     cached_result = (
         load_cached_aa_benchmarks_with_age(ttl_seconds=aa_cache_ttl)
         if aa_key and aa_cache_ttl > 0

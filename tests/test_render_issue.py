@@ -924,8 +924,6 @@ def test_render_dual_optimizer_output_comment_success_and_aa_failure(tmp_path: P
     )
     assert "### Pareto Method (`--mode pareto`, no fallback)" in comment_ok
     assert "### Allowance Method (`--mode allowance`)" in comment_ok
-    assert "- **Calculation method**: `pareto`" in comment_ok
-    assert "- **Calculation method**: `allowance`" in comment_ok
     assert "| Tier | Model ID | Allowance | Output Cost | Context | AA IQ |" in comment_ok
     assert "| **heavy** | `opencode-go/model-a` |" in comment_ok
     assert "| **heavy** | `opencode-go/model-b` |" in comment_ok
@@ -1168,7 +1166,7 @@ def test_render_dual_issue_site_and_pareto_failure(tmp_path: Path) -> None:
     assert res_fail.returncode == 0
     md_fail = issue_fail.read_text(encoding="utf-8")
     assert "> [!CAUTION]" in md_fail
-    assert "**FAILED** (no fallback used)" in md_fail
+    assert "**FAILED**" in md_fail
     assert "### Method Comparison" in md_fail
     assert "| **heavy** | FAILED (no fallback) | `opencode-go/model-b` | - |" in md_fail
     assert "pareto/error.txt" in md_fail

@@ -1,12 +1,11 @@
-"""Pareto efficiency and Fisher-Jenks natural breaks ranking engine."""
+"""Artificial Analysis quality and quota-burn Pareto efficiency engine."""
 
 import bisect
 import math
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 
-from opencode_go_model_optimizer.engine.allowance import tie_break_key
 from opencode_go_model_optimizer.engine.criteria import has_benchmark_data
 from opencode_go_model_optimizer.ingest.models import NormalizedModel, matches_any_id
 
@@ -133,14 +132,6 @@ def compute_burn_pct(
     return compute_quota_burn_pct(m, profile=profile, token_mix=token_mix)
 
 
-def ssd(arr: Sequence[float]) -> float:
-    """Sum of squared deviations from the mean."""
-    if not arr:
-        return 0.0
-    mean = sum(arr) / len(arr)
-    return sum((x - mean) ** 2 for x in arr)
-
-
 def effective_quality(
     m: NormalizedModel,
     profile: str = "general",
@@ -163,68 +154,6 @@ def effective_quality(
     if spec.speed_scaled and base_q > 0 and m.speed_tps is not None and m.speed_tps > 0:
         return base_q * (0.85 + 0.15 * min(2.0, m.speed_tps / 100.0))
     return base_q
-
-
-def fisher_jenks_3_clusters(
-    models: list[NormalizedModel],
-    key: Callable[[NormalizedModel], float] | None = None,
-) -> tuple[list[NormalizedModel], list[NormalizedModel], list[NormalizedModel]]:
-    """1D Fisher-Jenks Natural Breaks into 3 clusters (WCSS minimization)."""
-    val_fn = key or effective_quality
-    decorated = []
-    for m in models:
-        v = val_fn(m)
-        decorated.append((-v, tie_break_key(m), v, m))
-    decorated.sort()
-    sorted_m = [item[3] for item in decorated]
-    qs = [item[2] for item in decorated]
-    n = len(qs)
-
-    if n <= 1:
-        return sorted_m, [], []
-    if n == 2:
-        return sorted_m[:1], sorted_m[1:], []
-    if n == 3:
-        return sorted_m[:1], sorted_m[1:2], sorted_m[2:]
-
-    p1 = [0.0] * (n + 1)
-    p2 = [0.0] * (n + 1)
-    for idx, val in enumerate(qs, start=1):
-        p1[idx] = p1[idx - 1] + val
-        p2[idx] = p2[idx - 1] + val * val
-
-    def range_ssd(start: int, end: int) -> float:
-        cnt = end - start
-        if cnt <= 1:
-            return 0.0
-        s1 = p1[end] - p1[start]
-        s2 = p2[end] - p2[start]
-        return max(0.0, s2 - (s1 * s1) / cnt)
-
-    best_wcss = float("inf")
-    best_splits = (1, 2)
-
-    for i in range(1, n - 1):
-        for j in range(i + 1, n):
-            # Avoid splitting identical values
-            if qs[i - 1] == qs[i] or qs[j - 1] == qs[j]:
-                continue
-            wcss = range_ssd(0, i) + range_ssd(i, j) + range_ssd(j, n)
-            if wcss < best_wcss:
-                best_wcss = wcss
-                best_splits = (i, j)
-
-    # Fall back to unconstrained search if identical values prevented valid splits
-    if best_wcss == float("inf"):
-        for i in range(1, n - 1):
-            for j in range(i + 1, n):
-                wcss = range_ssd(0, i) + range_ssd(i, j) + range_ssd(j, n)
-                if wcss < best_wcss:
-                    best_wcss = wcss
-                    best_splits = (i, j)
-
-    i, j = best_splits
-    return sorted_m[:i], sorted_m[i:j], sorted_m[j:]
 
 
 def filter_benchmarked_models(

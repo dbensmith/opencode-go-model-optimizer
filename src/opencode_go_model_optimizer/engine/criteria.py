@@ -1,6 +1,5 @@
 """Selection criteria and shared eligibility rules."""
 
-import math
 from dataclasses import dataclass, field
 from datetime import datetime
 
@@ -12,13 +11,8 @@ from opencode_go_model_optimizer.ingest.models import (
 
 @dataclass(frozen=True)
 class SelectionCriteria:
-    """Immutable bundle of filters and ranking parameters.
+    """Immutable bundle of filters and Pareto ranking parameters."""
 
-    Adding a knob is a one-line change here: engine functions receive the whole object.
-    """
-
-    mode: str = "allowance"
-    allow_fallback: bool = False
     top_n: int = 1
     preferred_tiers: dict[str, str] = field(default_factory=dict)
     skip_models: frozenset[str] = frozenset()
@@ -97,36 +91,13 @@ def passes_privacy(m: NormalizedModel, c: SelectionCriteria) -> bool:
     return privacy_reason(m, c) is None
 
 
-def _paid_eligibility_reason(m: NormalizedModel) -> str | None:
-    reason = catalogue_eligibility_reason(m, require_chat=False)
-    if reason is not None:
-        return reason
-    if m.is_zero_cost:
-        return "zero-priced model is not eligible for paid tiers"
-    allowance = m.monthly_allowance
-    if allowance is None:
-        return "unpriced: no monthly allowance published for this plan"
-    if not allowance > 0:
-        return "unpriced: allowance is zero"
-    if math.isinf(allowance):
-        return "unlimited allowance on a priced model (not eligible for paid tiers)"
-    return None
-
-
 def is_eligible_free(m: NormalizedModel) -> bool:
-    """Determine if a model is eligible for the free tier."""
+    """Return whether a model belongs in the zero-cost free-tier pool."""
     return catalogue_eligibility_reason(m, require_chat=False) is None and _is_free_candidate(m)
 
 
-def is_eligible_paid(m: NormalizedModel) -> bool:
-    """Determine if a model is eligible for paid tiers under allowance mode."""
-    return _paid_eligibility_reason(m) is None
-
-
-def exclusion_reasons(
-    m: NormalizedModel, c: SelectionCriteria, *, method: str = "allowance"
-) -> list[str]:
-    """Why a model cannot take a paid or free tier slot under the actual method."""
+def exclusion_reasons(m: NormalizedModel, c: SelectionCriteria) -> list[str]:
+    """Why a model cannot take a paid or free tier slot under Pareto ranking."""
     reason = catalogue_eligibility_reason(m, require_chat=True)
     if reason is not None:
         return [reason]
@@ -135,11 +106,6 @@ def exclusion_reasons(
         return [reason]
     if is_eligible_free(m):
         return []
-    if method == "pareto":
-        return (
-            []
-            if has_benchmark_data(m)
-            else ["no Artificial Analysis benchmark for Pareto paid tiers"]
-        )
-    reason = _paid_eligibility_reason(m)
-    return [reason] if reason is not None else []
+    return (
+        [] if has_benchmark_data(m) else ["no Artificial Analysis benchmark for Pareto paid tiers"]
+    )

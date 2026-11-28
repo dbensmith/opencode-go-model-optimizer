@@ -20,10 +20,10 @@ from opencode_go_model_optimizer.cli import (
     _parse_preferred_tiers,
     _parse_token_mix,
     _parse_weights,
+    _prepare_selection_context,
     main,
     parse_args,
 )
-from opencode_go_model_optimizer.engine.tiers import resolve_mode
 from opencode_go_model_optimizer.ingest.catalogue import parse_catalogue_http
 from opencode_go_model_optimizer.ingest.models import (
     NormalizedModel,
@@ -53,6 +53,8 @@ def go_only_snapshot(tmp_path: Path) -> Path:
                 cost={"input": 1.0, "output": 2.0},
                 limit={"context": 128000, "output": 8192},
                 plan_allowances={"go": 15.0},
+                aa_iq=60.0,
+                aa_coding=55.0,
             )
         ],
     )
@@ -67,8 +69,6 @@ def test_parse_args_select():
             "select",
             "--format",
             "env",
-            "--mode",
-            "allowance",
             "--cache-ttl",
             "300",
             "--skip",
@@ -86,7 +86,6 @@ def test_parse_args_select():
     )
     assert args.command == "select"
     assert args.format == "env"
-    assert args.mode == "allowance"
     assert args.cache_ttl == 300
     assert args.skip == ["model-a", "model-b"]
     assert args.prefer == ["heavy=zeta-pro"]
@@ -116,6 +115,17 @@ def test_parse_args_rank():
     assert args.skip == ["model-c"]
     assert args.min_context == 200000
     assert args.profile == "fast"
+
+
+def test_prepare_selection_context_uses_aa_enabled_snapshot(tmp_path):
+    snap_path = create_temp_snapshot(tmp_path)
+    args = parse_args(["select", "--snapshot", str(snap_path), "--plan", "go-plus"])
+
+    loaded, models, plan, _ = _prepare_selection_context(args)
+
+    assert loaded.source == "file"
+    assert plan == "go-plus"
+    assert any(m.aa_iq is not None for m in models if not m.is_zero_cost)
 
 
 def test_parse_preferred_tiers_helper():
@@ -160,7 +170,6 @@ def test_cli_select_json(tmp_path, capsys):
     assert data["names"]["balanced"] == "Beta Pro"
     assert data["names"]["light"] == "Beta Flash 1101"
     assert data["names"]["free"] == "Epsilon Free"
-    assert data["mode"] == "allowance"
     assert "excluded" not in data
 
 
@@ -251,7 +260,6 @@ def test_select_json_includes_settings(tmp_path, capsys):
     assert settings["max_retention_days"] == 30
     assert settings["require_zdr"] is True
     assert settings["min_context"] == 1000
-    assert settings["mode"] == "allowance"
 
 
 def test_cli_rank_filters(tmp_path, capsys):
@@ -434,8 +442,6 @@ def test_cli_select_plan_fallback_reapplies_effective_plan(go_only_snapshot, cap
         "select",
         "--snapshot",
         str(go_only_snapshot),
-        "--mode",
-        "allowance",
         "--format",
         "json",
     ]
@@ -454,8 +460,6 @@ def test_cli_rank_plan_fallback_reapplies_effective_plan(go_only_snapshot, capsy
         "rank",
         "--snapshot",
         str(go_only_snapshot),
-        "--mode",
-        "allowance",
         "--format",
         "json",
     ]
@@ -522,25 +526,6 @@ def test_cli_fetch_update_reference_flag_removed():
     with pytest.raises(SystemExit) as exc:
         parse_args(["fetch", "--update-reference"])
     assert exc.value.code == 2
-
-
-def testresolve_mode():
-    m_with_iq = make_model("m1", aa_iq=60.0)
-    m_with_coding = make_model("m2", aa_coding=75.0)
-    m_no_bench = make_model("m3")
-    m_inactive = make_model("m4", aa_iq=80.0, status="deprecated")
-
-    # Explicit modes return as-is
-    assert resolve_mode("allowance", [m_with_iq]) == "allowance"
-    assert resolve_mode("pareto", [m_with_iq]) == "pareto"
-
-    # Auto mode resolves to pareto whenever any active model has benchmark data
-    assert resolve_mode("auto", [m_with_iq]) == "pareto"
-    assert resolve_mode("auto", [m_with_coding]) == "pareto"
-
-    # Auto mode returns allowance if no active models have benchmarks
-    assert resolve_mode("auto", [m_no_bench]) == "allowance"
-    assert resolve_mode("auto", [m_inactive]) == "allowance"
 
 
 def test_load_or_fetch_snapshot_cache_and_plan_models(tmp_path):
@@ -614,83 +599,31 @@ def test_load_or_fetch_snapshot_cache_and_plan_models(tmp_path):
         _load_or_fetch_snapshot()
 
 
-def test_handle_rank_modes_and_formats(tmp_path, capsys):
+def test_handle_rank_formats_and_output_file(tmp_path, capsys):
     snap_path = create_temp_snapshot(tmp_path)
 
-    # --format table is the default and can be explicit
+    # --format table is the default and can be explicit.
     rc = main(["rank", "--format", "table", "--snapshot", str(snap_path)])
     assert rc == 0
-    out = capsys.readouterr().out
-    assert "Rank" in out
-    assert "Model ID" in out
+    cap_table = capsys.readouterr()
+    assert "Rank" in cap_table.out
+    assert "Model ID" in cap_table.out
+    assert "BPE" in cap_table.out
+    assert "IQ" in cap_table.out
+    assert cap_table.err == ""
 
-    # --format table with pareto mode fails without benchmarks unless --allow-fallback is passed
-    rc_no_bm = main(
-        [
-            "rank",
-            "--format",
-            "table",
-            "--mode",
-            "pareto",
-            "--snapshot",
-            str(snap_path),
-        ]
-    )
-    assert rc_no_bm == 1
-    assert "--allow-fallback" in capsys.readouterr().err
-
-    # --format table with pareto mode and benchmarked snapshot succeeds
-    bench_snap = load_snapshot(snap_path)
-    for idx, m in enumerate(bench_snap.models):
-        m.aa_iq = 60.0 - idx
-    bench_path = tmp_path / "bench_snap.json"
-    save_snapshot(bench_snap, bench_path)
-
-    rc = main(
-        [
-            "rank",
-            "--format",
-            "table",
-            "--mode",
-            "pareto",
-            "--snapshot",
-            str(bench_path),
-        ]
-    )
+    rc = main(["rank", "--format", "json", "--snapshot", str(snap_path)])
     assert rc == 0
-    cap_pareto = capsys.readouterr()
-    assert "Calculation method: PARETO" in cap_pareto.out
-    assert "METHOD=PARETO" in cap_pareto.err
-    assert "BPE" in cap_pareto.out
-    assert "IQ" in cap_pareto.out
-
-    # --format json with pareto mode
-    rc = main(
-        [
-            "rank",
-            "--format",
-            "json",
-            "--mode",
-            "pareto",
-            "--snapshot",
-            str(bench_path),
-        ]
-    )
-    assert rc == 0
-    out = capsys.readouterr().out
-    data = json.loads(out)
+    data = json.loads(capsys.readouterr().out)
     assert isinstance(data, list)
     assert len(data) > 0
 
-    # --format json with allowance mode and output file
-    out_file = tmp_path / "rank_allowance.json"
+    out_file = tmp_path / "rank.json"
     rc = main(
         [
             "rank",
             "--format",
             "json",
-            "--mode",
-            "allowance",
             "--snapshot",
             str(snap_path),
             "-o",
@@ -916,7 +849,10 @@ def test_cli_custom_tokens_weights_and_max_burn(tmp_path, capsys):
             "0",
         ]
     )
-    assert rc_rank_empty == 0
+    assert rc_rank_empty == 1
+    err = capsys.readouterr().err
+    assert "BenchmarksUnavailableError" in err
+    assert "no eligible paid models have benchmark data" in err
 
 
 def test_cli_diff_table_json_and_exit_codes(tmp_path, capsys):
@@ -932,8 +868,8 @@ def test_cli_diff_table_json_and_exit_codes(tmp_path, capsys):
     rc_table = main(["diff", "--old", str(old_path), "--new", str(new_path)])
     assert rc_table == 0
     cap_diff = capsys.readouterr()
-    assert "Snapshot diff (plan: go, method: ALLOWANCE)" in cap_diff.out
-    assert "METHOD=ALLOWANCE" in cap_diff.err
+    assert "Snapshot diff (plan: go)" in cap_diff.out
+    assert cap_diff.err == ""
     assert "Status changes:" in cap_diff.out
 
     rc_json = main(["diff", "--old", str(old_path), "--new", str(new_path), "--format", "json"])
@@ -993,8 +929,6 @@ def test_cli_diff_default_new_and_required_old(tmp_path, capsys):
                 str(old_path),
                 "--plan",
                 "go-plus",
-                "--mode",
-                "allowance",
                 "--profile",
                 "coding",
             ]
@@ -1204,12 +1138,8 @@ def test_select_evaluates_pareto_once(tmp_path, monkeypatch, capsys):
     calls = []
     real = tiers.evaluate_pareto
     monkeypatch.setattr(tiers, "evaluate_pareto", lambda *a, **k: calls.append(1) or real(*a, **k))
-    snap = load_snapshot(create_temp_snapshot(tmp_path))
-    for idx, m in enumerate(snap.models):
-        m.aa_iq = 40.0 + idx
-    ref = tmp_path / "bench.json"
-    save_snapshot(snap, ref)
-    assert main(["select", "--snapshot", str(ref), "--mode", "pareto", "--top-n", "3"]) == 0
+    snap_path = create_temp_snapshot(tmp_path)
+    assert main(["select", "--snapshot", str(snap_path), "--top-n", "3"]) == 0
     capsys.readouterr()
     assert len(calls) == 1
 
@@ -1288,20 +1218,7 @@ def test_select_json_snapshot_provenance(tmp_path, capsys):
     snap_path = create_temp_snapshot(tmp_path)
     assert main(["select", "--snapshot", str(snap_path), "--format", "json"]) == 0
     data = json.loads(capsys.readouterr().out)
-    assert list(data)[:9] == [
-        "plan",
-        "tiers",
-        "names",
-        "evaluated_at",
-        "mode",
-        "method",
-        "fallback",
-        "requested_mode",
-        "snapshot",
-    ]
-    assert data["method"] == "allowance"
-    assert data["fallback"] is False
-    assert data["requested_mode"] == "auto"
+    assert list(data) == ["plan", "tiers", "names", "evaluated_at", "snapshot", "settings"]
     assert data["snapshot"]["source"] == "file"
     assert data["snapshot"]["fetched_at"] == load_snapshot(snap_path).fetched_at
 
@@ -1314,19 +1231,28 @@ def test_select_strict_empty_tier(tmp_path, capsys):
         schema_version=1,
         fetched_at="2026-01-01T00:00:00Z",
         plan="go",
-        models=[make_model("only", monthly_allowance=10.0)],
+        models=[
+            make_model(
+                "only",
+                input=1.0,
+                output=2.0,
+                monthly_allowance=10.0,
+                plan_allowances={"go": 10.0},
+                aa_iq=60.0,
+                aa_coding=55.0,
+            )
+        ],
         metadata=SnapshotMetadata(),
     )
     path = tmp_path / "one.json"
     save_snapshot(snap, path)
-    args = ["select", "--snapshot", str(path), "--skip", "only", "--format", "compact"]
+    args = ["select", "--snapshot", str(path), "--format", "compact"]
     assert main(args) == 0
     capsys.readouterr()
     assert main([*args, "--strict"]) == 3
     captured = capsys.readouterr()
     assert (
-        "opencode-go-model-optimizer: error: no model available for tier(s): "
-        "heavy, balanced, light, free"
+        "opencode-go-model-optimizer: error: no model available for tier(s): free"
     ) in captured.err
 
 
@@ -1341,62 +1267,29 @@ def test_parse_at_utc_normalization_and_validation():
         parse_args(["select", "--at", "not-a-timestamp"])
 
 
-def test_cli_pareto_fallback_is_opt_in_and_loudly_announced(tmp_path, capsys):
-    snap_path = create_temp_snapshot(tmp_path)
+def test_cli_missing_aa_benchmarks_fail_with_reason(tmp_path, capsys):
+    snap = load_snapshot(create_temp_snapshot(tmp_path))
+    for model in snap.models:
+        model.aa_iq = None
+        model.aa_coding = None
+    snap.metadata.benchmark_source = "none"
+    snap.metadata.benchmark_error = "Artificial Analysis returned HTTP 429"
+    snap.metadata.benchmark_error_transient = True
+    snap_path = tmp_path / "no_aa.json"
+    save_snapshot(snap, snap_path)
 
-    # Default --mode pareto without benchmarks fails loudly instead of silently falling back.
-    assert main(["select", "--snapshot", str(snap_path), "--mode", "pareto"]) == 1
-    err = capsys.readouterr().err
-    assert "BenchmarksUnavailableError" in err
-    assert "--allow-fallback" in err
-
-    # With --allow-fallback, JSON reports the actual method ('allowance') and fallback=True,
-    # and stderr loudly announces the fallback.
-    assert (
-        main(
-            [
-                "select",
-                "--snapshot",
-                str(snap_path),
-                "--mode",
-                "pareto",
-                "--allow-fallback",
-                "--format",
-                "json",
-            ]
-        )
-        == 0
+    commands = (
+        ["select", "--snapshot", str(snap_path), "--format", "json"],
+        ["rank", "--snapshot", str(snap_path), "--format", "json"],
+        ["diff", "--old", str(snap_path), "--new", str(snap_path), "--format", "json"],
     )
-    cap_json = capsys.readouterr()
-    payload = json.loads(cap_json.out)
-    assert payload["mode"] == "allowance"
-    assert payload["method"] == "allowance"
-    assert payload["fallback"] is True
-    assert payload["requested_mode"] == "pareto"
-    assert payload["settings"]["mode"] == "allowance"
-    assert payload["settings"]["allow_fallback"] is True
-    assert "WARNING: FALLBACK ACTIVE" in cap_json.err
-    assert "METHOD=ALLOWANCE" in cap_json.err
-
-    # Table output loudly displays the fallback banner.
-    assert (
-        main(
-            [
-                "select",
-                "--snapshot",
-                str(snap_path),
-                "--mode",
-                "pareto",
-                "--allow-fallback",
-                "--format",
-                "table",
-            ]
-        )
-        == 0
-    )
-    cap_tbl = capsys.readouterr()
-    assert "Calculation method: ALLOWANCE [FALLBACK from PARETO" in cap_tbl.out
-    assert "WARNING: FALLBACK ACTIVE" in cap_tbl.err
+    for command in commands:
+        assert main(command) == 4
+        captured = capsys.readouterr()
+        assert captured.out == ""
+        assert "BenchmarksUnavailableError" in captured.err
+        assert "no eligible paid models have benchmark data" in captured.err
+        assert "Artificial Analysis returned HTTP 429" in captured.err
 
 
 def test_cli_env_aa_cache_ttl_accepts_inf(monkeypatch):
@@ -1411,6 +1304,10 @@ def test_cli_env_aa_cache_ttl_accepts_inf(monkeypatch):
 
 def _snapshot_with_aa_error(tmp_path, message: str, *, transient: bool):
     snap = load_snapshot(create_temp_snapshot(tmp_path))
+    for model in snap.models:
+        model.aa_iq = None
+        model.aa_coding = None
+    snap.metadata.benchmark_source = "none"
     snap.metadata.benchmark_error = message
     snap.metadata.benchmark_error_transient = transient
     snap_path = tmp_path / "aa_err.json"
@@ -1418,66 +1315,42 @@ def _snapshot_with_aa_error(tmp_path, message: str, *, transient: bool):
     return snap_path
 
 
-def test_cli_transient_aa_error_exits_four_unless_allow_fallback(tmp_path, capsys):
+def test_cli_transient_aa_error_exits_four(tmp_path, capsys):
     snap_path = _snapshot_with_aa_error(
         tmp_path, "Artificial Analysis returned HTTP 429", transient=True
     )
 
-    # Auto mode must not silently fall back when AA was requested and failed; a
-    # transient failure is reported neutrally as exit 4, not as a real error.
-    assert main(["select", "--snapshot", str(snap_path), "--mode", "auto"]) == 4
+    # A transient failure is reported neutrally as exit 4, not as a real error.
+    assert main(["select", "--snapshot", str(snap_path)]) == 4
     err = capsys.readouterr().err
     assert "HTTP 429" in err
-    assert "--allow-fallback" in err
 
-    # rank and diff funnel through the same classification.
-    assert main(["rank", "--snapshot", str(snap_path), "--mode", "pareto"]) == 4
+    assert main(["rank", "--snapshot", str(snap_path)]) == 4
     assert "HTTP 429" in capsys.readouterr().err
-    assert main(["diff", "--old", str(snap_path), "--new", str(snap_path), "--mode", "pareto"]) == 4
+    assert main(["diff", "--old", str(snap_path), "--new", str(snap_path)]) == 4
     assert "HTTP 429" in capsys.readouterr().err
-
-    # With --allow-fallback, auto mode falls back loudly and embeds the AA error in stderr/JSON.
-    assert (
-        main(
-            [
-                "select",
-                "--snapshot",
-                str(snap_path),
-                "--mode",
-                "auto",
-                "--allow-fallback",
-                "--format",
-                "json",
-            ]
-        )
-        == 0
-    )
-    cap = capsys.readouterr()
-    data = json.loads(cap.out)
-    assert data["mode"] == "allowance"
-    assert data["fallback"] is True
-    assert data["snapshot"]["benchmark_error"] == "Artificial Analysis returned HTTP 429"
-    assert "WARNING: FALLBACK ACTIVE" in cap.err
-    assert "HTTP 429" in cap.err
 
 
 def test_cli_real_aa_error_exits_one(tmp_path, capsys):
     snap_path = _snapshot_with_aa_error(
         tmp_path, "Artificial Analysis returned HTTP 401 (invalid key)", transient=False
     )
-    assert main(["select", "--snapshot", str(snap_path), "--mode", "pareto"]) == 1
+    assert main(["select", "--snapshot", str(snap_path)]) == 1
     err = capsys.readouterr().err
     assert "HTTP 401" in err
-    assert "--allow-fallback" in err
 
-    # Missing key/no benchmarks is also a real failure, not a neutral one.
-    assert (
-        main(["select", "--snapshot", str(create_temp_snapshot(tmp_path)), "--mode", "pareto"]) == 1
-    )
+    # No eligible benchmarks and no recorded AA failure is also a real failure.
+    snap = load_snapshot(create_temp_snapshot(tmp_path))
+    for model in snap.models:
+        model.aa_iq = None
+        model.aa_coding = None
+    no_bench_path = tmp_path / "no_bench.json"
+    save_snapshot(snap, no_bench_path)
+    assert main(["select", "--snapshot", str(no_bench_path)]) == 1
     capsys.readouterr()
 
 
-def test_cli_allowance_skips_aa_and_passes_aa_cache_ttl(tmp_path, monkeypatch, capsys):
+def test_cli_select_passes_aa_cache_ttl(tmp_path, monkeypatch, capsys):
     snap = load_snapshot(create_temp_snapshot(tmp_path))
     seen: list[dict[str, object]] = []
 
@@ -1506,10 +1379,8 @@ def test_cli_allowance_skips_aa_and_passes_aa_cache_ttl(tmp_path, monkeypatch, c
 
     monkeypatch.setenv("OPENCODE_GO_AA_CACHE_TTL", "28800")
 
-    assert main(["select", "--mode", "allowance", "--format", "compact"]) == 0
-    cap = capsys.readouterr()
-    assert "METHOD=ALLOWANCE" in cap.err
-    assert seen[-1].get("use_aa") is False
+    assert main(["select", "--format", "compact"]) == 0
+    capsys.readouterr()
     assert seen[-1].get("aa_cache_ttl") == 28800
 
     assert main(["fetch", "--aa-cache-ttl", "600", "--out", str(tmp_path / "out.json")]) == 0
@@ -1591,7 +1462,7 @@ def test_cli_prints_aa_telemetry_to_stderr(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(
         "opencode_go_model_optimizer.cli.fetch_and_build_snapshot", lambda **k: snap_live
     )
-    assert main(["select", "--mode", "pareto", "--format", "json"]) == 0
+    assert main(["select", "--format", "json"]) == 0
     cap = capsys.readouterr()
     assert (
         "Artificial Analysis: 4 request(s) used, 96/100 remaining, resets at 2026-11-28T19:49:29+00:00"

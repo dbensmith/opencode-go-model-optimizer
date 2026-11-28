@@ -144,7 +144,6 @@ def _render_select_json_table(
 
 def _format_settings_lines(
     payload: dict[str, Any],
-    default_mode: str,
     *,
     settings: dict[str, Any] | None = None,
 ) -> list[str]:
@@ -157,7 +156,6 @@ def _format_settings_lines(
         *render_run_settings_lines(
             effective_settings,
             heading="### Run Settings",
-            default_mode=default_mode,
             default_top_n=1,
         ),
     ]
@@ -167,18 +165,12 @@ def _render_report_header(
     heading: str,
     payload: dict[str, Any],
     *,
-    default_mode: str,
     run_url: str | None,
     site_base: str | None,
     include_pages_home: bool,
 ) -> list[str]:
     """Render the common metadata header shared by run summaries and analysis pages."""
     plan = payload.get("plan", "go")
-    mode = payload.get("mode", default_mode)
-    method = payload.get("method") or mode
-    fell_back = bool(payload.get("fallback"))
-    requested_mode = payload.get("requested_mode") or "pareto"
-    method_label = f"{method} (FALLBACK from {requested_mode})" if fell_back else str(method)
     evaluated_at = payload.get("evaluated_at", "-")
     snapshot = payload.get("snapshot") or {}
     snap_source = snapshot.get("source", "-")
@@ -189,26 +181,15 @@ def _render_report_header(
         heading,
         "",
         f"- **Updated**: `{evaluated_at}`",
-        f"- **Plan**: `{plan}` | **Mode**: `{mode}` | **Method**: `{method_label}` | **Snapshot**: `{snap_source}` (`{fetched_at}`) | **Benchmarks**: `{benchmark_source}`",
+        f"- **Plan**: `{plan}` | **Snapshot**: `{snap_source}` (`{fetched_at}`) | **Benchmarks**: `{benchmark_source}`",
     ]
-    if fell_back:
-        err_detail = snapshot.get("benchmark_error")
-        suffix = f" ({err_detail})" if err_detail else ""
-        lines.extend(
-            [
-                "",
-                "> [!WARNING]",
-                f"> **Fallback active**: requested `{requested_mode}`, calculated with `{method}` "
-                f"because Artificial Analysis benchmarks were unavailable{suffix}.",
-            ]
-        )
     if run_url:
         lines.append(f"- **Workflow Run**: {run_url}")
     if site_base:
         if include_pages_home:
             lines.append(f"- **GitHub Pages**: {site_base}")
         lines.append(f"- **All data & other choices**: {_site_page(site_base, 'data')}")
-    lines.extend(_format_settings_lines(payload, mode))
+    lines.extend(_format_settings_lines(payload))
     return lines
 
 

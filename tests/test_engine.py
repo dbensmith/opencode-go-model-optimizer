@@ -13,14 +13,8 @@ from opencode_go_model_optimizer.engine import (
     WorkloadProfile,
     model_burn,
 )
-from opencode_go_model_optimizer.engine.allowance import (
-    _desc_str_key,
-    is_eligible_free,
-    rank_free_models,
-    rank_paid_models,
-    tie_break_key,
-)
-from opencode_go_model_optimizer.engine.criteria import SelectionCriteria
+from opencode_go_model_optimizer.engine.criteria import SelectionCriteria, is_eligible_free
+from opencode_go_model_optimizer.engine.free_tier import rank_free_models, recency_key
 from opencode_go_model_optimizer.engine.pareto import (
     WORKLOAD_PROFILES,
     compute_burn_pct,
@@ -28,18 +22,16 @@ from opencode_go_model_optimizer.engine.pareto import (
     compute_turn_cost,
     effective_quality,
     evaluate_pareto,
-    fisher_jenks_3_clusters,
     resolve_burn_basis,
-    ssd,
 )
 from opencode_go_model_optimizer.engine.tiers import (
     BenchmarksUnavailableError,
+    TierSelection,
     rank_catalog,
-    rank_catalog_with_method,
-    resolve_calculation_method,
     select_tiers,
 )
 from opencode_go_model_optimizer.formatters.rank import format_rank_json
+from opencode_go_model_optimizer.ingest.artificial_analysis import norm_name
 from opencode_go_model_optimizer.ingest.catalogue import parse_catalogue_http
 from opencode_go_model_optimizer.ingest.models import (
     ModelLimit,
@@ -49,7 +41,7 @@ from opencode_go_model_optimizer.ingest.models import (
     TokenCost,
 )
 from opencode_go_model_optimizer.ingest.snapshot import apply_plan
-from tests.conftest import CATALOGUE_HTTP_DATA
+from tests.conftest import CATALOGUE_HTTP_DATA, SYNTHETIC_AA_BENCHMARKS
 from tests.factories import make_model
 
 
@@ -63,10 +55,6 @@ def _tiers(models, **kw):
     return select_tiers(models, _criteria(kw)).primary
 
 
-def _tiers_pareto(models, **kw):
-    return _tiers(models, mode="pareto", **kw)
-
-
 def _fallbacks(models, **kw):
     return select_tiers(models, _criteria(kw)).candidates
 
@@ -77,28 +65,15 @@ def _rank(models, **kw):
 
 def _get_fixture_models() -> list[NormalizedModel]:
     models = parse_catalogue_http(CATALOGUE_HTTP_DATA)
+    for model in models:
+        benchmark = SYNTHETIC_AA_BENCHMARKS.get(norm_name(model.name))
+        if benchmark is not None:
+            model.aa_iq = benchmark["iq"]
+            model.aa_coding = benchmark["coding"]
     return apply_plan(models, "go")
 
 
-def test_allowance_paid_ranking():
-    models = _get_fixture_models()
-    ranked = rank_paid_models(models)
-
-    # Preview models are included; zero-cost/deprecated models are still excluded.
-    # Contributors are included in the raw ranking and filtered later by privacy/flags.
-    ids = [m.id for m in ranked]
-    assert "deprecated-old-model" not in ids
-    assert "delta-contributor" not in ids
-    assert "epsilon-free" not in ids
-    assert "lambda-contributor" in ids
-
-    # Allowance descending: beta-flash ($80), gamma-flash ($50), then the $40 tier.
-    assert ids[:2] == ["beta-flash", "gamma-flash"]
-    assert "beta-pro" in ids
-    assert ids[-1] == "theta-pro"
-
-
-def test_allowance_free_ranking():
+def test_free_ranking():
     models = _get_fixture_models()
     ranked = rank_free_models(models)
 
@@ -107,7 +82,7 @@ def test_allowance_free_ranking():
 
 
 def test_zero_cost_model_with_allowance_is_not_free():
-    """A paid model whose prices are missing is incomplete data, not a free endpoint."""
+    """A zero-cost model with a finite allowance is incomplete data, not a free endpoint."""
     plain_free = NormalizedModel(id="plain-free")
     assert is_eligible_free(plain_free) is True
 
@@ -125,21 +100,32 @@ def test_zero_cost_model_with_allowance_is_not_free():
     assert unlimited.is_zero_cost is True
     assert is_eligible_free(unlimited) is True
 
+    paid = make_model("paid", output=1.0, monthly_allowance=15.0, aa_iq=80.0)
     selection = select_tiers(
-        [odd, NormalizedModel(id="real-free")], SelectionCriteria(mode="allowance")
+        [odd, paid, plain_free],
+        SelectionCriteria(preferred_tiers={"free": "odd"}),
     )
-    assert selection.primary["free"] == "opencode-go/real-free"
+    assert selection.primary["free"] == "opencode-go/plain-free"
+    assert selection.excluded == [
+        {
+            "model_id": "opencode-go/odd",
+            "reasons": [
+                "zero-priced but publishes a monthly allowance (incomplete catalogue data)"
+            ],
+        }
+    ]
 
 
 def test_selection_reports_excluded_models_with_reasons():
     models = [
-        make_model("eligible", output=1.0, monthly_allowance=5.0),
+        make_model("eligible", output=1.0, monthly_allowance=5.0, aa_iq=80.0),
         make_model("embedding", model_type="embedding"),
         make_model("free"),
         make_model(
             "global",
             output=1.0,
             monthly_allowance=5.0,
+            aa_iq=80.0,
             privacy=Privacy(requires_global_region=True),
         ),
         make_model("incomplete", plan_allowances={"go": 15.0}),
@@ -148,14 +134,12 @@ def test_selection_reports_excluded_models_with_reasons():
             "train",
             output=1.0,
             monthly_allowance=5.0,
+            aa_iq=80.0,
             privacy=Privacy(trains_on_data=True),
         ),
-        make_model("unlimited", output=1.0, monthly_allowance=math.inf),
-        make_model("unpriced", output=1.0),
-        make_model("zero", output=1.0, monthly_allowance=0.0),
     ]
 
-    selection = select_tiers(models, SelectionCriteria(mode="allowance"))
+    selection = select_tiers(models, SelectionCriteria())
 
     assert [item["model_id"] for item in selection.excluded] == [
         "opencode-go/embedding",
@@ -163,9 +147,6 @@ def test_selection_reports_excluded_models_with_reasons():
         "opencode-go/incomplete",
         "opencode-go/old",
         "opencode-go/train",
-        "opencode-go/unlimited",
-        "opencode-go/unpriced",
-        "opencode-go/zero",
     ]
     reasons = {item["model_id"]: item["reasons"] for item in selection.excluded}
     assert reasons["opencode-go/embedding"] == ["not a text model (type 'embedding')"]
@@ -175,85 +156,57 @@ def test_selection_reports_excluded_models_with_reasons():
     ]
     assert reasons["opencode-go/old"] == ["status is 'deprecated' (not active)"]
     assert "paid model trains" in reasons["opencode-go/train"][0]
-    assert "unlimited allowance" in reasons["opencode-go/unlimited"][0]
-    assert "no monthly allowance" in reasons["opencode-go/unpriced"][0]
-    assert "allowance is zero" in reasons["opencode-go/zero"][0]
 
 
-def test_selection_excluded_models_use_applied_plan_and_allow_free_unlimited():
+def test_paid_benchmarks_do_not_require_a_plan_allowance():
     paid = TokenCost(input=1.0, output=2.0)
-    go_only = make_model("go-only", cost=paid, plan_allowances={"go": 15.0})
+    go_only = make_model("go-only", cost=paid, plan_allowances={"go": 15.0}, aa_iq=90.0)
     both = make_model(
         "both",
         cost=paid,
         plan_allowances={"go": 15.0, "go-plus": 60.0, "go-teams": 100.0},
+        aa_iq=80.0,
     )
-    selection = select_tiers(
-        apply_plan([go_only, both], "go-plus"), SelectionCriteria(mode="allowance")
-    )
-    assert selection.excluded == [
-        {
-            "model_id": "opencode-go/go-only",
-            "reasons": ["unpriced: no monthly allowance published for this plan"],
-        }
-    ]
-    assert "opencode-go/go-only" not in selection.primary.values()
+    selection = select_tiers(apply_plan([go_only, both], "go-plus"), SelectionCriteria())
+    assert selection.excluded == []
+    assert "opencode-go/both" in selection.primary.values()
 
     unlimited_free = make_model(
         "unlimited-free",
         plan_allowances={"go": math.inf, "go-plus": math.inf, "go-teams": math.inf},
     )
+    paid_model = make_model("paid", output=1.0, aa_iq=80.0)
     free_selection = select_tiers(
-        apply_plan([unlimited_free], "go"), SelectionCriteria(mode="allowance")
+        apply_plan([unlimited_free, paid_model], "go"), SelectionCriteria()
     )
     assert free_selection.excluded == []
     assert free_selection.primary["free"] == "opencode-go/unlimited-free"
 
 
-def test_pareto_exclusions_use_benchmark_eligibility_instead_of_allowance():
+def test_pareto_exclusions_use_benchmark_eligibility():
     benchmarked = make_model("benchmarked", input=1.0, output=2.0, aa_iq=80.0)
     unbenchmarked = make_model("unbenchmarked", input=1.0, output=2.0, monthly_allowance=10.0)
 
-    pareto = select_tiers([benchmarked, unbenchmarked], SelectionCriteria(mode="pareto"))
-    assert pareto.method == "pareto"
-    assert pareto.primary["heavy"] == "opencode-go/benchmarked"
-    assert pareto.excluded == [
+    selection = select_tiers([benchmarked, unbenchmarked], SelectionCriteria())
+    assert selection.primary["heavy"] == "opencode-go/benchmarked"
+    assert selection.excluded == [
         {
             "model_id": "opencode-go/unbenchmarked",
             "reasons": ["no Artificial Analysis benchmark for Pareto paid tiers"],
         }
     ]
 
-    allowance = select_tiers([benchmarked, unbenchmarked], SelectionCriteria(mode="allowance"))
-    assert allowance.excluded == [
-        {
-            "model_id": "opencode-go/benchmarked",
-            "reasons": ["unpriced: no monthly allowance published for this plan"],
-        }
-    ]
-
-    fallback = select_tiers([unbenchmarked], SelectionCriteria(mode="pareto", allow_fallback=True))
-    assert fallback.method == "allowance"
-    assert fallback.excluded == []
-
 
 def test_preferred_models_are_not_reported_as_excluded():
     benchmarked = make_model("benchmarked", input=1.0, output=2.0, aa_iq=80.0)
     unbenchmarked = make_model("unbenchmarked", input=1.0, output=2.0, monthly_allowance=10.0)
 
-    pareto = select_tiers(
+    selection = select_tiers(
         [benchmarked, unbenchmarked],
-        SelectionCriteria(mode="pareto", preferred_tiers={"heavy": "unbenchmarked"}),
+        SelectionCriteria(preferred_tiers={"heavy": "unbenchmarked"}),
     )
-    assert pareto.primary["heavy"] == "opencode-go/unbenchmarked"
-    assert pareto.excluded == []
-
-    allowance = select_tiers(
-        [benchmarked, unbenchmarked],
-        SelectionCriteria(mode="allowance", preferred_tiers={"heavy": "benchmarked"}),
-    )
-    assert allowance.primary["heavy"] == "opencode-go/benchmarked"
-    assert allowance.excluded == []
+    assert selection.primary["heavy"] == "opencode-go/unbenchmarked"
+    assert selection.excluded == []
 
 
 def test_preferred_zero_cost_catalogue_anomaly_is_not_selected():
@@ -264,59 +217,38 @@ def test_preferred_zero_cost_catalogue_anomaly_is_not_selected():
         plan_allowances={"go": 15.0},
         monthly_allowance=15.0,
     )
+    paid = make_model("paid", output=1.0, aa_iq=80.0)
 
     selection = select_tiers(
-        [anomaly],
-        SelectionCriteria(mode="allowance", preferred_tiers={"free": "anom"}),
+        [anomaly, paid],
+        SelectionCriteria(preferred_tiers={"free": "anom"}),
     )
 
-    assert selection.primary == {"heavy": "", "balanced": "", "light": "", "free": ""}
+    assert selection.primary["free"] == ""
+    assert all(
+        selection.primary[tier] == "opencode-go/paid" for tier in ("heavy", "balanced", "light")
+    )
+    assert selection.excluded == [
+        {
+            "model_id": "opencode-go/anom",
+            "reasons": [
+                "zero-priced but publishes a monthly allowance (incomplete catalogue data)"
+            ],
+        }
+    ]
 
 
-def test_deterministic_tie_breaking():
-    # Models with identical allowance and output cost
-    m1 = make_model(
-        "model-b",
-        name="Model B",
-        release_date="2026-09-10",
-        monthly_allowance=60.0,
-        input=1.0,
-        output=2.0,
-        context=500000,
-    )
-    m2 = make_model(
-        "model-a",
-        name="Model A",
-        release_date="2026-09-10",
-        monthly_allowance=60.0,
-        input=1.0,
-        output=2.0,
-        context=1000000,  # Larger context should win
-    )
-    m3 = make_model(
-        "model-c",
-        name="Model C",
-        release_date="2026-09-09",  # Older release date should lose
-        monthly_allowance=60.0,
-        input=1.0,
-        output=2.0,
-        context=1000000,
-    )
-    ranked = rank_paid_models([m1, m2, m3])
-    assert [m.id for m in ranked] == ["model-a", "model-b", "model-c"]
+def test_free_ranking_deterministic_tie_breaking():
+    older = make_model("model-b", release_date="2026-09-09", context=1000000)
+    larger_context = make_model("model-a", release_date="2026-09-10", context=1000000)
+    same_context = make_model("model-c", release_date="2026-09-10", context=500000)
 
-    # When release date and context are also identical, id ASC wins
-    m4 = make_model(
-        "model-z",
-        name="Model Z",
-        release_date="2026-09-10",
-        monthly_allowance=60.0,
-        input=1.0,
-        output=2.0,
-        context=500000,
-    )
-    ranked_alphabetical = rank_paid_models([m4, m1])
-    assert [m.id for m in ranked_alphabetical] == ["model-b", "model-z"]
+    ranked = rank_free_models([same_context, older, larger_context])
+    assert [m.id for m in ranked] == ["model-a", "model-c", "model-b"]
+
+    tied_id = make_model("model-z", release_date="2026-09-10", context=500000)
+    ranked_alphabetical = rank_free_models([tied_id, same_context])
+    assert [m.id for m in ranked_alphabetical] == ["model-c", "model-z"]
 
 
 def test_turn_cost_and_burn():
@@ -336,21 +268,6 @@ def test_turn_cost_and_burn():
     # burn per 1k turns: (1000 / 90395.48) * 100 = 1.10625%
     burn = compute_quota_burn_pct(m)
     assert abs(burn - 1.10625) < 1e-3
-
-
-def test_fisher_jenks_clustering():
-    models = [
-        make_model("m1", aa_iq=55.0),
-        make_model("m2", aa_iq=53.0),
-        make_model("m3", aa_iq=46.0),
-        make_model("m4", aa_iq=45.0),
-        make_model("m5", aa_iq=25.0),
-        make_model("m6", aa_iq=19.0),
-    ]
-    c1, c2, c3 = fisher_jenks_3_clusters(models)
-    assert [m.id for m in c1] == ["m1", "m2"]
-    assert [m.id for m in c2] == ["m3", "m4"]
-    assert [m.id for m in c3] == ["m5", "m6"]
 
 
 def test_pareto_evaluation():
@@ -374,7 +291,7 @@ def test_pareto_evaluation():
     assert alpha.effective_quality is None and beta.effective_quality is None
 
 
-def test_allocate_tiers_allowance():
+def test_allocate_tiers():
     models = _get_fixture_models()
     tiers = _tiers(models)
 
@@ -395,34 +312,26 @@ def test_allocate_tiers_with_preferences_and_skips():
     # Skip beta
     skips = {"beta-flash"}
     tiers_skipped = _tiers(models, skip_models=skips)
-    assert tiers_skipped["balanced"] != "opencode-go/beta-flash"
-
-
-def test_allocate_tiers_pareto():
-    models = _get_fixture_models()
-    for idx, m in enumerate(models):
-        m.aa_iq = 50.0 - idx
-    tiers = _tiers_pareto(models)
-    assert set(tiers.keys()) == {"heavy", "balanced", "light", "free"}
-    assert all(tiers.values())
+    assert "opencode-go/beta-flash" not in tiers_skipped.values()
 
 
 def test_rank_catalog():
     models = _get_fixture_models()
-    ranked = _rank(models, mode="allowance")
+    ranked = _rank(models)
     assert len(ranked) > 0
     assert ranked[0].rank == 1
     assert ranked[1].rank == 2
 
 
-def test_tie_break_key():
-    from opencode_go_model_optimizer.engine.allowance import _desc_str_key
+def test_recency_key():
+    newer = make_model("mod1", release_date="2026-05-01", context=128000)
+    older = make_model("mod2", release_date="2026-04-30", context=128000)
+    larger_context = make_model("mod3", release_date="2026-05-01", context=256000)
+    tied_id = make_model("mod4", release_date="2026-05-01", context=128000)
 
-    m1 = make_model("mod1", release_date="2026-05-01", context=128000)
-    assert tie_break_key(m1) == (_desc_str_key("2026-05-01"), -128000, "mod1")
-    m2 = make_model("mod2", release_date="", context=64000)
-    assert tie_break_key(m2) == (_desc_str_key(""), -64000, "mod2")
-    assert _desc_str_key("2026-05-01") < _desc_str_key("2026-04-30")
+    assert recency_key(newer) < recency_key(older)
+    assert recency_key(larger_context) < recency_key(newer)
+    assert recency_key(newer) < recency_key(tied_id)
 
 
 def test_compute_turn_cost_zero_cost():
@@ -501,35 +410,6 @@ def test_effective_quality():
     assert effective_quality(m_none) == 0.0
 
 
-def test_ssd_empty_and_single():
-    assert ssd([]) == 0.0
-    assert ssd([10.0]) == 0.0
-    assert abs(ssd([1.0, 3.0]) - 2.0) < 1e-9
-
-
-def test_fisher_jenks_edge_cases_and_unconstrained_fallback():
-    # 0 items
-    assert fisher_jenks_3_clusters([]) == ([], [], [])
-
-    # 1 item
-    m1 = make_model("m1", aa_iq=50.0)
-    assert fisher_jenks_3_clusters([m1]) == ([m1], [], [])
-
-    # 2 items
-    m2 = make_model("m2", aa_iq=40.0)
-    assert fisher_jenks_3_clusters([m1, m2]) == ([m1], [m2], [])
-
-    # 3 items
-    m3 = make_model("m3", aa_iq=30.0)
-    assert fisher_jenks_3_clusters([m1, m2, m3]) == ([m1], [m2], [m3])
-
-    # 4 items with identical values triggers unconstrained fallback
-    m_same = [make_model(f"m_same_{i}", aa_iq=50.0) for i in range(4)]
-    c1, c2, c3 = fisher_jenks_3_clusters(m_same)
-    assert len(c1) + len(c2) + len(c3) == 4
-    assert len(c1) > 0 and len(c2) > 0 and len(c3) > 0
-
-
 def test_evaluate_pareto_edge_cases():
     # No benchmarked models: all preview, deprecated, zero-cost, or without aa_iq
     unbenchmarked = [
@@ -589,10 +469,10 @@ def test_allocate_tiers_pareto_comprehensive():
     models = _get_fixture_models()
     for idx, m in enumerate(models):
         m.aa_iq = 50.0 - idx
-    tiers_pref = _tiers_pareto(models, preferred_tiers={"heavy": "opencode-go/beta-flash"})
+    tiers_pref = _tiers(models, preferred_tiers={"heavy": "opencode-go/beta-flash"})
     assert tiers_pref["heavy"] == "opencode-go/beta-flash"
 
-    # 2. At least 3 frontier models triggering cutoff calculation:
+    # 2. Multiple frontier models exercise the heavy and balanced quality bands.
     m1 = make_model("f-heavy", aa_iq=90.0, monthly_allowance=100.0, output=10.0)
     m2 = make_model("f-bal", aa_iq=60.0, monthly_allowance=100.0, output=5.0)
     m3 = make_model("f-light", aa_iq=30.0, monthly_allowance=100.0, output=2.0)
@@ -602,7 +482,7 @@ def test_allocate_tiers_pareto_comprehensive():
     m_free = make_model("free-1")
     catalog = [m1, m2, m3, m4, m5, m6, m_free]
 
-    tiers_cutoffs = _tiers_pareto(catalog)
+    tiers_cutoffs = _tiers(catalog)
     assert tiers_cutoffs["heavy"] == "opencode-go/f-heavy"
     # f-bal is the best quality-per-burn among models at least 60% as capable as heavy;
     # f-light is below that floor, so light stays f-light.
@@ -611,18 +491,19 @@ def test_allocate_tiers_pareto_comprehensive():
     assert tiers_cutoffs["free"] == "opencode-go/free-1"
 
     # 3. Small benchmarked list: tiers are still populated (sharing when needed)
-    t_small = _tiers_pareto([m1, m2, m_free])
+    t_small = _tiers([m1, m2, m_free])
     assert set(t_small.keys()) == {"heavy", "balanced", "light", "free"}
     assert all(t_small.values())
 
     # 4. Single benchmarked model: all paid tiers share it.
-    t_single = _tiers_pareto([m1])
+    t_single = _tiers([m1])
     assert t_single["heavy"] == "opencode-go/f-heavy"
     assert t_single["balanced"] == "opencode-go/f-heavy"
     assert t_single["light"] == "opencode-go/f-heavy"
+    assert t_single["free"] == ""
 
     # 5. Free tier fallback when free_pick is None but free_ranked is not empty
-    t_free_pinned = _tiers_pareto(
+    t_free_pinned = _tiers(
         [m1, m2, m3, m_free],
         preferred_tiers={"balanced": "opencode-go/free-1"},
     )
@@ -630,216 +511,82 @@ def test_allocate_tiers_pareto_comprehensive():
     assert t_free_pinned["free"] == "opencode-go/free-1"
 
 
-def test_allocate_tiers_allowance_edge_cases():
-    # Only 1 paid model, 0 free models
-    m_paid = make_model("paid-only", name="Paid Only", monthly_allowance=50.0, output=1.0)
-    tiers = _tiers([m_paid])
-    assert tiers["heavy"] == "opencode-go/paid-only"
-    assert tiers["balanced"] == ""
-    assert tiers["light"] == ""
-    assert tiers["free"] == ""
-
-    # Free model already used in preferred_tiers
-    m_free = make_model("free-only")
-    tiers_free_used = _tiers(
-        [m_free, m_paid],
-        preferred_tiers={"heavy": "opencode-go/free-only"},
-    )
-    assert tiers_free_used["heavy"] == "opencode-go/free-only"
-    assert tiers_free_used["free"] == "opencode-go/free-only"
-
-    # Test fallback branch when no eligible paid models exist
-    tiers_no_paid = _tiers([m_free])
-    assert tiers_no_paid["free"] == "opencode-go/free-only"
-    assert tiers_no_paid["heavy"] == ""
-    assert tiers_no_paid["balanced"] == ""
-    assert tiers_no_paid["light"] == ""
-
-    # Test pick_best returning cluster_ranked[0] when all models already in used_model_ids (line 73)
-    m_p1 = make_model("p1", monthly_allowance=50.0, output=10.0)
-    m_p2 = make_model("p2", monthly_allowance=40.0, output=5.0)
-    with patch(
-        "opencode_go_model_optimizer.engine.tiers.fisher_jenks_3_clusters",
-        return_value=([m_p1], [m_p1], [m_p2]),
-    ):
-        t_dup = _tiers([m_p1, m_p2])
-        assert t_dup["heavy"] == "opencode-go/p1"
-        assert t_dup["balanced"] == "opencode-go/p1"
-
-
-def test_allocate_tiers_pareto_pick_best_sorting():
-    # 1. Pareto-optimal model beats non-Pareto even with lower BPE
-    m_pareto = make_model(
-        "m_pareto",
-        aa_iq=90.0,
-        effective_quality=90.0,
-        monthly_allowance=100.0,
-        output=10.0,
-        is_pareto=True,
-        bpe=0.5,
-    )
-    m_non_pareto = make_model(
-        "m_non_pareto",
-        aa_iq=90.0,
-        effective_quality=90.0,
-        monthly_allowance=100.0,
-        output=10.0,
-        is_pareto=False,
-        bpe=0.9,
-    )
-    # 2. Lower burn beats higher burn when both Pareto and BPE tied
-    m_lower_burn = make_model(
-        "m_lower_burn",
-        aa_iq=60.0,
-        effective_quality=60.0,
-        monthly_allowance=100.0,
-        output=5.0,
-        is_pareto=True,
-        bpe=0.8,
-        composite_burn_pct=2.0,
-    )
-    m_higher_burn = make_model(
-        "m_higher_burn",
-        aa_iq=60.0,
-        effective_quality=60.0,
-        monthly_allowance=100.0,
-        output=5.0,
-        is_pareto=True,
-        bpe=0.8,
-        composite_burn_pct=10.0,
-    )
-    # 3. Higher speed_tps beats lower speed when burn tied
-    m_faster = make_model(
-        "m_faster",
-        aa_iq=30.0,
-        effective_quality=30.0,
-        monthly_allowance=100.0,
-        output=2.0,
-        is_pareto=True,
-        bpe=0.7,
-        composite_burn_pct=1.0,
-        speed_tps=100.0,
-        release_date="2026-09-01",
-    )
-    m_slower = make_model(
-        "m_slower",
-        aa_iq=30.0,
-        effective_quality=30.0,
-        monthly_allowance=100.0,
-        output=2.0,
-        is_pareto=True,
-        bpe=0.7,
-        composite_burn_pct=1.0,
-        speed_tps=50.0,
-        release_date="2026-09-01",
-    )
-    # 4. Newer release date beats older release date when speed tied
-    m_newer = make_model(
-        "m_newer",
-        aa_iq=30.0,
-        effective_quality=30.0,
-        monthly_allowance=100.0,
-        output=2.0,
-        is_pareto=True,
-        bpe=0.7,
-        composite_burn_pct=1.0,
-        speed_tps=50.0,
-        release_date="2026-10-01",
-    )
-    m_older = make_model(
-        "m_older",
-        aa_iq=30.0,
-        effective_quality=30.0,
-        monthly_allowance=100.0,
-        output=2.0,
-        is_pareto=True,
-        bpe=0.7,
-        composite_burn_pct=1.0,
-        speed_tps=50.0,
-        release_date="2026-09-01",
-    )
-    m_free = make_model("free-m")
-
-    with (
-        patch(
-            "opencode_go_model_optimizer.engine.tiers.evaluate_pareto",
-            side_effect=lambda models, **kwargs: models,
-        ),
-        patch(
-            "opencode_go_model_optimizer.engine.tiers.fisher_jenks_3_clusters",
-            return_value=(
-                [m_pareto, m_non_pareto],
-                [m_lower_burn, m_higher_burn],
-                [m_faster, m_slower],
-            ),
-        ),
-    ):
-        res = _tiers_pareto(
-            [m_pareto, m_non_pareto, m_lower_burn, m_higher_burn, m_faster, m_slower, m_free]
+def test_tier_rankings_pareto_burn_speed_and_recency_order():
+    def model(mid, iq, burn, bpe, *, is_pareto=True, speed=0.0, release_date="2026-01-01"):
+        return make_model(
+            mid,
+            aa_iq=iq,
+            effective_quality=iq,
+            monthly_allowance=100.0,
+            output=5.0,
+            is_pareto=is_pareto,
+            bpe=bpe,
+            composite_burn_pct=burn,
+            speed_tps=speed,
+            release_date=release_date,
         )
-        assert res["heavy"] == "opencode-go/m_pareto"
-        assert res["balanced"] == "opencode-go/m_lower_burn"
-        assert res["light"] == "opencode-go/m_faster"
 
-    # Test release date tie breaker
-    with (
-        patch(
-            "opencode_go_model_optimizer.engine.tiers.evaluate_pareto",
-            side_effect=lambda models, **kwargs: models,
-        ),
-        patch(
-            "opencode_go_model_optimizer.engine.tiers.fisher_jenks_3_clusters",
-            return_value=([m_pareto], [m_lower_burn], [m_newer, m_older]),
-        ),
+    pareto = model("pareto", 90.0, 2.0, 0.5)
+    dominated = model("dominated", 90.0, 2.0, 0.9, is_pareto=False)
+    lower_burn = model("lower-burn", 60.0, 2.0, 0.8)
+    higher_burn = model("higher-burn", 60.0, 10.0, 0.8)
+    faster = model("faster", 30.0, 1.0, 0.7, speed=100.0)
+    slower = model("slower", 30.0, 1.0, 0.7, speed=50.0)
+    newer = model("newer", 30.0, 1.0, 0.7, speed=50.0, release_date="2026-10-01")
+    older = model("older", 30.0, 1.0, 0.7, speed=50.0, release_date="2026-09-01")
+
+    with patch(
+        "opencode_go_model_optimizer.engine.tiers.evaluate_pareto",
+        side_effect=lambda models, **kwargs: models,
     ):
-        res2 = _tiers_pareto([m_pareto, m_lower_burn, m_newer, m_older, m_free])
-        assert res2["light"] == "opencode-go/m_newer"
+        heavy = select_tiers([dominated, pareto], SelectionCriteria(top_n=2))
+        balanced = select_tiers([higher_burn, lower_burn], SelectionCriteria(top_n=2))
+        light_speed = select_tiers([slower, faster], SelectionCriteria(top_n=2))
+        light_recency = select_tiers([older, newer], SelectionCriteria(top_n=2))
+
+    assert [m.id for m in heavy.tier_rankings["heavy"]] == ["pareto"]
+    assert heavy.primary["heavy"] == "opencode-go/pareto"
+    assert [m.id for m in balanced.tier_rankings["balanced"]] == ["lower-burn", "higher-burn"]
+    assert [m.id for m in light_speed.tier_rankings["light"]] == ["faster", "slower"]
+    assert [m.id for m in light_recency.tier_rankings["light"]] == ["newer", "older"]
 
 
-def test_allocate_tiers_pareto_competitive_fallback():
-    # If competitive pool has < 3 models, fallback to benchmarked pool
+def test_allocate_tiers_with_small_benchmarked_pool():
     m1 = make_model("m1", aa_iq=90.0, monthly_allowance=100.0, output=10.0)
     m2 = make_model("m2", aa_iq=80.0, monthly_allowance=100.0, output=5.0)
     m_low = make_model("m_low", aa_iq=20.0, monthly_allowance=100.0, output=20.0)
     catalog = [m1, m2, m_low]
-    tiers = _tiers_pareto(catalog)
+    tiers = _tiers(catalog)
     assert set(tiers.keys()) == {"heavy", "balanced", "light", "free"}
+    assert all(tiers[tier] for tier in ("heavy", "balanced", "light"))
+    assert tiers["free"] == ""
 
 
-def test_rank_catalog_both_modes():
+def test_rank_catalog_annotates_tiers_and_skips():
     models = _get_fixture_models()
     for idx, m in enumerate(models):
         m.aa_iq = 50.0 - idx
 
-    # Test pareto mode without skips: every tier is populated, but tiers may share a model
-    # when the Pareto frontier has fewer models than paid tiers.
-    ranked_pareto_all = _rank(models, mode="pareto")
-    pareto_tiers = {m.tier for m in ranked_pareto_all if m.tier is not None}
-    assert {"heavy", "free"} <= pareto_tiers
-    assert any(m.tier is None for m in ranked_pareto_all)
-    selection = _tiers_pareto(models)
+    ranked_all = _rank(models)
+    tiers = {m.tier for m in ranked_all if m.tier is not None}
+    assert {"heavy", "free"} <= tiers
+    assert any(m.tier is None for m in ranked_all)
+    selection = _tiers(models)
     assert set(selection) == {"heavy", "balanced", "light", "free"}
     assert all(selection.values())
 
-    # Test pareto mode with skip_models
-    ranked_pareto = _rank(models, mode="pareto", skip_models={"beta-flash"})
-    assert all(m.id != "beta-flash" for m in ranked_pareto)
-    assert all(m.rank is not None for m in ranked_pareto)
-    assert [m.rank for m in ranked_pareto] == list(range(1, len(ranked_pareto) + 1))
-
-    # Test allowance mode with skips
-    ranked_allowance = _rank(models, mode="allowance", skip_models={"alpha-max"})
-    assert all(m.id != "alpha-max" for m in ranked_allowance)
-    assert all(m.rank is not None for m in ranked_allowance)
-    assert [m.rank for m in ranked_allowance] == list(range(1, len(ranked_allowance) + 1))
-    allowance_tiers = {m.tier for m in ranked_allowance if m.tier is not None}
-    assert "free" in allowance_tiers
-    assert any(m.tier is None for m in ranked_allowance)
-    # Remaining active models (e.g. preview) must be included and sorted by id
-    assert any(m.id == "omega-preview" for m in ranked_allowance)
+    ranked_skipped = _rank(models, skip_models={"alpha-max"})
+    assert all(m.id != "alpha-max" for m in ranked_skipped)
+    assert all(m.rank is not None for m in ranked_skipped)
+    assert [m.rank for m in ranked_skipped] == list(range(1, len(ranked_skipped) + 1))
+    skipped_tiers = {m.tier for m in ranked_skipped if m.tier is not None}
+    assert "free" in skipped_tiers
+    assert any(m.tier is None for m in ranked_skipped)
+    # Remaining active models, including previews, stay in the Pareto ranking.
+    assert any(m.id == "omega-preview" for m in ranked_skipped)
 
 
-def test_allowance_rank_json_includes_effective_quality():
+def test_rank_json_includes_effective_quality():
     model = NormalizedModel(
         id="benchmarked",
         aa_iq=80.0,
@@ -847,20 +594,10 @@ def test_allowance_rank_json_includes_effective_quality():
         monthly_allowance=15.0,
         cost=TokenCost(output=1.0),
     )
-    criteria = SelectionCriteria(mode="allowance", profile="coding", weights=(0.2, 0.8))
+    criteria = SelectionCriteria(profile="coding", weights=(0.2, 0.8))
     (item,) = json.loads(format_rank_json(rank_catalog([model], criteria)))
 
     assert item["effective_quality"] == 88.0
-
-
-def test_allocate_tiers_unified():
-    models = _get_fixture_models()
-    for idx, m in enumerate(models):
-        m.aa_iq = 50.0 - idx
-    res_p = _tiers(models, mode="pareto")
-    assert set(res_p.keys()) == {"heavy", "balanced", "light", "free"}
-    res_a = _tiers(models, mode="allowance")
-    assert set(res_a.keys()) == {"heavy", "balanced", "light", "free"}
 
 
 def test_model_roundtripping_and_allowance_normalization():
@@ -905,16 +642,9 @@ def test_min_context_filtering():
     for idx, m in enumerate(models):
         m.aa_iq = 50.0 - idx
 
-    # Test min_context filter in allowance mode
+    # Test min_context filter in tier selection
     tiers_min_ctx = _tiers(models, min_context=500000)
     for model_id in tiers_min_ctx.values():
-        if model_id:
-            m = next(x for x in models if x.full_id == model_id)
-            assert m.limit.context >= 500000
-
-    # Test min_context filter in pareto mode
-    tiers_pareto_min_ctx = _tiers_pareto(models, min_context=500000)
-    for model_id in tiers_pareto_min_ctx.values():
         if model_id:
             m = next(x for x in models if x.full_id == model_id)
             assert m.limit.context >= 500000
@@ -995,42 +725,15 @@ def test_workload_profiles():
         for x, m in zip(evaluated_coding, models, strict=True)
     )
 
-    tiers_coding = _tiers_pareto(models, profile="coding")
+    tiers_coding = _tiers(models, profile="coding")
     assert set(tiers_coding.keys()) == {"heavy", "balanced", "light", "free"}
 
-    ranked_fast = _rank(models, mode="pareto", profile="fast")
+    ranked_fast = _rank(models, profile="fast")
     assert len(ranked_fast) > 0
 
 
-def test_fisher_jenks_tie_breaking_deterministic():
-    # 4 models with identical quality / val_fn
-    m_base = make_model("mod-a", aa_iq=50.0, release_date="2026-09-01", context=500000)
-    m_newer = make_model(
-        "mod-b",
-        aa_iq=50.0,
-        release_date="2026-09-02",  # Newer release date -> 1st
-        context=100000,
-    )
-    m_larger_ctx = make_model(
-        "mod-c",
-        aa_iq=50.0,
-        release_date="2026-09-01",
-        context=1000000,  # Larger context -> 2nd
-    )
-    m_tied_id = make_model(
-        "mod-z",
-        aa_iq=50.0,
-        release_date="2026-09-01",
-        context=500000,  # Same as mod-a, but id 'mod-z' > 'mod-a' -> 4th
-    )
-
-    c1, c2, c3 = fisher_jenks_3_clusters([m_base, m_tied_id, m_larger_ctx, m_newer])
-    all_clustered = [m.id for m in c1 + c2 + c3]
-    assert all_clustered == ["mod-b", "mod-c", "mod-a", "mod-z"]
-
-
 def test_pick_best_tie_breaking_deterministic():
-    # Models tied on pareto, bpe, burn, speed -> break ties via tie_break_key
+    # Models tied on Pareto, BPE, burn, and speed use the deterministic recency key.
     m1 = make_model(
         "model-ctx-low",
         aa_iq=90.0,
@@ -1085,17 +788,11 @@ def test_pick_best_tie_breaking_deterministic():
     )
     m_free = make_model("free-tier-mod")
 
-    with (
-        patch(
-            "opencode_go_model_optimizer.engine.tiers.evaluate_pareto",
-            side_effect=lambda models, **kwargs: models,
-        ),
-        patch(
-            "opencode_go_model_optimizer.engine.tiers.fisher_jenks_3_clusters",
-            return_value=([m1, m3, m_no_burn, m2], [], []),
-        ),
+    with patch(
+        "opencode_go_model_optimizer.engine.tiers.evaluate_pareto",
+        side_effect=lambda models, **kwargs: models,
     ):
-        res = _tiers_pareto([m1, m3, m_no_burn, m2, m_free])
+        res = _tiers([m1, m3, m_no_burn, m2, m_free])
         # Higher context wins (m2 beats m1), id ASC wins (m2 beats m3), burn 5.0 beats inf (m2 beats m_no_burn)
         assert res["heavy"] == "opencode-go/model-ctx-high"
 
@@ -1145,7 +842,7 @@ def test_rank_catalog_pareto_deterministic_tie_breaking():
         "opencode_go_model_optimizer.engine.tiers.evaluate_pareto",
         side_effect=lambda models, **kwargs: models,
     ):
-        ranked = _rank(models, mode="pareto")
+        ranked = _rank(models)
 
     ids = [m.id for m in ranked]
     # mod-tied-b (burn 10.0, 1M ctx) > mod-burn-valid/mod-tied-a (burn 10.0, 500k ctx / 0 ctx) > mod-burn-none (burn inf)
@@ -1230,7 +927,7 @@ def test_allocate_tiers_pareto_reuses_frontier_when_smaller_than_tiers():
     m_paid_other2 = make_model("m-paid-other2", monthly_allowance=60.0, output=10.0)
     m_free = make_model("m-free")
 
-    tiers = _tiers_pareto([m_heavy, m_paid_other1, m_paid_other2, m_free])
+    tiers = _tiers([m_heavy, m_paid_other1, m_paid_other2, m_free])
     assert set(tiers.keys()) == {"heavy", "balanced", "light", "free"}
     assert tiers["heavy"] == "opencode-go/m-heavy"
     assert tiers["balanced"] == "opencode-go/m-heavy"
@@ -1264,7 +961,7 @@ def test_pareto_light_tier_ignores_dominated_models():
         "opencode_go_model_optimizer.engine.tiers.evaluate_pareto",
         side_effect=lambda models, **kwargs: models,
     ):
-        tiers = _tiers_pareto([m_heavy, m_bal, m_light, m_dominated, m_free])
+        tiers = _tiers([m_heavy, m_bal, m_light, m_dominated, m_free])
 
     assert tiers["heavy"] == "opencode-go/m-heavy"
     # m-light has nearly the same quality as m-bal at a fifth of the burn, so it is both the
@@ -1299,16 +996,11 @@ def test_pareto_heavy_picks_value_winner_within_top_quality_band():
         "opencode_go_model_optimizer.engine.tiers.evaluate_pareto",
         side_effect=lambda models, **kwargs: models,
     ):
-        tiers = _tiers_pareto([m_max, m_heavy_value, m_mid, m_light, m_free])
+        tiers = _tiers([m_max, m_heavy_value, m_mid, m_light, m_free])
 
     assert tiers["heavy"] == "opencode-go/m-heavy-value"
     assert tiers["balanced"] == "opencode-go/m-mid"
     assert tiers["light"] == "opencode-go/m-light"
-
-
-def test_desc_str_key_sorts_strings_descending():
-    samples = ["", "2026", "2026-05", "2026-05-01", "2026-04-30", "2025-12-31", "abc", "ab"]
-    assert sorted(samples, key=_desc_str_key) == sorted(samples, reverse=True)
 
 
 def test_evaluate_pareto_nan_burn_handling():
@@ -1327,8 +1019,8 @@ def test_selection_and_ranking_do_not_mutate_inputs():
         m.aa_iq = 50.0 - idx
     before = [m.model_dump() for m in models]
 
-    selection = select_tiers(models, SelectionCriteria(mode="pareto", top_n=3))
-    ranked = _rank(models, mode="pareto")
+    selection = select_tiers(models, SelectionCriteria(top_n=3))
+    ranked = _rank(models)
 
     assert [m.model_dump() for m in models] == before
     assert any(m.bpe is not None for m in selection.models)
@@ -1352,7 +1044,7 @@ def test_rank_catalog_single_evaluate_pareto_call():
         "opencode_go_model_optimizer.engine.tiers.evaluate_pareto",
         side_effect=counted_eval,
     ):
-        ranked = _rank(models, mode="pareto")
+        ranked = _rank(models)
         assert len(ranked) > 0
         # Exactly 1 call, not 2
         assert call_count == 1
@@ -1392,10 +1084,10 @@ def test_output_token_and_cost_filtering():
     tiers_cost = _tiers(models, max_output_cost=5.0)
     assert "opencode-go/mod-high-cost" not in tiers_cost.values()
 
-    # In pareto mode
-    tiers_pareto = _tiers_pareto(models, min_output=8000, max_output_cost=5.0)
-    assert "opencode-go/mod-low-out" not in tiers_pareto.values()
-    assert "opencode-go/mod-high-cost" not in tiers_pareto.values()
+    # Combined output-token and cost filters
+    tiers_filtered = _tiers(models, min_output=8000, max_output_cost=5.0)
+    assert "opencode-go/mod-low-out" not in tiers_filtered.values()
+    assert "opencode-go/mod-high-cost" not in tiers_filtered.values()
 
     # In rank_catalog
     ranked = _rank(models, min_output=8000, max_output_cost=5.0)
@@ -1405,59 +1097,29 @@ def test_output_token_and_cost_filtering():
     assert "mod-compliant" in ranked_ids
 
 
-def test_allocate_tier_fallbacks_top_n_1():
+def test_candidate_chains_top_n_1():
     models = _get_fixture_models()
     # top_n=1 returns single-element lists
-    fallbacks_1 = _fallbacks(models, top_n=1, mode="allowance")
+    fallbacks_1 = _fallbacks(models, top_n=1)
     assert set(fallbacks_1.keys()) == {"heavy", "balanced", "light", "free"}
     for tier in ("heavy", "balanced", "light", "free"):
         assert len(fallbacks_1[tier]) <= 1
 
-    # top_n=0 returns single-element lists
-    fallbacks_0 = _fallbacks(models, top_n=0, mode="allowance")
+    # top_n=0 also returns primary-only lists
+    fallbacks_0 = _fallbacks(models, top_n=0)
     assert set(fallbacks_0.keys()) == {"heavy", "balanced", "light", "free"}
+    assert fallbacks_0 == fallbacks_1
 
 
-def test_allocate_tier_fallbacks_pareto_mode():
+def test_candidate_chains_pareto():
     models = _get_fixture_models()
     for idx, m in enumerate(models):
         m.aa_iq = 50.0 - idx
 
-    fallbacks = _fallbacks(models, top_n=3, mode="pareto")
+    fallbacks = _fallbacks(models, top_n=3)
     assert set(fallbacks.keys()) == {"heavy", "balanced", "light", "free"}
     assert len(fallbacks["heavy"]) <= 3
     assert len(fallbacks["free"]) >= 1
-
-    # When benchmarked pool is empty in pareto mode: fails by default, falls back only with allow_fallback
-    unbenchmarked = [
-        make_model("p1", monthly_allowance=50.0, output=1.0),
-        make_model("p2", monthly_allowance=40.0, output=1.0),
-        make_model("f1"),
-    ]
-    with pytest.raises(BenchmarksUnavailableError, match="--allow-fallback"):
-        select_tiers(unbenchmarked, SelectionCriteria(mode="pareto", top_n=2))
-
-    sel_fb = select_tiers(
-        unbenchmarked, SelectionCriteria(mode="pareto", top_n=2, allow_fallback=True)
-    )
-    assert sel_fb.method == "allowance"
-    assert sel_fb.fell_back is True
-    assert "opencode-go/f1" in sel_fb.candidates["free"]
-    assert len(sel_fb.candidates["heavy"]) <= 2
-
-
-def test_allocate_tier_fallbacks_allowance_mode():
-    models = _get_fixture_models()
-    fallbacks = _fallbacks(models, top_n=3, mode="allowance")
-    assert set(fallbacks.keys()) == {"heavy", "balanced", "light", "free"}
-    for tier in ("heavy", "balanced", "light", "free"):
-        assert len(fallbacks[tier]) <= 3
-
-    # Empty paid models in allowance mode
-    free_only = [make_model("f1")]
-    fb_free = _fallbacks(free_only, top_n=2, mode="allowance")
-    assert fb_free["heavy"] == []
-    assert fb_free["free"] == ["opencode-go/f1"]
 
 
 def test_allocate_tier_fallbacks_filters():
@@ -1467,6 +1129,7 @@ def test_allocate_tier_fallbacks_filters():
         output=2.0,
         context=100000,
         max_output=16000,
+        aa_iq=80.0,
     )
     m2 = make_model(
         "mod-2",
@@ -1474,6 +1137,7 @@ def test_allocate_tier_fallbacks_filters():
         output=30.0,  # High cost
         context=50000,
         max_output=16000,
+        aa_iq=70.0,
     )
     m3 = make_model(
         "mod-3",
@@ -1481,6 +1145,7 @@ def test_allocate_tier_fallbacks_filters():
         output=3.0,
         context=100000,
         max_output=2000,  # Low output
+        aa_iq=60.0,
     )
     m_free = make_model("mod-f", context=100000, max_output=16000)
 
@@ -1510,15 +1175,9 @@ def test_allocate_tier_fallbacks_top_n_truncation():
         )
         for i in range(1, 10)
     ]
-    # In pareto mode with top_n=2
-    fb_pareto = _fallbacks(free_models + paid_models, top_n=2, mode="pareto")
-    assert len(fb_pareto["free"]) == 2
-    assert len(fb_pareto["heavy"]) == 2
-
-    # In allowance mode with top_n=2
-    fb_allowance = _fallbacks(free_models + paid_models, top_n=2, mode="allowance")
-    assert len(fb_allowance["free"]) == 2
-    assert len(fb_allowance["heavy"]) == 2
+    fallbacks = _fallbacks(free_models + paid_models, top_n=2)
+    assert len(fallbacks["free"]) == 2
+    assert len(fallbacks["heavy"]) == 2
 
 
 def test_custom_token_mix_and_quality_weights():
@@ -1572,11 +1231,8 @@ def test_max_burn_filtering_across_allocators():
     assert compute_quota_burn_pct(low) < 1.0
     assert compute_quota_burn_pct(high) > 1.0
 
-    allowance = _tiers(_burn_models(), max_burn=1.0)
-    assert high.full_id not in allowance.values()
-
-    pareto = _tiers_pareto(_burn_models(), max_burn=1.0)
-    assert high.full_id not in pareto.values()
+    tiers = _tiers(_burn_models(), max_burn=1.0)
+    assert high.full_id not in tiers.values()
 
     ranked = _rank(_burn_models(), max_burn=1.0)
     assert [m.id for m in ranked] == ["low-burn"]
@@ -1591,7 +1247,6 @@ def test_token_mix_and_weights_flow_through_pareto():
     low, high = _burn_models()
     ranked = _rank(
         [low, high],
-        mode="pareto",
         token_mix=(1000, 0, 100),
         weights=(0.5, 0.5),
         max_burn=5.0,
@@ -1602,43 +1257,23 @@ def test_token_mix_and_weights_flow_through_pareto():
     assert ranked[0].effective_quality == 50.0
 
 
-def test_tier_selection_clusters_and_allocate_efficiency():
-    from opencode_go_model_optimizer.engine.tiers import (
-        SelectionCriteria,
-        TierSelection,
-        _allocate_allowance,
-        select_tiers,
-    )
+def test_tier_selection_defaults_and_rankings():
+    selection = TierSelection(primary={"free": "f"}, candidates={"free": ["f"]}, models=[])
+    assert selection.tier_rankings == {}
+    assert selection.excluded == []
 
-    # 1. TierSelection default field
-    ts = TierSelection(primary={"free": "f"}, candidates={"free": ["f"]}, models=[])
-    assert ts.clusters == {}
-    assert ts.excluded == []
-
-    # 2. select_tiers returns clusters populated
-    m1 = make_model("p1", output=10.0, monthly_allowance=100.0)
-    m2 = make_model("p2", output=5.0, monthly_allowance=50.0)
-    m3 = make_model("p3", output=1.0, monthly_allowance=20.0)
+    m1 = make_model("p1", output=10.0, monthly_allowance=100.0, aa_iq=90.0)
+    m2 = make_model("p2", output=5.0, monthly_allowance=50.0, aa_iq=70.0)
+    m3 = make_model("p3", output=1.0, monthly_allowance=20.0, aa_iq=50.0)
     m_free = make_model("free1")
-    pool = [m1, m2, m3, m_free]
-    sel = select_tiers(pool, SelectionCriteria(mode="allowance"))
-    assert "heavy" in sel.clusters
-    assert "balanced" in sel.clusters
-    assert "light" in sel.clusters
+    result = select_tiers([m1, m2, m3, m_free], SelectionCriteria())
 
-    # 3. _allocate_allowance with precomputed ranked models
-    free_ranked = [m_free]
-    paid_ranked = [m1, m2, m3]
-    selected, full_clusters, ret_free, ret_paid = _allocate_allowance(
-        pool,
-        SelectionCriteria(mode="allowance"),
-        free_ranked=free_ranked,
-        paid_ranked=paid_ranked,
-    )
-    assert "heavy" in full_clusters
-    assert ret_free is free_ranked
-    assert ret_paid is paid_ranked
-    assert selected["free"] == m_free.full_id
+    assert set(result.tier_rankings) == {"heavy", "balanced", "light"}
+    for tier, ranking in result.tier_rankings.items():
+        assert ranking
+        assert ranking[0].full_id == result.primary[tier]
+        assert all(model in result.models for model in ranking)
+    assert result.primary["free"] == m_free.full_id
 
 
 def test_profile_specs_sync_and_exports():
@@ -1676,7 +1311,7 @@ def test_model_burn_handles_none_and_numeric():
     assert model_burn(NormalizedModel(id="num-burn", composite_burn_pct=12.5)) == 12.5
 
 
-def test_pareto_cluster_and_rank_tie_breaking_preserved():
+def test_tier_ranking_and_catalog_tie_breaking():
     def frontier_model(
         mid: str,
         *,
@@ -1710,8 +1345,8 @@ def test_pareto_cluster_and_rank_tie_breaking_preserved():
         "opencode_go_model_optimizer.engine.tiers.evaluate_pareto",
         side_effect=lambda models, **kwargs: models,
     ):
-        heavy_sel = select_tiers([h_newer, h_fast], SelectionCriteria(mode="pareto", top_n=2))
-    assert [m.id for m in heavy_sel.clusters["heavy"]] == ["h-fast", "h-newer"]
+        heavy_sel = select_tiers([h_newer, h_fast], SelectionCriteria(top_n=2))
+    assert [m.id for m in heavy_sel.tier_rankings["heavy"]] == ["h-fast", "h-newer"]
     assert heavy_sel.primary["heavy"] == "opencode-go/h-fast"
 
     # Balanced tier tie-break: does NOT include speed_tps, so newer release_date wins over speed
@@ -1729,8 +1364,8 @@ def test_pareto_cluster_and_rank_tie_breaking_preserved():
         "opencode_go_model_optimizer.engine.tiers.evaluate_pareto",
         side_effect=lambda models, **kwargs: models,
     ):
-        bal_sel = select_tiers([b_top, b_fast, b_newer], SelectionCriteria(mode="pareto", top_n=3))
-    assert [m.id for m in bal_sel.clusters["balanced"][:2]] == ["b-newer", "b-fast"]
+        bal_sel = select_tiers([b_top, b_fast, b_newer], SelectionCriteria(top_n=3))
+    assert [m.id for m in bal_sel.tier_rankings["balanced"][:2]] == ["b-newer", "b-fast"]
     assert bal_sel.primary["balanced"] == "opencode-go/b-newer"
 
     # Light tier tie-break: burn asc first, then speed_tps desc before release_date
@@ -1747,10 +1382,8 @@ def test_pareto_cluster_and_rank_tie_breaking_preserved():
         "opencode_go_model_optimizer.engine.tiers.evaluate_pareto",
         side_effect=lambda models, **kwargs: models,
     ):
-        light_sel = select_tiers(
-            [l_tied_newer, l_tied_fast, l_cheapest], SelectionCriteria(mode="pareto")
-        )
-    assert [m.id for m in light_sel.clusters["light"]] == [
+        light_sel = select_tiers([l_tied_newer, l_tied_fast, l_cheapest], SelectionCriteria())
+    assert [m.id for m in light_sel.tier_rankings["light"]] == [
         "l-cheap",
         "l-tied-fast",
         "l-tied-newer",
@@ -1771,8 +1404,8 @@ def test_pareto_cluster_and_rank_tie_breaking_preserved():
         "opencode_go_model_optimizer.engine.tiers.evaluate_pareto",
         side_effect=lambda models, **kwargs: models,
     ):
-        sel = select_tiers(pool, SelectionCriteria(mode="pareto", top_n=3))
-        ranked = rank_catalog(pool, SelectionCriteria(mode="pareto"))
+        sel = select_tiers(pool, SelectionCriteria(top_n=3))
+        ranked = rank_catalog(pool, SelectionCriteria())
 
     # heavy_pool has only m_anchor, so remaining candidates come from general_paid (speed_tps wins)
     assert sel.candidates["heavy"] == [
@@ -1784,39 +1417,53 @@ def test_pareto_cluster_and_rank_tie_breaking_preserved():
     assert [m.id for m in ranked] == ["m-anchor", "m-sub-newer", "m-sub-fast"]
 
 
-def test_resolve_calculation_method_and_opt_in_fallback():
-    paid_no_bm = [make_model("p1", monthly_allowance=50.0, output=1.0)]
-    paid_bm = [make_model("p1", monthly_allowance=50.0, output=1.0, aa_iq=80.0)]
+@pytest.mark.parametrize("allocator", [select_tiers, rank_catalog], ids=["select", "rank"])
+def test_missing_paid_aa_is_a_hard_failure(allocator):
+    models = [
+        make_model("unbenchmarked-paid", monthly_allowance=50.0, output=1.0),
+        make_model("free-with-aa", aa_iq=99.0),
+    ]
 
-    assert resolve_calculation_method(paid_no_bm, SelectionCriteria(mode="allowance")) == (
-        "allowance",
-        False,
-    )
-    assert resolve_calculation_method(paid_bm, SelectionCriteria(mode="pareto")) == (
-        "pareto",
-        False,
-    )
-    assert resolve_calculation_method(
-        paid_no_bm, SelectionCriteria(mode="pareto", allow_fallback=True)
-    ) == ("allowance", True)
+    with pytest.raises(
+        BenchmarksUnavailableError, match="no eligible paid models have benchmark data"
+    ):
+        allocator(models, SelectionCriteria(top_n=2))
 
-    with pytest.raises(BenchmarksUnavailableError, match="HTTP 429"):
-        resolve_calculation_method(
-            paid_no_bm, SelectionCriteria(mode="pareto"), benchmark_error="HTTP 429"
-        )
-    with pytest.raises(ValueError, match="unknown mode"):
-        resolve_calculation_method(paid_no_bm, SelectionCriteria(mode="bogus"))
 
-    with pytest.raises(BenchmarksUnavailableError):
-        rank_catalog_with_method(paid_no_bm, SelectionCriteria(mode="pareto"))
+@pytest.mark.parametrize("allocator", [select_tiers, rank_catalog], ids=["select", "rank"])
+@pytest.mark.parametrize(
+    "scenario",
+    ["skipped", "privacy", "context", "deprecated", "non-chat"],
+)
+def test_ineligible_paid_aa_is_a_hard_failure(allocator, scenario):
+    overrides = {
+        "aa_iq": 80.0,
+        "monthly_allowance": 50.0,
+        "output": 1.0,
+        "context": 100000,
+    }
+    criteria = SelectionCriteria()
+    if scenario == "skipped":
+        criteria = SelectionCriteria(skip_models={"benchmarked"})
+    elif scenario == "privacy":
+        overrides["privacy"] = Privacy(trains_on_data=True)
+    elif scenario == "context":
+        criteria = SelectionCriteria(min_context=200000)
+    elif scenario == "deprecated":
+        overrides["status"] = "deprecated"
+    else:
+        overrides["model_type"] = "embedding"
 
-    ranked, method, fell_back = rank_catalog_with_method(
-        paid_no_bm, SelectionCriteria(mode="pareto", allow_fallback=True)
-    )
-    assert method == "allowance"
-    assert fell_back is True
+    with pytest.raises(BenchmarksUnavailableError, match="no eligible paid models"):
+        allocator([make_model("benchmarked", **overrides)], criteria)
+
+
+def test_coding_only_paid_benchmark_satisfies_aa_requirement():
+    model = make_model("coding-only", aa_coding=85.0, monthly_allowance=15.0, output=1.0)
+
+    selection = select_tiers([model], SelectionCriteria())
+    ranked = rank_catalog([model], SelectionCriteria())
+
+    assert selection.primary["heavy"] == "opencode-go/coding-only"
     assert ranked[0].tier == "heavy"
-
-    sel_pareto = select_tiers(paid_bm, SelectionCriteria(mode="pareto"))
-    assert sel_pareto.method == "pareto"
-    assert sel_pareto.fell_back is False
+    assert ranked[0].effective_quality == 85.0
