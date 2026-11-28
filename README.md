@@ -94,7 +94,7 @@ Rather than proprietary or vendor-specific labels, models are classified into st
 - **`heavy`**: High-compute, complex tasks and deep reasoning.
 - **`balanced`**: High-capability, cost-effective daily workhorse.
 - **`light`**: High-throughput, low-latency, lightweight models.
-- **`free`**: Active zero-cost models (promos, contributor tiers, or unmetered).
+- **`free`**: Active chat models whose published prices are all 0 and which publish no monthly allowance.
 
 Consumers (such as agent orchestrators, developer tools, CI workflows, or configuration managers) map these standard tiers to their own internal configs.
 
@@ -115,7 +115,7 @@ flowchart TD
     CALC_VAL --> T_BALANCED["balanced: Top value with quality >= 60% of best frontier quality"]
     CALC_VAL --> T_LIGHT["light: Lowest quota burn on Pareto frontier"]
 
-    START --> ELIG_FREE["Filter Zero-Cost & Contributor Endpoints"]
+    START --> ELIG_FREE["Filter Published-Free Endpoints"]
     ELIG_FREE --> T_FREE["free: Newest eligible release date, then largest context, then id"]
 
     T_HEAVY --> TIERS["Final Tier Selections (heavy, balanced, light, free)"]
@@ -162,21 +162,23 @@ xychart-beta
 - **Heavy band** (quality ≥ 90% of best frontier quality): heavy pick is the top-value model meeting or exceeding the 90% capability threshold.
 - **Balanced band** (quality ≥ 60% of best frontier quality): balanced pick is the top-value model meeting or exceeding the 60% capability threshold.
 - **Light**: lowest-burn frontier model.
-- **Free**: newest eligible zero-cost model.
+- **Free**: newest eligible model whose published prices are all 0 and which publishes no allowance.
 
 OpenCode's catalogue IDs prioritize exact release matching (e.g., matching version tags or specific release dates/numbers in Artificial Analysis data) to ensure the correct benchmark score is used.
 
 #### How the free tier is chosen
 
-The free tier uses the same filtered pool as the paid tiers, so privacy/region, context, output, output-cost, quota-burn and `--skip` filters all apply. A model is eligible when it is active and either zero-cost or a contributor model with unlimited/zero-cost output. With OpenCode Go defaults, free models that train are blocked; pass `--allow-free-training` to include them. `--require-zdr` / `--max-retention-days` apply as usual.
+Every model is classified from published catalogue data only: active chat models with all published prices at 0 and no monthly allowance are free; priced models with a published allowance for the active plan are paid. A missing or unparseable price is unknown (never zero) and the model is dropped as `price not published`. Priced models without an allowance for the active plan are dropped as `no published allowance for plan X`; unlimited allowances and zero prices combined with an allowance are dropped as catalogue inconsistencies. Status, model type, price and allowance checks run before privacy filters. The free tier uses the same filtered pool as the paid tiers, so privacy/region, context, output, output-cost, quota-burn and `--skip` filters also apply. With OpenCode Go defaults, free models that train are blocked; pass `--allow-free-training` to include them. `--require-zdr` / `--max-retention-days` apply as usual.
+
+Every dropped model and its reason appears in `select --explain --format json` under `excluded`, in the published `models.json`, and in the all-models table on the data page.
 
 Eligible free models are ranked by release date (newest first), then context window (largest), then model id. `--prefer free=<model>` overrides the pick.
 
 Live example selections across privacy and training flag combinations are rendered dynamically on the GitHub Pages site under **Live Pareto Analysis & Plans**.
 
-#### Contributor vs. training
+#### Pricing class vs. training
 
-**Contributor is a pricing tier, not a privacy rule.** It is inferred from the model id/name (for example `Model Contributor Free` or `Model Contributor Paid`). A contributor model is discounted or free in exchange for permission to use your data, which is why it usually also has `trains_on_data=true`. There is no separate contributor filter; contributor models are enabled or blocked by the training flags below.
+Pricing class comes from published prices and allowances, never from an id/name suffix such as `-contributor`. Training is a separate published Go flag.
 
 **Training is the privacy control.** Two independent toggles, both off by default:
 
@@ -201,7 +203,7 @@ flowchart TD
     ALLOW_PAID -- "No (default)" --> EXCLUDE
     ALLOW_PAID -- "Yes" --> CHK_ZDR
 
-    PRICING_TYPE -- "Free / Contributor" --> ALLOW_FREE{"--allow-free-training?"}
+    PRICING_TYPE -- "Free" --> ALLOW_FREE{"--allow-free-training?"}
     ALLOW_FREE -- "No (default)" --> EXCLUDE
     ALLOW_FREE -- "Yes" --> CHK_ZDR
 
@@ -218,10 +220,10 @@ flowchart TD
 
 Examples:
 
-- `model-contributor-free`: contributor, free, trains → `--allow-free-training`.
-- `model-contributor-paid`: contributor, paid, trains → `--allow-paid-training`.
-- `model-global-free`: not contributor, free, no training, ZDR → `--allow-global-region`.
-- `model-default-free`: not contributor, free, no training → eligible by default.
+- A model with all published prices at 0, no allowance and `trains_on_data=true` → `--allow-free-training`.
+- A priced model with an allowance, `trains_on_data=true` → `--allow-paid-training`.
+- A free model that requires Global regions → `--allow-global-region`.
+- A free model with no training and no region requirement → eligible by default.
 
 **Preview/experimental** models are included by default. The `is_preview` flag remains for display/filtering, but it does not prevent selection.
 
@@ -348,12 +350,12 @@ uvx opencode-go-model-optimizer select --format json
   catalogue. `go.limited_regions` is recorded as advisory (regional availability is not the
   same as the workspace Global setting). The docs PRIVACY table supplies retention days and
   agreement notes, and explicit docs text supplies the Global-region requirement. Request
-  estimates use `go.requests` when the API publishes it; otherwise the console's current
-  per-model token profiles are scraped from its JS bundle (cached in the snapshot) and
+  estimates use the console's current per-model token profiles scraped from its JS bundle
+  (cached in the snapshot) and
   applied only to the models the API returned. models.dev metadata is read from its
   `opencode-go` provider only. Ingest problems (no per-plan usage at all, a paid model
-  without published usage for the plan, a model that publishes an allowance but no token
-  prices, unreachable console profiles, an AA key that returned no benchmarks) are stored
+  without a published allowance for the plan, a zero-priced model with an allowance, an
+  unpublished price, unreachable console profiles, an AA key that returned no benchmarks) are stored
   in the snapshot's `warnings` list and printed to stderr; they never fail the fetch.
 
 ### Publishing workflow
@@ -443,7 +445,7 @@ The filter and optimization flags below apply to both `select` and `rank`. Flags
 - **`--max-burn <pct>`**: Enforce a maximum monthly quota burn percentage per 1,000 standardized turns (e.g. `--max-burn 2.5`). Useful because raw token price does not account for each model's monthly allowance.
 - **`--burn-basis {auto,tokens,estimate}`**: Where quota burn (% of the monthly allowance per 1,000 requests) comes from; it drives `--max-burn`, Pareto/BPE scoring, `--explain` and `rank` (default: `auto`).
   - `tokens`: synthesise it from a token mix (750 in / 60k cached / 250 out, or the `--profile`/`--tokens` mix) times model price, divided by the allowance.
-  - `estimate`: use the console-style request estimate for the active plan. If the API publishes `go.requests`, that value is authoritative for the Go plan. Otherwise the console's per-model token profile (input/cached/output tokens), scraped from its JS bundle, is applied to the API model's token prices; requests per 5 hours are 20% of the monthly allowance divided by that cost, matching the `Est. requests / 5 hr` column on the Go console. Weekly and monthly counts use the docs' 50% and 100% windows. Burn is `1000 / requests_per_month * 100`, scaled by the model's effective price multiplier (`--price-basis`). A model with no estimate falls back to `tokens`.
+  - `estimate`: use the console-style request estimate for the active plan. The console's per-model token profile (input/cached/output tokens), scraped from its JS bundle, is applied to the API model's token prices; requests per 5 hours are 20% of the monthly allowance divided by that cost, matching the `Est. requests / 5 hr` column on the Go console. Weekly and monthly counts use the docs' 50% and 100% windows. Burn is `1000 / requests_per_month * 100`, scaled by the model's effective price multiplier (`--price-basis`). A model with no estimate falls back to `tokens`.
   - `auto`: `estimate` unless you pass `--tokens` or a non-`general` `--profile`; those imply you want your own synthetic workload, so `tokens` is used.
 
   `select --explain` reports `requests_per_5h`, `requests_per_month` and `burn_basis_used`; `rank` shows `requests_per_month` in JSON and a `Req/month` table column. Estimates are stored per plan (`request_estimates`: `go`, `go-plus`, `go-teams`); `diff` reports their changes under pricing changes.

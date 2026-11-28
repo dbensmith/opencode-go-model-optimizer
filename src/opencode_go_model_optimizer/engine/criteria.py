@@ -3,10 +3,7 @@
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from opencode_go_model_optimizer.ingest.models import (
-    NormalizedModel,
-    is_incomplete_free_model,
-)
+from opencode_go_model_optimizer.ingest.models import NormalizedModel, classify_catalog_model
 
 
 @dataclass(frozen=True)
@@ -38,13 +35,7 @@ class SelectionCriteria:
     # auto (estimate unless --tokens or a non-general profile asks for the synthetic model).
     burn_basis: str = "auto"
     at: datetime | None = None  # reference UTC time; None = current time
-
-
-def _is_free_candidate(m: NormalizedModel) -> bool:
-    """Whether a model is in the free pool for the purpose of the training toggles."""
-    return m.is_zero_cost or (
-        m.is_contributor and (m.monthly_allowance == float("inf") or m.cost.output == 0)
-    )
+    plan: str = "go"  # active plan used for published allowance lookups
 
 
 def has_benchmark_data(m: NormalizedModel) -> bool:
@@ -52,19 +43,14 @@ def has_benchmark_data(m: NormalizedModel) -> bool:
     return m.aa_iq is not None or m.aa_coding is not None
 
 
-def catalogue_eligibility_reason(m: NormalizedModel, *, require_chat: bool) -> str | None:
-    """Return the first status, model-type, or incomplete-catalogue exclusion reason."""
-    if m.status != "active":
-        return f"status is {m.status!r} (not active)"
-    if require_chat and m.model_type != "chat":
-        return f"not a text model (type {m.model_type!r})"
-    if is_incomplete_free_model(m):
-        return "zero-priced but publishes a monthly allowance (incomplete catalogue data)"
-    return None
+def catalogue_eligibility_reason(m: NormalizedModel, *, plan: str) -> str | None:
+    """Return why published catalogue data excludes a model, or None when classified."""
+    kind, reason = classify_catalog_model(m, plan)
+    return reason if kind == "dropped" else None
 
 
 def privacy_reason(m: NormalizedModel, c: SelectionCriteria) -> str | None:
-    """Return why privacy criteria exclude a model."""
+    """Return why privacy criteria exclude a model (applied after catalogue checks)."""
     p = m.privacy
     if p is None:
         if c.require_zdr or c.max_retention_days is not None:
@@ -73,10 +59,10 @@ def privacy_reason(m: NormalizedModel, c: SelectionCriteria) -> str | None:
     if p.requires_global_region and not c.allow_global_region:
         return "requires Global workspace region (enable --allow-global-region)"
     if p.trains_on_data:
-        if _is_free_candidate(m):
-            if not c.allow_free_training:
-                return "free model trains on request data (enable --allow-free-training)"
-        elif not c.allow_paid_training:
+        free = classify_catalog_model(m, c.plan)[0] == "free"
+        if free and not c.allow_free_training:
+            return "free model trains on request data (enable --allow-free-training)"
+        if not free and not c.allow_paid_training:
             return "paid model trains on request data (enable --allow-paid-training)"
     if (c.require_zdr and p.zdr is not True) or (
         c.max_retention_days is not None
@@ -91,20 +77,20 @@ def passes_privacy(m: NormalizedModel, c: SelectionCriteria) -> bool:
     return privacy_reason(m, c) is None
 
 
-def is_eligible_free(m: NormalizedModel) -> bool:
-    """Return whether a model belongs in the zero-cost free-tier pool."""
-    return catalogue_eligibility_reason(m, require_chat=False) is None and _is_free_candidate(m)
+def is_eligible_free(m: NormalizedModel, plan: str = "go") -> bool:
+    """Return whether published prices and allowances put a model in the free pool."""
+    return classify_catalog_model(m, plan)[0] == "free"
 
 
 def exclusion_reasons(m: NormalizedModel, c: SelectionCriteria) -> list[str]:
-    """Why a model cannot take a paid or free tier slot under Pareto ranking."""
-    reason = catalogue_eligibility_reason(m, require_chat=True)
-    if reason is not None:
+    """Why a model cannot take a paid or free tier slot, with the drop reason first."""
+    kind, reason = classify_catalog_model(m, c.plan)
+    if kind == "dropped":
         return [reason]
-    reason = privacy_reason(m, c)
-    if reason is not None:
-        return [reason]
-    if is_eligible_free(m):
+    privacy = privacy_reason(m, c)
+    if privacy is not None:
+        return [privacy]
+    if kind == "free":
         return []
     return (
         [] if has_benchmark_data(m) else ["no Artificial Analysis benchmark for Pareto paid tiers"]

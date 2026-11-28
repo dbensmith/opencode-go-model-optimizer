@@ -5,6 +5,7 @@ import math
 import os
 import sys
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import NamedTuple
@@ -356,7 +357,8 @@ def _prepare_selection_context(
     snap = loaded.snapshot
     plan = effective_plan(snap.plan, args.plan, snap.models)
     models = plan_models(snap.models, plan)
-    return loaded, models, plan, _criteria_from_args(args)
+    criteria = replace(_criteria_from_args(args), plan=plan)
+    return loaded, models, plan, criteria
 
 
 def handle_select(args: argparse.Namespace) -> int:

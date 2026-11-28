@@ -43,7 +43,7 @@ def test_warning_when_catalogue_has_no_plan_usage():
 
 def test_warning_lists_paid_models_without_usage_for_the_plan():
     priced = make_model("priced", name="Priced", output=1.0, plan_allowances={"go": 15.0})
-    missing = make_model("missing-usage", name="Missing", output=1.0)
+    missing = make_model("missing-usage", name="Missing", output=1.0, plan_allowances={})
     partial = make_model(
         "plus-only",
         name="PlusOnly",
@@ -51,7 +51,7 @@ def test_warning_lists_paid_models_without_usage_for_the_plan():
         plan_allowances={"go-plus": 60.0},
     )
     snap = create_snapshot([priced, missing, partial], plan="go")
-    warning = next(w for w in snap.warnings if "no go.monthly_usage for plan go" in w)
+    warning = next(w for w in snap.warnings if "no published allowance for plan go" in w)
     assert "missing-usage" in warning and "plus-only" in warning
     assert "priced" not in warning
 
@@ -59,9 +59,9 @@ def test_warning_lists_paid_models_without_usage_for_the_plan():
 def test_warning_for_zero_priced_model_with_allowance():
     odd = make_model("odd", name="Odd", plan_allowances={"go": 15.0})
     snap = create_snapshot([odd], plan="go")
-    warning = next(w for w in snap.warnings if "catalogue anomaly" in w)
+    warning = next(w for w in snap.warnings if "catalogue inconsistency" in w)
     assert "odd" in warning
-    assert not any("no go.monthly_usage" in w for w in snap.warnings)
+    assert not any("no published allowance" in w for w in snap.warnings)
 
 
 def test_models_dev_scoped_to_opencode_go():

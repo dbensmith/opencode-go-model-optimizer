@@ -19,18 +19,13 @@ def ensure_utc(dt: datetime) -> datetime:
     return dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt.astimezone(UTC)
 
 
-def publishes_monthly_allowance(allowances: dict[str, float]) -> bool:
-    """Return whether any plan publishes a finite, positive monthly allowance."""
-    return any(math.isfinite(value) and value > 0 for value in allowances.values())
-
-
 class TokenCost(BaseModel):
-    """Token pricing in USD per 1M tokens."""
+    """Token pricing in USD per 1M tokens; None means the price is not published."""
 
-    input: float = 0.0
-    output: float = 0.0
-    cache_read: float = 0.0
-    cache_write: float = 0.0
+    input: float | None = None
+    output: float | None = None
+    cache_read: float | None = None
+    cache_write: float | None = None
 
 
 class PriceMultiplier(BaseModel):
@@ -96,7 +91,6 @@ class NormalizedModel(BaseModel):
     plan_allowances: dict[str, float] = Field(default_factory=dict)
     multipliers: list[PriceMultiplier] = Field(default_factory=list)
     privacy: Privacy | None = None
-    go_requests: float | None = None  # API `go.requests` (5-hour count) when published
     request_estimates: dict[str, RequestEstimate] = Field(default_factory=dict)
 
     # Artificial Analysis benchmark metrics used by Pareto ranking
@@ -104,9 +98,8 @@ class NormalizedModel(BaseModel):
     aa_coding: float | None = None
     speed_tps: float | None = None
 
-    # Classification flags
+    # Classification flags (derived only from published data)
     is_preview: bool = False
-    is_contributor: bool = False
     is_zero_cost: bool = False
 
     # Assigned tier: "heavy", "balanced", "light", "free"
@@ -173,23 +166,20 @@ class NormalizedModel(BaseModel):
         return {k: serialize_inf_float(v) for k, v in value.items()}  # type: ignore[misc]
 
     def _update_classification_flags(self) -> None:
-        """Derive classification flags based on cost and naming."""
+        """Derive flags from published data only (never from an id/name suffix)."""
         id_lower = self.id.lower()
         name_lower = self.name.lower()
+        self.is_preview = any(
+            token in text
+            for token in ("preview", "experimental")
+            for text in (id_lower, name_lower)
+        )
+        published = [p for p in self.published_prices() if p is not None]
+        self.is_zero_cost = bool(published) and all(price == 0 for price in published)
 
-        if (
-            "preview" in id_lower
-            or "preview" in name_lower
-            or "experimental" in id_lower
-            or "experimental" in name_lower
-        ):
-            self.is_preview = True
-
-        if "contributor" in id_lower or "contributor" in name_lower:
-            self.is_contributor = True
-
-        if self.cost.input == 0.0 and self.cost.output == 0.0:
-            self.is_zero_cost = True
+    def published_prices(self) -> tuple[float | None, ...]:
+        """Return the catalogue's published token prices (unpublished fields are None)."""
+        return (self.cost.input, self.cost.output, self.cost.cache_read, self.cost.cache_write)
 
     def model_post_init(self, context: Any, /) -> None:
         """Derive helper flags and identifiers if not already set."""
@@ -202,9 +192,33 @@ class NormalizedModel(BaseModel):
         self._update_classification_flags()
 
 
-def is_incomplete_free_model(m: NormalizedModel) -> bool:
-    """Return True when a zero-cost model publishes a finite positive monthly allowance."""
-    return m.is_zero_cost and publishes_monthly_allowance(m.plan_allowances)
+def classify_catalog_model(m: NormalizedModel, plan: str) -> tuple[str, str]:
+    """Classify a model from published catalogue data only.
+
+    Returns ``(kind, reason)`` where kind is ``free``, ``paid`` or ``dropped``. Unpublished
+    prices are unknown (never zero), and no free/allowance signal is inferred from the id.
+    """
+    if m.status != "active":
+        return "dropped", f"status is {m.status!r} (not active)"
+    if m.model_type != "chat":
+        return "dropped", f"not a text model (type {m.model_type!r})"
+    required = (m.cost.input, m.cost.output, m.cost.cache_read)
+    published = [price for price in m.published_prices() if price is not None]
+    if any(price is None for price in required) or any(price < 0 for price in published):
+        return "dropped", "price not published"
+    allowance = m.plan_allowances.get(plan)
+    if allowance is None:
+        # ``apply_plan`` copies the published allowance for the active plan here.
+        allowance = m.monthly_allowance
+    if all(price == 0 for price in published):
+        if allowance is not None:
+            return "dropped", "catalogue inconsistency: zero price with a published allowance"
+        return "free", "all published prices are 0 and no monthly allowance"
+    if allowance is None:
+        return "dropped", f"no published allowance for plan {plan}"
+    if math.isinf(allowance):
+        return "dropped", f"unlimited allowance for plan {plan}"
+    return "paid", f"published allowance for plan {plan}"
 
 
 def plan_allowance_for(m: NormalizedModel, plan: str) -> float | None:

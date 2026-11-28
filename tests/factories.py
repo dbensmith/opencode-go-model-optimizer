@@ -16,16 +16,22 @@ def make_model(
     **overrides: Any,
 ) -> NormalizedModel:
     """Build a model, optionally shortcutting its nested cost and limit values."""
-    cost = {"input": input, "output": output, "cache_read": cache_read}
+    cost = {"input": input, "output": output, "cache_read": cache_read, "cache_write": None}
     limit = {"context": context, "output": max_output}
-    cost = {key: value for key, value in cost.items() if value is not None}
+    cost_given = any(value is not None for value in (input, output, cache_read))
     limit = {key: value for key, value in limit.items() if value is not None}
-    if cost and "cost" in overrides:
+    if cost_given and "cost" in overrides:
         raise ValueError("cost shortcuts cannot be combined with cost=")
     if limit and "limit" in overrides:
         raise ValueError("limit shortcuts cannot be combined with limit=")
-    if cost:
-        overrides["cost"] = TokenCost(**cost)
+    if cost_given or "cost" not in overrides:
+        overrides["cost"] = TokenCost(
+            **{key: 0.0 if value is None else value for key, value in cost.items()}
+        )
     if limit:
         overrides["limit"] = ModelLimit(**limit)
+    priced = any(price and price > 0 for price in cost.values())
+    if priced and "plan_allowances" not in overrides and "monthly_allowance" not in overrides:
+        # Synthetic paid fixtures publish an allowance so they survive classification.
+        overrides["plan_allowances"] = {"go": 100.0}
     return NormalizedModel(id=id, **overrides)

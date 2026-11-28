@@ -66,6 +66,8 @@ def compute_turn_cost(
     """Compute the cost in USD of a standardized agentic turn for a given profile."""
     if m.is_zero_cost:
         return 0.0
+    if any(p is None for p in (m.cost.input, m.cost.cache_read, m.cost.output)):
+        return math.inf  # unpublished prices cannot be ranked
     spec = PROFILE_SPECS[profile]
     t_in, t_cache, t_out = token_mix if token_mix is not None else spec.token_mix
     return (t_in * m.cost.input + t_cache * m.cost.cache_read + t_out * m.cost.output) / 1_000_000.0
@@ -80,16 +82,17 @@ def compute_quota_burn_pct(
     if m.is_zero_cost or m.monthly_allowance == float("inf"):
         return 0.0
 
-    allowance = 15.0 if m.monthly_allowance is None else m.monthly_allowance
+    allowance = m.monthly_allowance
+    if allowance is None or allowance <= 0:
+        return math.inf  # no published allowance: the model is dropped, not ranked
     turn_cost = compute_turn_cost(m, profile=profile, token_mix=token_mix)
     if turn_cost <= 0.0:
-        return 0.0
+        return math.inf
 
     turns_per_mo = allowance / turn_cost
     if turns_per_mo <= 0.0:
-        return 100000.0
-
-    return (1000.0 / turns_per_mo) * 100.0
+        return math.inf  # not representable as a finite burn percentage
+    return 1000.0 / turns_per_mo * 100.0
 
 
 BURN_BASES = ("auto", "tokens", "estimate")

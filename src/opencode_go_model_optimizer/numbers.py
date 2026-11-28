@@ -29,15 +29,14 @@ def parse_inf_float(value: Any, *, default: float | None = None) -> float | None
     return parse_float(value, default=default)
 
 
-def coerce_nested_float(value: Any) -> float:
-    """Coerce a published catalogue price to a float, or ``0.0`` when unavailable."""
+def coerce_nested_float(value: Any) -> float | None:
+    """Coerce a published catalogue price to a finite float, or ``None`` when unpublished."""
     if isinstance(value, dict):
         value = value.get("price")
     if isinstance(value, bool):
-        return 0.0
-    if isinstance(value, (int, float)):
-        return float(value)
-    return parse_float(value, default=0.0)
+        return None
+    parsed = parse_float(value)
+    return parsed if parsed is not None and math.isfinite(parsed) else None
 
 
 def serialize_inf_float(value: float | None) -> float | str | None:

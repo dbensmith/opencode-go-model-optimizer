@@ -19,7 +19,6 @@ from opencode_go_model_optimizer.ingest.models import (
     Privacy,
     RequestEstimate,
     TokenCost,
-    publishes_monthly_allowance,
 )
 from opencode_go_model_optimizer.numbers import coerce_nested_float, parse_inf_float
 
@@ -118,14 +117,6 @@ def _extract_go_privacy(go_raw: Any) -> Privacy | None:
     )
 
 
-def _extract_go_requests(go_raw: Any) -> float | None:
-    """Optional `go.requests` count for the Go plan's 5-hour window."""
-    value = go_raw.get("requests") if isinstance(go_raw, dict) else None
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    return float(value) if math.isfinite(value) and value > 0 else None
-
-
 def _round_sig(value: float) -> float:
     """Round to three significant digits, matching the console's request estimates."""
     if not math.isfinite(value) or value <= 0:
@@ -138,55 +129,35 @@ def estimate_requests(
     model_id: str,
     cost: TokenCost,
     allowances: dict[str, float],
-    go_requests: float | None,
     profiles: RequestProfiles | None,
 ) -> dict[str, RequestEstimate]:
-    """Estimate requests covered by each plan.
+    """Estimate requests covered by each plan from the console's per-model token profile.
 
-    Order of authority, as required: `go.requests` from the API first; otherwise the
-    console's scraped per-model profile (or its generic default); otherwise no estimate.
     Requests = (window fraction * monthly allowance) / cost of a profile-sized request.
     """
-    if cost.input == 0.0 and cost.output == 0.0:
-        if publishes_monthly_allowance(allowances):
+    unlimited = RequestEstimate(per_5h=float("inf"), per_week=float("inf"), per_month=float("inf"))
+    if cost.input == 0 and cost.output == 0 and cost.cache_read == 0:
+        if allowances:  # zero price plus an allowance is a catalogue inconsistency
             return {}
-        unlimited = RequestEstimate(
-            per_5h=float("inf"), per_week=float("inf"), per_month=float("inf")
-        )
         return dict.fromkeys(PLANS, unlimited)
 
-    go_allowance = allowances.get("go")
-    use_go_requests = (
-        go_requests is not None
-        and go_allowance is not None
-        and go_allowance > 0
-        and math.isfinite(go_allowance)
-    )
-
-    per_request: float | None = None
-    if not use_go_requests:
-        if profiles is None:
-            return {}
-        profile_in, profile_cache, profile_out = profiles.by_model.get(model_id, profiles.default)
-        per_request = (
-            profile_in * cost.input + profile_cache * cost.cache_read + profile_out * cost.output
-        ) / 1_000_000.0
-        if per_request <= 0.0:
-            return {}
+    if profiles is None or any(p is None for p in (cost.input, cost.output, cost.cache_read)):
+        return {}
+    profile_in, profile_cache, profile_out = profiles.by_model.get(model_id, profiles.default)
+    per_request = (
+        profile_in * cost.input + profile_cache * cost.cache_read + profile_out * cost.output
+    ) / 1_000_000.0
+    if per_request <= 0.0:
+        return {}
 
     estimates: dict[str, RequestEstimate] = {}
     for plan, allowance in allowances.items():
         if math.isinf(allowance):
-            estimates[plan] = RequestEstimate(
-                per_5h=float("inf"), per_week=float("inf"), per_month=float("inf")
-            )
+            estimates[plan] = unlimited
             continue
         if allowance <= 0:
             continue
-        if use_go_requests:
-            five_hour = go_requests if plan == "go" else go_requests * allowance / go_allowance
-        else:
-            five_hour = _FIVE_HOUR_FRACTION * allowance / per_request  # type: ignore[operator]
+        five_hour = _FIVE_HOUR_FRACTION * allowance / per_request
         estimates[plan] = RequestEstimate(
             per_5h=_round_sig(five_hour),
             per_week=_round_sig(five_hour * _WEEK_FRACTION / _FIVE_HOUR_FRACTION),
@@ -198,11 +169,9 @@ def estimate_requests(
 def apply_request_estimates(
     models: list[NormalizedModel], profiles: RequestProfiles | None
 ) -> list[NormalizedModel]:
-    """Compute per-plan request estimates for API models without `go.requests`."""
+    """Compute per-plan request estimates from the console's token profiles."""
     for m in models:
-        m.request_estimates = estimate_requests(
-            m.id, m.cost, m.plan_allowances, m.go_requests, profiles
-        )
+        m.request_estimates = estimate_requests(m.id, m.cost, m.plan_allowances, profiles)
     return models
 
 
@@ -221,7 +190,6 @@ def model_from_dict(d: dict[str, Any], profiles: RequestProfiles | None = None) 
     limit = _extract_model_limit(d.get("limit"))
     go_raw = d.get("go")
     plan_allowances = _extract_plan_allowances(go_raw)
-    go_requests = _extract_go_requests(go_raw)
 
     return NormalizedModel(
         id=model_id,
@@ -237,13 +205,11 @@ def model_from_dict(d: dict[str, Any], profiles: RequestProfiles | None = None) 
         plan_allowances=plan_allowances,
         multipliers=_extract_multipliers(d.get("cost")),
         privacy=_extract_go_privacy(go_raw),
-        go_requests=go_requests,
-        request_estimates=estimate_requests(model_id, cost, plan_allowances, go_requests, profiles),
+        request_estimates=estimate_requests(model_id, cost, plan_allowances, profiles),
         aa_iq=None,
         aa_coding=None,
         speed_tps=None,
         is_preview=False,
-        is_contributor=False,
         is_zero_cost=False,
         tier=None,
         rank=None,
