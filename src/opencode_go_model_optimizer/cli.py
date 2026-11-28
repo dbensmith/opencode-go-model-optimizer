@@ -66,11 +66,13 @@ from opencode_go_model_optimizer.ingest.snapshot import (
 )
 
 
-def _env_non_negative_int(env_var: str, default: int = 0) -> int:
-    """Read a non-negative integer env var, returning ``default`` (with a warning) on invalid values."""
+def _env_non_negative_int(env_var: str, default: int = 0) -> float:
+    """Read a non-negative env int (or ``inf``), warning on invalid values."""
     raw = os.environ.get(env_var)
     if raw is None or raw == "":
         return default
+    if raw.strip().lower() in {"inf", "infinity"}:
+        return math.inf
     try:
         value = int(raw)
     except ValueError:
@@ -84,18 +86,21 @@ def _env_non_negative_int(env_var: str, default: int = 0) -> int:
     return value
 
 
-def _env_cache_ttl() -> int:
+def _env_cache_ttl() -> float:
     """Read OPENCODE_GO_CACHE_TTL, returning 0 (with a warning) on invalid values."""
     return _env_non_negative_int("OPENCODE_GO_CACHE_TTL")
 
 
-def _cache_ttl(args: argparse.Namespace) -> int:
+def _cache_ttl(args: argparse.Namespace) -> float:
     """Return --cache-ttl, falling back to OPENCODE_GO_CACHE_TTL when the flag was omitted."""
     return _env_cache_ttl() if args.cache_ttl is None else args.cache_ttl
 
 
-def _aa_cache_ttl(args: argparse.Namespace) -> int:
-    """Return --aa-cache-ttl, falling back to OPENCODE_GO_AA_CACHE_TTL or 24h default."""
+def _aa_cache_ttl(args: argparse.Namespace) -> float:
+    """Return --aa-cache-ttl, falling back to OPENCODE_GO_AA_CACHE_TTL or 24h default.
+
+    ``OPENCODE_GO_AA_CACHE_TTL=inf`` accepts a cache of any age, fetching live on a miss.
+    """
     val = getattr(args, "aa_cache_ttl", None)
     if val is None:
         return _env_non_negative_int("OPENCODE_GO_AA_CACHE_TTL", default=DEFAULT_AA_CACHE_TTL)
