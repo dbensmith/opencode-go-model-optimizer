@@ -39,6 +39,8 @@ jobs:
       UV_NO_SYNC: "1"
     permissions:
       contents: read
+      # The dedicated Pareto check run reports transient AA outages as neutral.
+      checks: write
       pull-requests: write
 
     steps:
@@ -181,7 +183,8 @@ jobs:
           if [[ "$allowance_status" -ne 0 ]]; then
             exit "$allowance_status"
           fi
-          if [[ "$AA_AVAILABLE" == "true" && "$pareto_status" -ne 0 ]]; then
+          # Exit 4 means a transient AA outage: report it neutrally, never fail here.
+          if [[ "$AA_AVAILABLE" == "true" && "$pareto_status" -ne 0 && "$pareto_status" -ne 4 ]]; then
             exit "$pareto_status"
           fi
 
@@ -250,6 +253,20 @@ jobs:
               echo "::notice::Skipping PR comment creation (read-only token on fork PR); see Job Summary."
             fi
           fi
+
+      - name: Report Pareto check run
+        if: always() && steps.optimizer.outputs.pareto_status != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PARETO_STATUS: ${{ steps.optimizer.outputs.pareto_status }}
+          GH_REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          uv run python scripts/pareto_check.py \
+            --status "$PARETO_STATUS" \
+            --reason-file out/pareto.err \
+            --repo "$GH_REPO" \
+            --head-sha "$HEAD_SHA"
 
       - name: Fail if the optimizer run failed
         if: steps.optimizer.outcome == 'failure'

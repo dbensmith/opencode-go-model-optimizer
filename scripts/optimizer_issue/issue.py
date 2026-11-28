@@ -317,6 +317,7 @@ def render_dual_issue_markdown(
     run_url: str | None = None,
     site_url: str | None = None,
     snapshot_payload: dict[str, Any] | None = None,
+    pareto_status: str | int | None = None,
 ) -> str:
     """Render the Actions summary and Docsify README for both methods without fallback."""
     site_base = _normalize_site_url(site_url)
@@ -337,14 +338,20 @@ def render_dual_issue_markdown(
         and pareto_payload["method"] == "pareto"
         and not pareto_payload.get("fallback")
     )
+    pareto_unavailable = not pareto_ok and str(pareto_status) == "4"
+    if pareto_ok:
+        pareto_label = "**SUCCEEDED**"
+    elif pareto_unavailable:
+        pareto_label = "**UNAVAILABLE** (transient Artificial Analysis failure, exit `4`)"
+    else:
+        pareto_label = "**FAILED** (no fallback used)"
 
     lines = [
         "## OpenCode Go Model Optimizer — Latest Tier Selections",
         "",
         f"- **Updated**: `{evaluated_at}`",
         f"- **Plan**: `{plan}` | **Snapshot**: `{snap_source}` (`{fetched_at}`) | **Benchmarks**: `{benchmark_source}`",
-        f"- **Pareto method (`--mode pareto`, no fallback)**: "
-        f"{'**SUCCEEDED**' if pareto_ok else '**FAILED** (no fallback used)'}",
+        f"- **Pareto method (`--mode pareto`, no fallback)**: {pareto_label}",
         "- **Allowance method (`--mode allowance`, no fallback)**: **SUCCEEDED**",
     ]
     if run_url:
@@ -358,14 +365,18 @@ def render_dual_issue_markdown(
             pareto_error.strip().splitlines()[-1] if pareto_error.strip() else ""
         )
         suffix = f": `{detail}`" if detail else "."
-        lines.extend(
-            [
-                "",
-                "> [!CAUTION]",
-                f"> **Artificial Analysis / Pareto calculation FAILED (no fallback used)**{suffix}",
-                "> Both methods are published below so the Artificial Analysis failure is immediately visible.",
-            ]
-        )
+        if pareto_unavailable:
+            heading = (
+                f"> **Artificial Analysis benchmarks temporarily unavailable "
+                f"(no fallback used)**{suffix}"
+            )
+            note = "> Allowance and the canonical selection are still published below."
+        else:
+            heading = (
+                f"> **Artificial Analysis / Pareto calculation FAILED (no fallback used)**{suffix}"
+            )
+            note = "> Both methods are published below so the Artificial Analysis failure is immediately visible."
+        lines.extend(["", "> [!NOTE]" if pareto_unavailable else "> [!CAUTION]", heading, note])
 
     # Side-by-side method comparison table
     a_tiers = allowance_payload.get("tiers") or {}
@@ -381,7 +392,7 @@ def render_dual_issue_markdown(
             match_str = "Same" if p_pick == a_pick else "Different"
             p_cell = f"`{p_pick}`"
         else:
-            p_cell = "FAILED (no fallback)"
+            p_cell = "UNAVAILABLE (no fallback)" if pareto_unavailable else "FAILED (no fallback)"
             match_str = "-"
         comp_rows.append([f"**{tier}**", p_cell, f"`{a_pick}`", match_str])
     lines.extend(
@@ -428,7 +439,10 @@ def render_dual_issue_markdown(
                 "",
                 "### Pareto Method Selections (`--mode pareto`, no fallback)",
                 "",
-                "Pareto selection failed because Artificial Analysis benchmarks were unavailable and fallback is disabled.",
+                "Pareto selection unavailable because of a transient Artificial Analysis failure "
+                "(rate limit/cooldown, 5xx, or network error); fallback is disabled."
+                if pareto_unavailable
+                else "Pareto selection failed because Artificial Analysis benchmarks were unavailable and fallback is disabled.",
             ]
         )
         err_block = render_details_block(

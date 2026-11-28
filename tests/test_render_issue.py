@@ -1223,3 +1223,74 @@ def test_render_dual_issue_site_and_pareto_failure(tmp_path: Path) -> None:
     assert "*Source: Artificial Analysis (artificialanalysis.ai)*" in md_ok
     assert "Allowance Method: Full Ranked Catalog" in analysis_ok.read_text(encoding="utf-8")
     assert "pareto/rank.json" in data_ok.read_text(encoding="utf-8")
+
+
+def test_exit_four_renders_pareto_as_unavailable(tmp_path: Path) -> None:
+    allowance = {
+        "plan": "go",
+        "mode": "allowance",
+        "method": "allowance",
+        "fallback": False,
+        "evaluated_at": "2026-11-28T00:00:00+00:00",
+        "snapshot": {
+            "source": "file",
+            "benchmark_source": "none",
+            "benchmark_error": "Artificial Analysis returned HTTP 429",
+        },
+        "settings": {},
+        "tiers": {"heavy": "opencode-go/model-b"},
+        "explanations": {},
+    }
+    err = tmp_path / "pareto.err"
+    err.write_text(
+        "opencode-go-model-optimizer: error: BenchmarksUnavailableError: HTTP 429\n",
+        encoding="utf-8",
+    )
+
+    comment = _MOD.render_dual_optimizer_output_comment(
+        pareto_status=4,
+        allowance_status=0,
+        allowance_payload=allowance,
+        pareto_stderr=err,
+        benchmarks="live",
+    )
+    assert "UNAVAILABLE" in comment
+    assert "exit `4`" in comment
+    assert "> [!NOTE]" in comment
+    assert "> [!CAUTION]" not in comment
+    assert "HTTP 429" in comment
+
+    issue = _MOD.render_dual_issue_markdown(
+        None,
+        allowance,
+        pareto_status=4,
+        snapshot_payload={
+            "metadata": {
+                "benchmark_source": "none",
+                "benchmark_error": "Artificial Analysis returned HTTP 429",
+            }
+        },
+    )
+    assert "**UNAVAILABLE** (transient Artificial Analysis failure, exit `4`)" in issue
+    assert "UNAVAILABLE (no fallback)" in issue
+    assert "> [!NOTE]" in issue
+    assert "> [!CAUTION]" not in issue
+
+    # --pareto-status alone must not switch the CLI into PR-comment mode.
+    allowance_path = tmp_path / "allowance.json"
+    allowance_path.write_text(json.dumps(allowance), encoding="utf-8")
+    out_path = tmp_path / "issue.md"
+    assert (
+        _MOD.main(
+            [
+                "--allowance-json",
+                str(allowance_path),
+                "--pareto-status",
+                "4",
+                "--output",
+                str(out_path),
+            ]
+        )
+        == 0
+    )
+    assert "**UNAVAILABLE**" in out_path.read_text(encoding="utf-8")
