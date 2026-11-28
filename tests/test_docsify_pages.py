@@ -181,13 +181,14 @@ def test_workflow_has_pages_and_pr_comment() -> None:
     assert "Detect 1Password configuration" in pr_ci_text
     assert "Load AA API key from 1Password" in pr_ci_text
     assert "1password/load-secrets-action@v5" in pr_ci_text
+    # PR CI is cache-first: any-age cache, live on a miss, then save the fresh cache.
     assert "Restore Artificial Analysis cache" in pr_ci_text
-    assert "Save Artificial Analysis cache" in pr_ci_text
     assert "Restore Artificial Analysis cooldown state" in pr_ci_text
+    assert "Save Artificial Analysis cache" in pr_ci_text
     assert "Save Artificial Analysis cooldown state" in pr_ci_text
-    assert "aa-benchmarks-v2-" in pr_ci_text
-    assert "aa-ratelimit-v1-" in pr_ci_text
-    assert 'OPENCODE_GO_AA_CACHE_TTL: "86400"' in pr_ci_text
+    assert 'OPENCODE_GO_AA_CACHE_TTL: "inf"' in pr_ci_text
+    pr_fetch_block = pr_ci_text.split("Fetch snapshot", 1)[1].split("Run optimizer", 1)[0]
+    assert 'OPENCODE_GO_AA_CACHE_TTL: "inf"' in pr_fetch_block
     assert "--allow-fallback" not in pr_ci_text
     assert "--format json --explain --allow-global-region --allow-free-training" in pr_ci_text
     assert "continue-on-error: true" in pr_ci_text
@@ -236,11 +237,35 @@ def test_workflow_has_pages_and_pr_comment() -> None:
     assert "Save Artificial Analysis cache" in workflow_text
     assert "Restore Artificial Analysis cooldown state" in workflow_text
     assert "Save Artificial Analysis cooldown state" in workflow_text
-    assert "aa-benchmarks-v2-" in workflow_text
-    assert "aa-ratelimit-v1-" in workflow_text
-    assert "refresh_aa:" in workflow_text
-    assert '"79200"' in workflow_text
-    assert '"86400"' in workflow_text
+    # Both workflows share one key scheme and only save after a successful live
+    # fetch; restore-keys by prefix let the newest successful fetch win.
+    for text in (pr_ci_text, workflow_text):
+        assert "CACHE_ONLY" not in text
+        assert "aa_day" not in text
+        for prefix, key, restore in (
+            (
+                "aa-benchmarks-v2",
+                "key: aa-benchmarks-v2-${{ github.run_id }}",
+                "aa-benchmarks-v2-",
+            ),
+            ("aa-ratelimit-v1", "key: aa-ratelimit-v1-${{ github.run_id }}", "aa-ratelimit-v1-"),
+        ):
+            key_lines = [line.strip() for line in text.splitlines() if prefix in line]
+            assert key_lines and all("hashFiles" not in line for line in key_lines)
+            assert any(line.startswith(key) for line in key_lines)
+            assert restore in key_lines
+        save_block = text.split("Save Artificial Analysis cache", 1)[1].split(
+            "uses: actions/cache/save", 1
+        )[0]
+        assert "benchmark_source == 'aa_live'" in save_block
+    assert "refresh_aa" not in workflow_text
+    # Every non-push trigger fetches AA live; pushes reuse the cache.
+    fetch_block = workflow_text.split("Fetch snapshot for this run", 1)[1].split(
+        "Save Artificial Analysis cache", 1
+    )[0]
+    assert '"$EVENT_NAME" != "push"' in fetch_block
+    assert 'OPENCODE_GO_AA_CACHE_TTL="0"' in fetch_block
+    assert '"86400"' in fetch_block
     assert "--mode auto --allow-fallback" in workflow_text
     assert "out/site/select.json" in workflow_text
     method_block = workflow_text.split("run_method() {", 1)[1].split("run_method pareto", 1)[0]

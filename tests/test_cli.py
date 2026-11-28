@@ -14,6 +14,7 @@ import pytest
 from opencode_go_model_optimizer.cli import (
     LoadedSnapshot,
     SnapshotUnavailableError,
+    _aa_cache_ttl,
     _age,
     _load_or_fetch_snapshot,
     _parse_preferred_tiers,
@@ -1396,6 +1397,16 @@ def test_cli_pareto_fallback_is_opt_in_and_loudly_announced(tmp_path, capsys):
     cap_tbl = capsys.readouterr()
     assert "Calculation method: ALLOWANCE [FALLBACK from PARETO" in cap_tbl.out
     assert "WARNING: FALLBACK ACTIVE" in cap_tbl.err
+
+
+def test_cli_env_aa_cache_ttl_accepts_inf(monkeypatch):
+    monkeypatch.delenv("OPENCODE_GO_AA_CACHE_TTL", raising=False)
+    assert _aa_cache_ttl(argparse.Namespace(aa_cache_ttl=None)) == 86400
+
+    monkeypatch.setenv("OPENCODE_GO_AA_CACHE_TTL", "inf")
+    assert math.isinf(_aa_cache_ttl(argparse.Namespace(aa_cache_ttl=None)))
+    # Explicit --aa-cache-ttl still wins over the env value.
+    assert _aa_cache_ttl(argparse.Namespace(aa_cache_ttl=600)) == 600
 
 
 def _snapshot_with_aa_error(tmp_path, message: str, *, transient: bool):

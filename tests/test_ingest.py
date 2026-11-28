@@ -1,6 +1,7 @@
 """Tests for ingestion modules."""
 
 import json
+import math
 import os
 import subprocess
 import time
@@ -1984,3 +1985,66 @@ def test_fetch_and_build_snapshot_uses_and_populates_aa_cache(tmp_path):
         assert snap_cool.metadata.benchmark_stats is not None
         assert snap_cool.metadata.benchmark_stats["cooldown_active"] is True
         assert snap_cool.metadata.benchmark_stats["requests"] == 0
+
+
+def test_fetch_and_build_snapshot_infinite_aa_ttl_any_age_then_live(tmp_path):
+    """Infinite TTL reuses an old cache and fetches live (saving it) on a miss."""
+    from datetime import UTC, datetime
+
+    from opencode_go_model_optimizer.ingest.artificial_analysis import (
+        get_aa_cache_path,
+        save_cached_aa_benchmarks,
+    )
+
+    cached_data = {"cachemodel": {"iq": 70.0, "coding": 65.0, "tps": 80.0}}
+    live_data = {"cachemodel": {"iq": 80.0, "coding": 75.0, "tps": 90.0}}
+
+    def fail_if_requested(request: httpx.Request) -> httpx.Response:
+        pytest.fail(f"unexpected HTTP request: {request.url}")
+
+    def fake_live(api_key, client=None, errors=None, stats=None):
+        if stats is not None:
+            stats.update({"requests": 4, "pages_fetched": 4})
+        return live_data
+
+    client = httpx.Client(transport=httpx.MockTransport(fail_if_requested))
+    with (
+        patch.dict(os.environ, {"XDG_CACHE_HOME": str(tmp_path), "AA_API_KEY": "k"}, clear=True),
+        patch(
+            "opencode_go_model_optimizer.ingest.snapshot.fetch_catalogue",
+            side_effect=lambda *a, **k: [make_model("cache-m", name="Cache Model", output=2.0)],
+        ),
+        patch("opencode_go_model_optimizer.ingest.snapshot.fetch_docs_mdx", return_value=""),
+        patch("opencode_go_model_optimizer.ingest.snapshot.fetch_models_dev", return_value={}),
+        patch(
+            "opencode_go_model_optimizer.ingest.snapshot.fetch_aa_benchmarks",
+            side_effect=fake_live,
+        ) as mock_aa,
+    ):
+        cache_path = save_cached_aa_benchmarks(cached_data)
+        assert cache_path is not None
+        old_ts = datetime.fromtimestamp(time.time() - 10 * 86400, tz=UTC).isoformat(
+            timespec="seconds"
+        )
+        cache_path.write_text(
+            json.dumps({"schema_version": 1, "fetched_at": old_ts, "benchmarks": cached_data}),
+            encoding="utf-8",
+        )
+
+        cached = fetch_and_build_snapshot(plan="go", client=client, aa_cache_ttl=math.inf)
+        assert cached.metadata.benchmark_source == "aa_cache"
+        assert cached.metadata.benchmark_error is None
+        assert cached.metadata.benchmark_stats is not None
+        assert cached.metadata.benchmark_stats["cache_hit"] is True
+        assert cached.metadata.benchmark_stats["requests"] == 0
+        assert cached.metadata.benchmark_stats["cache_age_seconds"] >= 9 * 86400
+        assert cached.models[0].aa_iq == 70.0
+        assert mock_aa.call_count == 0
+
+        cache_path.unlink()
+        live = fetch_and_build_snapshot(plan="go", client=client, aa_cache_ttl=math.inf)
+        assert mock_aa.call_count == 1
+        assert live.metadata.benchmark_source == "aa_live"
+        assert live.metadata.benchmark_error is None
+        assert live.models[0].aa_iq == 80.0
+        assert get_aa_cache_path().exists()  # successful live fetch populates the cache

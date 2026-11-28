@@ -387,7 +387,8 @@ def fetch_and_build_snapshot(
 
     Benchmarks come from Artificial Analysis when ``AA_API_KEY`` and ``use_aa`` are set
     (using cached benchmarks when ``aa_cache_ttl > 0`` and fresh, otherwise fetching live);
-    otherwise ``benchmark_source`` is ``"none"``.
+    ``aa_cache_ttl=math.inf`` accepts a cache of any age, fetching live on a miss.
+    Otherwise ``benchmark_source`` is ``"none"``.
     """
     recorder = _SourceRecorder()
     with client_scope(client) as active_client:

@@ -6,11 +6,12 @@ name: Run Optimizer
 # account token, and uploads the rendered Docsify site as a `docs-site` artifact.
 # The site includes a canonical consumer `select.json` from auto mode with
 # explicit fallback, plus the paired no-fallback method outputs, analysis pages,
-# and Actions step summary. To protect Artificial Analysis's 100 req/day free
-# tier, live AA fetches are cached daily (22h TTL on cron so 07:00 UTC refreshes
-# AA once per day while 15:00/23:00 UTC reuse that day's AA cache for 4 req/day
-# total; 24h TTL on push/default manual runs; pass `refresh_aa=true` to force a
-# live AA refresh), and 429 cooldown state is persisted across runs. Publishing
+# and Actions step summary. Every scheduled run fetches AA live (TTL 0) so AA data
+# is as fresh as the live catalogue: 3 runs/day x ~4 paginated requests = ~12 of
+# AA's 100 req/day quota, plus any manual runs. Push to main reuses the AA cache;
+# scheduled and manual runs always fetch live. 429 cooldown state is persisted
+# across runs. PRs are cache-first in pr-ci.yml (any-age cache, live on miss).
+# Publishing
 # the artifact to GitHub Pages is handled by `publish-pages.yml`. Offline tests
 # run on every trigger; non-blocking live contract tests run on schedule and
 # manual dispatch. Pull request checks live in pr-ci.yml; this workflow never
@@ -40,11 +41,6 @@ on:
           - go
           - go-plus
           - go-teams
-      refresh_aa:
-        description: "Force a live Artificial Analysis fetch (bypassing the daily cache)"
-        required: false
-        default: false
-        type: boolean
 
 permissions:
   contents: read
@@ -116,10 +112,6 @@ jobs:
         with:
           sync-args: "--no-dev"
 
-      - name: Compute UTC day for AA cache
-        id: aa_day
-        run: echo "day=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
-
       - name: Validate 1Password configuration
         env:
           HAS_OP_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN != '' }}
@@ -144,28 +136,27 @@ jobs:
           OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
           AA_API_KEY: ${{ secrets.AA_SECRET_REF || vars.AA_SECRET_REF }}
 
-      # Reuse the daily AA benchmark cache across pushes, default manual runs, and
-      # secondary daily cron runs (07:00 UTC refreshes AA via the 22h cron TTL;
-      # 15:00/23:00 UTC reuse it for 4 req/day steady state).
+      # Restore the AA cache for pushes; scheduled/manual runs restore it too but
+      # fetch live (TTL 0) and overwrite it on save.
       - name: Restore Artificial Analysis cache
         id: aa_cache
-        if: github.event_name != 'workflow_dispatch' || !inputs.refresh_aa
         uses: actions/cache/restore@v6
         with:
           path: ~/.cache/opencode-go-model-optimizer/aa-benchmarks.json
-          key: aa-benchmarks-v2-${{ hashFiles('src/opencode_go_model_optimizer/ingest/artificial_analysis.py') }}-${{ steps.aa_day.outputs.day }}-${{ github.run_id }}-${{ github.run_attempt }}
+          # Bump the v2 prefix only when the cache format changes; the cache file
+          # validates schema_version on load. No hashFiles: unrelated source edits
+          # must not invalidate restores.
+          key: aa-benchmarks-v2-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            aa-benchmarks-v2-${{ hashFiles('src/opencode_go_model_optimizer/ingest/artificial_analysis.py') }}-${{ steps.aa_day.outputs.day }}-
-            aa-benchmarks-v2-${{ hashFiles('src/opencode_go_model_optimizer/ingest/artificial_analysis.py') }}-
+            aa-benchmarks-v2-
 
       - name: Restore Artificial Analysis cooldown state
         id: aa_cooldown
         uses: actions/cache/restore@v6
         with:
           path: ~/.cache/opencode-go-model-optimizer/aa-ratelimit.json
-          key: aa-ratelimit-v1-${{ steps.aa_day.outputs.day }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: aa-ratelimit-v1-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            aa-ratelimit-v1-${{ steps.aa_day.outputs.day }}-
             aa-ratelimit-v1-
 
       # Resolve the Pages site URL up front so rendered pages can link the
@@ -179,7 +170,6 @@ jobs:
         env:
           OPTIMIZER_PLAN: ${{ inputs.plan || 'go' }}
           EVENT_NAME: ${{ github.event_name }}
-          REFRESH_AA: ${{ inputs.refresh_aa || false }}
           UV_NO_SYNC: "1"
         run: |
           mkdir -p out
@@ -191,10 +181,8 @@ jobs:
             rl_before="$(sha256sum "$rl_file" | awk '{print $1}')"
           fi
 
-          if [[ "$EVENT_NAME" == "workflow_dispatch" && "$REFRESH_AA" == "true" ]]; then
+          if [[ "$EVENT_NAME" != "push" ]]; then
             export OPENCODE_GO_AA_CACHE_TTL="0"
-          elif [[ "$EVENT_NAME" == "schedule" ]]; then
-            export OPENCODE_GO_AA_CACHE_TTL="79200"
           else
             export OPENCODE_GO_AA_CACHE_TTL="86400"
           fi
@@ -234,7 +222,7 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: ~/.cache/opencode-go-model-optimizer/aa-benchmarks.json
-          key: aa-benchmarks-v2-${{ hashFiles('src/opencode_go_model_optimizer/ingest/artificial_analysis.py') }}-${{ steps.aa_day.outputs.day }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: aa-benchmarks-v2-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Save Artificial Analysis cooldown state
         if: always() && steps.fetch.outputs.ratelimit_updated == 'true'
@@ -242,7 +230,7 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: ~/.cache/opencode-go-model-optimizer/aa-ratelimit.json
-          key: aa-ratelimit-v1-${{ steps.aa_day.outputs.day }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: aa-ratelimit-v1-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Run optimizer (Pareto & Allowance, no fallback)
         id: optimizer
