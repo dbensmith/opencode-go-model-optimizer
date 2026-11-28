@@ -48,7 +48,7 @@ def _apply_filters(models: list[NormalizedModel], c: SelectionCriteria) -> list[
     return [
         m
         for m in models
-        if m.model_type == "chat"
+        if catalogue_eligibility_reason(m, plan=c.plan) is None
         and (not skips or not matches_any_id(m, skips))
         and passes_privacy(m, c)
         and (min_ctx <= 0 or m.limit.context >= min_ctx)
@@ -100,6 +100,7 @@ def _seed_selection(
     models: list[NormalizedModel],
     preferred: dict[str, str],
     free_ranked: list[NormalizedModel],
+    plan: str,
 ) -> tuple[dict[str, str], set[str]]:
     """Apply pinned preferences, then pick the free tier."""
     selected: dict[str, str] = {}
@@ -112,7 +113,7 @@ def _seed_selection(
                     m
                     for m in models
                     if pref in (m.full_id, m.id)
-                    and catalogue_eligibility_reason(m, require_chat=False) is None
+                    and catalogue_eligibility_reason(m, plan=plan) is None
                 ),
                 None,
             )
@@ -220,9 +221,9 @@ def _allocate_tiers(
     models: list[NormalizedModel], c: SelectionCriteria, evaluated: list[NormalizedModel]
 ) -> tuple[dict[str, str], dict[str, list[NormalizedModel]], list[NormalizedModel]]:
     """Allocate tiers from one evaluated pool; paid tiers may share a model."""
-    free_ranked = rank_free_models(evaluated, skip_models=c.skip_models)
+    free_ranked = rank_free_models(evaluated, skip_models=c.skip_models, plan=c.plan)
     tier_rankings = _rank_paid_tiers(evaluated, c)
-    selected, used = _seed_selection(models, c.preferred_tiers, free_ranked)
+    selected, used = _seed_selection(models, c.preferred_tiers, free_ranked, c.plan)
     _pick_paid_tiers(selected, used, tier_rankings)
     for tier in STANDARD_TIERS:
         selected.setdefault(tier, "")

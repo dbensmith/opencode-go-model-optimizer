@@ -37,6 +37,7 @@ from opencode_go_model_optimizer.ingest.models import (
     Privacy,
     RequestEstimate,
     TokenCost,
+    classify_catalog_model,
 )
 from opencode_go_model_optimizer.ingest.snapshot import apply_plan
 from tests.conftest import CATALOGUE_HTTP_DATA, SYNTHETIC_AA_BENCHMARKS
@@ -79,24 +80,22 @@ def test_free_ranking():
     assert [m.id for m in ranked] == ["delta-contributor", "epsilon-free", "kappa-free"]
 
 
-def test_zero_cost_model_with_allowance_is_not_free():
-    """A zero-cost model with a finite allowance is incomplete data, not a free endpoint."""
-    plain_free = NormalizedModel(id="plain-free")
+def test_classification_uses_only_published_prices_and_allowances():
+    """Free means all published prices are 0 and no allowance is published."""
+    plain_free = make_model("plain-free")
     assert is_eligible_free(plain_free) is True
 
-    odd = NormalizedModel(id="odd", plan_allowances={"go": 15.0})
+    missing = NormalizedModel(id="missing")
+    assert is_eligible_free(missing) is False
+    assert classify_catalog_model(missing, "go") == ("dropped", "price not published")
+
+    odd = make_model("odd", plan_allowances={"go": 15.0})
     assert odd.is_zero_cost is True
     assert is_eligible_free(odd) is False
-    assert (
-        is_eligible_free(
-            NormalizedModel(id="old", plan_allowances={"go": 15.0}, status="deprecated")
-        )
-        is False
-    )
+    assert classify_catalog_model(odd, "go")[1].startswith("catalogue inconsistency")
 
-    unlimited = NormalizedModel(id="unlimited", plan_allowances={"go": float("inf")})
-    assert unlimited.is_zero_cost is True
-    assert is_eligible_free(unlimited) is True
+    unlimited = make_model("unlimited", plan_allowances={"go": float("inf")})
+    assert is_eligible_free(unlimited) is False  # an allowance is not a free signal
 
     paid = make_model("paid", output=1.0, monthly_allowance=15.0, aa_iq=80.0)
     selection = select_tiers(
@@ -107,11 +106,54 @@ def test_zero_cost_model_with_allowance_is_not_free():
     assert selection.excluded == [
         {
             "model_id": "opencode-go/odd",
-            "reasons": [
-                "zero-priced but publishes a monthly allowance (incomplete catalogue data)"
-            ],
+            "reasons": ["catalogue inconsistency: zero price with a published allowance"],
         }
     ]
+
+
+def test_published_data_classification_rules():
+    """Only published prices, allowances and status decide the pricing class."""
+    free = make_model("beam-contributor", name="Beam Contributor")  # suffix is not a signal
+    assert classify_catalog_model(free, "go") == (
+        "free",
+        "all published prices are 0 and no monthly allowance",
+    )
+    assert is_eligible_free(free) is True
+
+    priced = make_model("priced", input=1.0, output=2.0, plan_allowances={"go": 15.0}, aa_iq=80.0)
+    assert classify_catalog_model(priced, "go")[0] == "paid"
+    assert classify_catalog_model(priced, "go-plus") == (
+        "dropped",
+        "no published allowance for plan go-plus",
+    )
+
+    unlimited = make_model("unlimited", input=1.0, output=2.0, monthly_allowance=math.inf)
+    assert classify_catalog_model(unlimited, "go")[1] == "unlimited allowance for plan go"
+
+    missing = make_model(
+        "missing", cost=TokenCost(input=None, output=1.0, cache_read=None, cache_write=None)
+    )
+    assert classify_catalog_model(missing, "go") == ("dropped", "price not published")
+
+    inconsistent = make_model("odd", plan_allowances={"go": 15.0})
+    assert classify_catalog_model(inconsistent, "go")[1].startswith("catalogue inconsistency")
+
+    non_chat = make_model("embedding", model_type="embedding")
+    assert classify_catalog_model(non_chat, "go")[1] == "not a text model (type 'embedding')"
+
+    # Privacy filters run after classification: a dropped model reports the catalog reason
+    # even when it also fails the privacy defaults.
+    dropped = make_model(
+        "no-allowance",
+        input=1.0,
+        output=2.0,
+        plan_allowances={},
+        privacy=Privacy(trains_on_data=True),
+    )
+    selection = select_tiers([priced, dropped], SelectionCriteria(plan="go"))
+    assert {item["model_id"]: item["reasons"] for item in selection.excluded}[
+        "opencode-go/no-allowance"
+    ] == ["no published allowance for plan go"]
 
 
 def test_selection_reports_excluded_models_with_reasons():
@@ -150,14 +192,14 @@ def test_selection_reports_excluded_models_with_reasons():
     assert reasons["opencode-go/embedding"] == ["not a text model (type 'embedding')"]
     assert "Global workspace region" in reasons["opencode-go/global"][0]
     assert reasons["opencode-go/incomplete"] == [
-        "zero-priced but publishes a monthly allowance (incomplete catalogue data)"
+        "catalogue inconsistency: zero price with a published allowance"
     ]
     assert reasons["opencode-go/old"] == ["status is 'deprecated' (not active)"]
     assert "paid model trains" in reasons["opencode-go/train"][0]
 
 
-def test_paid_benchmarks_do_not_require_a_plan_allowance():
-    paid = TokenCost(input=1.0, output=2.0)
+def test_paid_models_without_plan_allowance_are_dropped_with_a_reason():
+    paid = TokenCost(input=1.0, output=2.0, cache_read=0.2)
     go_only = make_model("go-only", cost=paid, plan_allowances={"go": 15.0}, aa_iq=90.0)
     both = make_model(
         "both",
@@ -165,9 +207,16 @@ def test_paid_benchmarks_do_not_require_a_plan_allowance():
         plan_allowances={"go": 15.0, "go-plus": 60.0, "go-teams": 100.0},
         aa_iq=80.0,
     )
-    selection = select_tiers(apply_plan([go_only, both], "go-plus"), SelectionCriteria())
-    assert selection.excluded == []
+    selection = select_tiers(
+        apply_plan([go_only, both], "go-plus"), SelectionCriteria(plan="go-plus")
+    )
     assert "opencode-go/both" in selection.primary.values()
+    assert selection.excluded == [
+        {
+            "model_id": "opencode-go/go-only",
+            "reasons": ["no published allowance for plan go-plus"],
+        }
+    ]
 
     unlimited_free = make_model(
         "unlimited-free",
@@ -177,8 +226,13 @@ def test_paid_benchmarks_do_not_require_a_plan_allowance():
     free_selection = select_tiers(
         apply_plan([unlimited_free, paid_model], "go"), SelectionCriteria()
     )
-    assert free_selection.excluded == []
-    assert free_selection.primary["free"] == "opencode-go/unlimited-free"
+    assert free_selection.primary["free"] == ""
+    assert free_selection.excluded == [
+        {
+            "model_id": "opencode-go/unlimited-free",
+            "reasons": ["catalogue inconsistency: zero price with a published allowance"],
+        }
+    ]
 
 
 def test_pareto_exclusions_use_benchmark_eligibility():
@@ -229,9 +283,7 @@ def test_preferred_zero_cost_catalogue_anomaly_is_not_selected():
     assert selection.excluded == [
         {
             "model_id": "opencode-go/anom",
-            "reasons": [
-                "zero-priced but publishes a monthly allowance (incomplete catalogue data)"
-            ],
+            "reasons": ["catalogue inconsistency: zero price with a published allowance"],
         }
     ]
 
@@ -333,7 +385,7 @@ def test_recency_key():
 
 
 def test_compute_turn_cost_zero_cost():
-    m = NormalizedModel(id="zero-m", is_zero_cost=True, cost=TokenCost(input=1.0, output=2.0))
+    m = make_model("zero-m")
     assert compute_turn_cost(m) == 0.0
 
 
@@ -354,19 +406,16 @@ def test_compute_quota_burn_pct_guards():
 
     # turns_per_mo <= 0.0 (negative allowance)
     m_neg = make_model("neg", monthly_allowance=-10.0, input=1.0, output=1.0)
-    assert compute_quota_burn_pct(m_neg) == 100000.0
+    assert compute_quota_burn_pct(m_neg) == float("inf")
 
-    # default allowance (None -> 15.0)
-    m_none_allowance = NormalizedModel(
-        id="none-allowance", monthly_allowance=None, cost=TokenCost(input=1.0, output=1.0)
-    )
-    burn_default = compute_quota_burn_pct(m_none_allowance)
-    assert burn_default > 0.0
+    # A missing allowance is unknown, never a defaulted $15.
+    m_none_allowance = make_model("none-allowance", output=1.0, plan_allowances={})
+    assert compute_quota_burn_pct(m_none_allowance) == float("inf")
 
 
 def test_quota_burn_zero_allowance():
     m_zero_allowance = make_model("zero-allowance", monthly_allowance=0.0, input=1.0, output=1.0)
-    assert compute_quota_burn_pct(m_zero_allowance) == 100000.0
+    assert compute_quota_burn_pct(m_zero_allowance) == float("inf")
 
 
 def test_compute_burn_pct_uses_request_estimate():
@@ -412,7 +461,7 @@ def test_evaluate_pareto_edge_cases():
     # No benchmarked models: all preview, deprecated, zero-cost, or without aa_iq
     unbenchmarked = [
         make_model("m-preview", is_preview=True, aa_iq=80.0),
-        make_model("m-contributor", is_contributor=True, aa_iq=80.0),
+        make_model("m-paid", output=1.0, aa_iq=80.0, status="deprecated"),
         make_model("m-zero", aa_iq=80.0),
         make_model("m-deprecated", status="deprecated", aa_iq=80.0),
         NormalizedModel(id="m-no-iq", aa_iq=None),
@@ -436,7 +485,7 @@ def test_evaluate_pareto_edge_cases():
     m_coding = make_model("m_coding", aa_coding=70.0, monthly_allowance=50.0, input=1.0, output=2.0)
     models = [mA, mB, mC, m_coding]
     rA, _, rC, r_coding = evaluate_pareto(models)
-    assert rA.composite_burn_pct == 0.0
+    assert rA.composite_burn_pct == float("inf")
     assert rA.bpe is not None
     assert rC.bpe is not None
     assert r_coding.bpe is not None
@@ -585,13 +634,7 @@ def test_rank_catalog_annotates_tiers_and_skips():
 
 
 def test_rank_json_includes_effective_quality():
-    model = NormalizedModel(
-        id="benchmarked",
-        aa_iq=80.0,
-        aa_coding=90.0,
-        monthly_allowance=15.0,
-        cost=TokenCost(output=1.0),
-    )
+    model = make_model("benchmarked", aa_iq=80.0, aa_coding=90.0, output=1.0)
     criteria = SelectionCriteria(profile="coding", weights=(0.2, 0.8))
     (item,) = json.loads(format_rank_json(rank_catalog([model], criteria)))["models"]
 
@@ -796,11 +839,11 @@ def test_pick_best_tie_breaking_deterministic():
 
 
 def test_rank_catalog_pareto_deterministic_tie_breaking():
-    m_burn_none = NormalizedModel(
-        id="mod-burn-none",
+    m_burn_none = make_model(
+        "mod-burn-none",
         aa_iq=80.0,
         effective_quality=80.0,
-        cost=TokenCost(output=5.0),
+        output=5.0,
         monthly_allowance=100.0,
         bpe=0.5,
         composite_burn_pct=None,

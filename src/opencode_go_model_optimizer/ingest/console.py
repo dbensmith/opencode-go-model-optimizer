@@ -1,7 +1,7 @@
 """Read the console's client-side request-estimate profiles.
 
 The Go models API does not publish the per-model token profile the console uses for its
-"Est. requests / 5 hr" column (it only has an optional ``go.requests``). The console
+"Est. requests / 5 hr" column. The console
 ships that profile table in its JavaScript bundle, so this module extracts it from the
 live page. Profiles are applied only to model IDs returned by the models API.
 """

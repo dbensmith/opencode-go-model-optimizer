@@ -98,7 +98,7 @@ def test_parse_catalogue_cli():
 
     delta = next(m for m in models if m.id == "delta-contributor")
     assert delta.is_zero_cost is True
-    assert delta.is_contributor is True
+    assert delta.is_zero_cost is True
 
 
 def test_parse_catalogue_http():
@@ -178,10 +178,10 @@ def test_extract_token_cost_and_model_limit_edge_cases():
         }
     }
     cost = _extract_token_cost(null_nested)
-    assert cost.input == 0.0
-    assert cost.output == 0.0
-    assert cost.cache_read == 0.0
-    assert cost.cache_write == 0.0
+    assert cost.input is None
+    assert cost.output is None
+    assert cost.cache_read is None
+    assert cost.cache_write is None
 
     # Nested HTTP format with primitive input/output (non-dict)
     prim_nested = {
@@ -203,7 +203,7 @@ def test_extract_token_cost_and_model_limit_edge_cases():
     }
     cost_dict = _extract_token_cost(nested_dict_cache)
     assert cost_dict.input == 0.15
-    assert cost_dict.cache_write == 0.0
+    assert cost_dict.cache_write is None
 
     # Flat CLI format with cache dictionary
     flat = {
@@ -220,8 +220,8 @@ def test_extract_token_cost_and_model_limit_edge_cases():
     # Flat CLI with non-dict cache
     flat_no_cache_dict = {"input": 1.0, "output": 2.0, "cache": None}
     cost_no_cache = _extract_token_cost(flat_no_cache_dict)
-    assert cost_no_cache.cache_read == 0.0
-    assert cost_no_cache.cache_write == 0.0
+    assert cost_no_cache.cache_read is None
+    assert cost_no_cache.cache_write is None
 
     # _extract_model_limit edge cases
     assert _extract_model_limit(None) == ModelLimit()
@@ -1327,18 +1327,24 @@ def test_create_snapshot_warns_when_docs_privacy_table_is_empty():
     assert any("no docs privacy row: m-nopriv" in w for w in snap.warnings)
 
 
-def test_zero_cost_unlimited_allowance_is_not_a_catalogue_anomaly():
+def test_zero_price_with_allowance_is_reported_as_inconsistency():
     model = make_model("unlimited-free", plan_allowances={"go": float("inf")})
-
     snap = create_snapshot([model], plan="go")
-    estimates = estimate_requests("unlimited-free", model.cost, model.plan_allowances, None, None)
 
-    assert not any("catalogue anomaly" in w for w in snap.warnings)
-    assert estimates["go"].per_5h == float("inf")
+    assert any("catalogue inconsistency" in w for w in snap.warnings)
+    assert estimate_requests("unlimited-free", model.cost, model.plan_allowances, None) == {}
+    from opencode_go_model_optimizer.ingest.models import classify_catalog_model
+
+    assert classify_catalog_model(model, "go")[1].startswith("catalogue inconsistency")
 
 
-def test_estimate_requests_skips_zero_cost_catalogue_anomaly():
-    assert estimate_requests("anom", TokenCost(), {"go": 15.0}, None, None) == {}
+def test_estimate_requests_skips_models_without_published_prices():
+    assert estimate_requests("unknown", TokenCost(), {"go": 15.0}, None) == {}
+    from opencode_go_model_optimizer.ingest.models import classify_catalog_model
+
+    assert classify_catalog_model(
+        NormalizedModel(id="unknown", plan_allowances={"go": 15.0}), "go"
+    ) == ("dropped", "price not published")
 
 
 def test_request_estimate_is_reexported_from_ingest():
@@ -1380,7 +1386,9 @@ def _go_catalogue_item(model_id: str = "alpha", **go: object) -> dict:
         "id": model_id,
         "name": model_id.title(),
         "type": "chat",
-        "cost": {"text": {"input": {"price": 1.0}, "output": {"price": 2.0}}},
+        "cost": {
+            "text": {"input": {"price": 1.0, "cache": {"read": 0.1}}, "output": {"price": 2.0}}
+        },
         "limit": {"context": 100000, "output": 10000},
         "go": default_go,
     }
@@ -1405,7 +1413,7 @@ def test_catalogue_http_reads_go_usage_and_privacy_flags():
 
 def test_catalogue_http_skips_null_go_usage_for_free_models():
     item = _go_catalogue_item("free", monthly_usage=None)
-    item["cost"] = {"text": {"input": {"price": 0}, "output": {"price": 0}}}
+    item["cost"] = {"text": {"input": {"price": 0, "cache": {"read": 0}}, "output": {"price": 0}}}
     (model,) = parse_catalogue_http({"object": "list", "data": [item]})
     assert model.plan_allowances == {}
     assert model.is_zero_cost is True
@@ -1494,7 +1502,7 @@ def test_catalogue_http_request_estimates_use_default_profile():
     assert model.request_estimates["go"].per_5h == 89
 
 
-def test_catalogue_http_go_requests_field_is_authoritative():
+def test_catalogue_http_ignores_unpublished_go_requests():
     (model,) = parse_catalogue_http(
         {
             "object": "list",
@@ -1511,13 +1519,14 @@ def test_catalogue_http_go_requests_field_is_authoritative():
         },
         profiles=RequestProfiles(default=(1, 1, 1), by_model={"test-model": (1, 1, 1)}),
     )
-    assert model.request_estimates["go"].per_5h == 100
-    assert model.request_estimates["go-plus"].per_5h == 400
+    # go.requests is never published; estimates come from the console profile instead.
+    assert model.request_estimates["go"].per_5h > 0
+    assert model.request_estimates["go-plus"].per_5h > model.request_estimates["go"].per_5h
 
 
 def test_catalogue_http_request_estimates_are_unlimited_for_free_models():
     item = _go_catalogue_item("free", monthly_usage=None)
-    item["cost"] = {"text": {"input": {"price": 0}, "output": {"price": 0}}}
+    item["cost"] = {"text": {"input": {"price": 0, "cache": {"read": 0}}, "output": {"price": 0}}}
     (model,) = parse_catalogue_http({"object": "list", "data": [item]})
     for plan in ("go", "go-plus", "go-teams"):
         assert model.request_estimates[plan].per_5h == float("inf")

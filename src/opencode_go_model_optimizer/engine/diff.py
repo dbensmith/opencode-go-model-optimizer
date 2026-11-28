@@ -193,7 +193,7 @@ def diff_snapshots(
             )
             note(model_id, change_type, {"status": (old_model.status, new_model.status)})
 
-    criteria = SelectionCriteria(profile=profile, price_basis="list")
+    criteria = SelectionCriteria(profile=profile, price_basis="list", plan=plan)
     old_tiers = select_tiers(old_models, criteria).primary
     new_tiers = select_tiers(new_models, criteria).primary
     tier_changes = {

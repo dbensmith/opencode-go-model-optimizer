@@ -46,7 +46,7 @@ from opencode_go_model_optimizer.ingest.models import (
     Privacy,
     Snapshot,
     SnapshotMetadata,
-    is_incomplete_free_model,
+    classify_catalog_model,
     plan_allowance_for,
 )
 from opencode_go_model_optimizer.ingest.models_dev import MODELS_DEV_URL, fetch_models_dev
@@ -72,7 +72,8 @@ __all__ = [
 def apply_plan(models: list[NormalizedModel], plan: str) -> list[NormalizedModel]:
     """Apply plan-specific monthly allowances and request estimates to models."""
     for m in models:
-        m.monthly_allowance = plan_allowance_for(m, plan)
+        if m.plan_allowances:
+            m.monthly_allowance = plan_allowance_for(m, plan)
         m.request_estimate = m.request_estimates.get(plan)
     return models
 
@@ -199,28 +200,26 @@ def _collect_model_warnings(models: list[NormalizedModel], plan: str) -> list[st
     if not any(m.plan_allowances for m in models):
         warnings.append("no per-plan usage from the Go models API; no allowance was applied")
     else:
+        classified = [(m.id, *classify_catalog_model(m, plan)) for m in models]
         no_usage = sorted(
-            m.id
-            for m in models
-            if m.status == "active"
-            and m.model_type == "chat"
-            and not m.is_zero_cost
-            and plan_allowance_for(m, plan) is None
+            model_id
+            for model_id, kind, reason in classified
+            if kind == "dropped" and reason.startswith("no published allowance")
         )
         if no_usage:
             warnings.append(
-                f"{len(no_usage)} active paid model(s) have no go.monthly_usage for plan "
+                f"{len(no_usage)} active paid model(s) have no published allowance for plan "
                 f"{plan}: " + ", ".join(no_usage)
             )
         anomalies = sorted(
-            m.id
-            for m in models
-            if m.status == "active" and m.model_type == "chat" and is_incomplete_free_model(m)
+            model_id
+            for model_id, kind, reason in classified
+            if kind == "dropped" and reason.startswith("catalogue inconsistency")
         )
         if anomalies:
             warnings.append(
-                f"catalogue anomaly: {len(anomalies)} model(s) publish a monthly allowance "
-                "but no token prices: " + ", ".join(anomalies)
+                f"catalogue inconsistency: {len(anomalies)} zero-priced model(s) publish an "
+                "allowance: " + ", ".join(anomalies)
             )
 
     for m in models:
@@ -493,8 +492,8 @@ def _fetch_and_build(
     if console_profiles is None:
         detail = _format_error_detail(console_errors)
         warnings.append(
-            "could not read the console request profiles; models without "
-            f"go.requests have no request estimates{detail}; quota burn falls back to tokens"
+            f"could not read the console request profiles; no request estimates{detail}; "
+            "quota burn falls back to tokens"
         )
 
     aa_benchmarks: dict[str, dict[str, Any]] | None = None

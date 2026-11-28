@@ -49,7 +49,7 @@ def go_only_snapshot(tmp_path: Path) -> Path:
         models=[
             NormalizedModel(
                 id="paid",
-                cost={"input": 1.0, "output": 2.0},
+                cost={"input": 1.0, "output": 2.0, "cache_read": 0.5},
                 limit={"context": 128000, "output": 8192},
                 plan_allowances={"go": 15.0},
                 aa_iq=60.0,

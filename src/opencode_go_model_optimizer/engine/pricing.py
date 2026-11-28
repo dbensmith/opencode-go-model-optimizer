@@ -221,16 +221,22 @@ def apply_price_basis(
     when = ensure_utc(at) if at is not None else datetime.now(UTC)
     out: list[NormalizedModel] = []
     for m in models:
-        if basis == "list" or not m.multipliers:
+        if (
+            basis == "list"
+            or not m.multipliers
+            or any(p is None for p in (m.cost.input, m.cost.output, m.cost.cache_read))
+        ):
             out.append(m)
             continue
         factor = effective_multiplier(m, basis, when)
         cost = m.cost.model_copy(
             update={
-                "input": m.cost.input * factor,
-                "output": m.cost.output * factor,
-                "cache_read": m.cost.cache_read * factor,
-                "cache_write": m.cost.cache_write * factor,
+                "input": m.cost.input * factor if m.cost.input is not None else None,
+                "output": m.cost.output * factor if m.cost.output is not None else None,
+                "cache_read": m.cost.cache_read * factor if m.cost.cache_read is not None else None,
+                "cache_write": (
+                    m.cost.cache_write * factor if m.cost.cache_write is not None else None
+                ),
             }
         )
         copy = m.model_copy(update={"cost": cost})
