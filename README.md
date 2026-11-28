@@ -292,9 +292,10 @@ uvx opencode-go-model-optimizer select --format json
   `cache`, `live`, or `stale-cache` (your local cache, used after a live fetch failure).
   `snapshot.benchmark_source` says where the AA benchmark values (`aa_iq`, `aa_coding`,
   `speed_tps`) came from: `aa_live` (fetched with your own `AA_API_KEY`), `aa_cache`
-  (loaded from the local AA benchmark cache via `--aa-cache-ttl`, which defaults to 24 hours),
-  or `none`. When an AA fetch fails, `snapshot.benchmark_error` records the reason (e.g. HTTP
-  429 and reset time), and `snapshot.benchmark_stats` records non-sensitive request and
+  (loaded from the local AA benchmark cache via `--aa-cache-ttl`, which defaults to 24 hours;
+  `OPENCODE_GO_AA_CACHE_TTL=inf` accepts any age, fetching live on a miss), or `none`. When an AA
+  fetch fails, `snapshot.benchmark_error` records the reason (e.g. HTTP 429 and reset time),
+  and `snapshot.benchmark_stats` records non-sensitive request and
   remaining-quota telemetry (also printed on stderr). Persisted 429 cooldown state
   (`aa-ratelimit.json`) short-circuits repeat calls before the reset window with 0 HTTP requests,
   and mid-pagination quota checks abort incomplete page sequences before exhausting remaining
@@ -378,10 +379,6 @@ flowchart LR
 
 Paid ranking requires a free Artificial Analysis key in `AA_API_KEY`; it stays on your machine and only your own runs use it. The free tier does not use AA data. When you display AA-derived values (`aa_iq`, `aa_coding`, `speed_tps`), attribute them: "Source: Artificial Analysis (artificialanalysis.ai)". `aa_coding` is taken from the `artificial_analysis_engineering_index` Capability Index. When AA lists multiple reasoning-effort rows for the same model family (`Max`, `High`, `Low`, `Non-reasoning`), the canonical flagship entry is matched rather than letting lower-effort variants overwrite it.
 
-### Breaking change: Pareto-only ranking
-
-Consumers must drop `--mode`/`--allow-fallback` and stop reading JSON `mode`, `method`, `fallback`, or `requested_mode`, settings `mode`/`allow_fallback`, `OPENCODE_MODEL_METHOD`/`OPENCODE_MODEL_FALLBACK`, GitHub outputs `method`/`fallback`, and the table calculation-method header. Provide eligible paid AA benchmarks through `AA_API_KEY` or a benchmark-containing snapshot; missing or failed AA data now exits non-zero. Plan allowance data remains for quota burn, and `--top-n` candidate chains remain available under their existing `fallbacks` keys.
-
 ### Offline Usage
 
 - `--snapshot <file>` reads a local snapshot JSON and makes no network calls, so it works fully offline. Use it with your own `fetch` output.
@@ -418,7 +415,7 @@ Add `--strict` to fail the job (exit `3`) if any tier comes back empty.
 The filter and optimization flags below apply to both `select` and `rank`. Flags marked *(`select` only)* are rejected by `rank`:
 
 - **`--plan {go,go-plus,go-teams}`**: OpenCode plan tier (default: `go`).
-- **`--aa-cache-ttl <seconds>`**: Cache TTL in seconds for Artificial Analysis benchmarks stored in `aa-benchmarks.json` (default: 86400 [24h], or `OPENCODE_GO_AA_CACHE_TTL`; pass `0` to force a live fetch). Accepted by `select`, `rank`, `diff`, and `fetch`.
+- **`--aa-cache-ttl <seconds>`**: Cache TTL in seconds for Artificial Analysis benchmarks stored in `aa-benchmarks.json` (default: 86400 [24h], or `OPENCODE_GO_AA_CACHE_TTL`; pass `0` to force a live fetch, or `inf` via env to use a cache of any age and fetch live on a miss). Accepted by `select`, `rank`, `diff`, and `fetch`.
 - **`--snapshot <file>`**: Use a local snapshot JSON instead of fetching (see [Offline Usage](#offline-usage)).
 - **`-o, --output <file>`**: Write output to a file instead of stdout.
 - **`--profile {general,coding,reasoning,fast}`**: Workload profile adjusting token mix and benchmark weights (e.g. `coding` weights the AA Engineering capability index higher, `reasoning` weights Intelligence Index higher, `fast` rewards high TPS).
@@ -467,10 +464,13 @@ The filter and optimization flags below apply to both `select` and `rank`. Flags
 | Code | Meaning |
 | ---- | ------- |
 | 0 | Success |
-| 1 | Runtime error, including missing or failed eligible paid AA benchmark data |
+| 1 | Runtime error, including a bad or missing `AA_API_KEY` and missing or failed eligible paid AA benchmark data |
 | 2 | Usage error or `diff --fail-on-change` detected changes |
 | 3 | `select --strict` found an empty tier |
+| 4 | Pareto unavailable because of a transient Artificial Analysis failure (rate limit / local cooldown / 429, AA 5xx, network error or timeout); the reason is printed to stderr |
 | 130 | Interrupted |
+
+Exit 4 applies to `select`, `rank`, and `diff`. It is a neutral, non-fatal outcome for CI. Any AA failure that is not transient (for example 401/403 or an unset key) still exits 1.
 
 ---
 
@@ -493,7 +493,7 @@ uv run ruff check
 
 ### Branch hygiene
 
-`scripts/prune-branches.sh` fetches and prunes `origin`, fast-forwards local `main` (including when checked out), removes only branches merged into `origin/main` (including `[gone]` branches) that are not checked out in any worktree, and removes remote-tracking refs for unconfigured remotes. It preserves unmerged local-only branches and `refs/paseo/*`.
+`scripts/prune-branches.sh` fetches and prunes `origin`, fast-forwards local `main` (including when checked out), removes only branches merged into `origin/main` (including `[gone]` branches) that are not checked out in any worktree, and removes remote-tracking refs for unconfigured remotes. Branches with an upstream are pruned once merged; branches that were never pushed are pruned only after 24h of inactivity (`PRUNE_BRANCH_GRACE_SECONDS` overrides, `0` disables the delay), so agents can create branches freely. It preserves unmerged local-only branches and `refs/paseo/*`.
 
 It runs automatically from `paseo.json` during worktree setup and teardown. Preview changes with:
 

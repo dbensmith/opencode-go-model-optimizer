@@ -50,6 +50,19 @@ _AA_EDITION_RE = re.compile(r"(?:[\s_-]+(?:contributor|free|preview|next))+$", r
 _AA_TRAILING_ONE_DOT_ZERO_RE = re.compile(r"(?:[\s_-]+1(?:\.0|-0))$")
 
 
+def classify_aa_failure(
+    *, status_code: int | None = None, error: BaseException | None = None
+) -> bool:
+    """Classify an AA retrieval failure as transient (neutral) or real (red).
+
+    Transient: local cooldown / HTTP 429, AA 5xx, and network errors or timeouts.
+    Everything else (bad key 401/403, malformed payload, unknown errors) is real.
+    """
+    if status_code is not None:
+        return status_code == 429 or 500 <= status_code < 600
+    return isinstance(error, httpx.RequestError)
+
+
 def _aa_speed_tps(item: dict[str, Any]) -> float | None:
     """Mean output tokens/sec from the ``performance_v3`` block."""
     perf = item.get("performance_v3")
@@ -377,6 +390,13 @@ def fetch_aa_benchmarks(
     """
     req_stats: dict[str, Any] = {"requests": 0, "pages_fetched": 0}
 
+    def record(message: str, *, transient: bool) -> None:
+        """Report a failure and its classification at the point it was observed."""
+        if errors is not None:
+            errors.append(message)
+        if stats is not None:
+            stats["error_transient"] = transient
+
     def publish_stats() -> None:
         if stats is not None:
             stats.update({k: v for k, v in req_stats.items() if v is not None})
@@ -388,11 +408,11 @@ def fetch_aa_benchmarks(
         req_stats["ratelimit_limit"] = cooldown.get("limit")
         req_stats["ratelimit_remaining"] = cooldown.get("remaining")
         publish_stats()
-        if errors is not None:
-            errors.append(
-                f"Artificial Analysis rate-limited until {cooldown['reset_at_iso']} "
-                "(skipped live request during local cooldown)"
-            )
+        record(
+            f"Artificial Analysis rate-limited until {cooldown['reset_at_iso']} "
+            "(skipped live request during local cooldown)",
+            transient=classify_aa_failure(status_code=429),
+        )
         return {}
 
     try:
@@ -473,13 +493,13 @@ def fetch_aa_benchmarks(
                                 message="Artificial Analysis quota exhausted mid-pagination",
                             )
                         publish_stats()
-                        if errors is not None:
-                            reset_suffix = f"; resets at {reset_iso}" if reset_iso else ""
-                            errors.append(
-                                f"Artificial Analysis quota too low to finish pagination "
-                                f"({rl['remaining']} request(s) remaining, {pages_left} more "
-                                f"page(s) needed{reset_suffix})"
-                            )
+                        reset_suffix = f"; resets at {reset_iso}" if reset_iso else ""
+                        record(
+                            f"Artificial Analysis quota too low to finish pagination "
+                            f"({rl['remaining']} request(s) remaining, {pages_left} more "
+                            f"page(s) needed{reset_suffix})",
+                            transient=classify_aa_failure(status_code=429),
+                        )
                         return {}
                 if not has_more:
                     break
@@ -498,11 +518,12 @@ def fetch_aa_benchmarks(
                 message=formatted,
             )
         publish_stats()
-        if errors is not None:
-            errors.append(formatted)
+        record(formatted, transient=classify_aa_failure(status_code=exc.response.status_code))
         return {}
     except (httpx.HTTPError, ValueError) as exc:
         publish_stats()
-        if errors is not None:
-            errors.append(f"Artificial Analysis fetch failed ({type(exc).__name__})")
+        record(
+            f"Artificial Analysis fetch failed ({type(exc).__name__})",
+            transient=classify_aa_failure(error=exc),
+        )
         return {}

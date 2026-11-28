@@ -161,6 +161,7 @@ def render_dual_optimizer_output_comment(
         else "<!-- optimizer-output-comment -->"
     )
     pareto_ok = str(pareto_status) == "0"
+    pareto_unavailable = str(pareto_status) == "4"
     allowance_ok = str(allowance_status) == "0"
     secrets_missing = benchmarks == "unavailable"
 
@@ -189,6 +190,11 @@ def render_dual_optimizer_output_comment(
             "- **Pareto method (`--mode pareto`, no fallback)**: UNAVAILABLE "
             "(1Password secrets absent on fork PR; no fallback used)"
         )
+    elif pareto_unavailable:
+        lines.append(
+            "- **Pareto method (`--mode pareto`, no fallback)**: UNAVAILABLE "
+            "(temporary Artificial Analysis failure, exit `4`; no fallback used)"
+        )
     else:
         lines.append(
             f"- **Pareto method (`--mode pareto`, no fallback)**: **FAILED** "
@@ -204,11 +210,15 @@ def render_dual_optimizer_output_comment(
     lines.append("")
 
     if not pareto_ok and not secrets_missing:
+        state = (
+            "unavailable because of a transient Artificial Analysis failure"
+            if pareto_unavailable
+            else "failed"
+        )
         lines.extend(
             [
-                "> [!CAUTION]",
-                "> **Artificial Analysis / Pareto calculation failed (no fallback used).** "
-                "See the Pareto error output below.",
+                "> [!NOTE]" if pareto_unavailable else "> [!CAUTION]",
+                f"> **Pareto calculation {state} (no fallback used).** See the error output below.",
                 "",
             ]
         )
@@ -217,15 +227,18 @@ def render_dual_optimizer_output_comment(
     empty_msg = (
         "Pareto calculation unavailable (1Password secrets absent; no fallback used)."
         if secrets_missing and not pareto_ok
+        else "Pareto calculation unavailable (transient Artificial Analysis failure; no fallback used)."
+        if pareto_unavailable
         else "Pareto selection failed (no fallback applied)."
         if not pareto_ok
         else "The optimizer produced no output."
     )
+    pareto_failed = not pareto_ok and not secrets_missing and not pareto_unavailable
     lines.extend(
         _render_dual_method_body(
             pareto_payload,
             _read_optional_text(pareto_stderr),
-            failed=(not pareto_ok and not secrets_missing),
+            failed=pareto_failed,
             empty_message=empty_msg,
             stderr_summary="Pareto stderr",
             include_aa=True,
@@ -249,7 +262,7 @@ def render_dual_optimizer_output_comment(
         fetch_details = render_details_block(
             "Snapshot fetch log",
             fetch_text,
-            open_by_default=(not pareto_ok and not secrets_missing),
+            open_by_default=pareto_failed,
         )
         if fetch_details:
             lines.extend(["", *fetch_details])

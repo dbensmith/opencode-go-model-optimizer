@@ -319,6 +319,7 @@ def render_dual_issue_markdown(
     run_url: str | None = None,
     site_url: str | None = None,
     snapshot_payload: dict[str, Any] | None = None,
+    pareto_status: str | int | None = None,
 ) -> str:
     """Render the Actions summary and Docsify README for both methods without fallback."""
     site_base = _normalize_site_url(site_url)
@@ -334,14 +335,20 @@ def render_dual_issue_markdown(
     benchmark_error = snap_meta.get("benchmark_error") or snap_info.get("benchmark_error")
 
     pareto_ok = pareto_payload is not None
+    pareto_unavailable = not pareto_ok and str(pareto_status) == "4"
+    if pareto_ok:
+        pareto_label = "**SUCCEEDED**"
+    elif pareto_unavailable:
+        pareto_label = "**UNAVAILABLE** (transient Artificial Analysis failure, exit `4`)"
+    else:
+        pareto_label = "**FAILED**"
 
     lines = [
         "## OpenCode Go Model Optimizer — Latest Tier Selections",
         "",
         f"- {render_provenance_line(stamps, code=True)}",
         f"- **Plan**: `{plan}` | **Snapshot**: `{snap_source}` | **Benchmarks**: `{benchmark_source}`",
-        f"- **Pareto method (`--mode pareto`, no fallback)**: "
-        f"{'**SUCCEEDED**' if pareto_ok else '**FAILED** (no fallback used)'}",
+        f"- **Pareto method (`--mode pareto`, no fallback)**: {pareto_label}",
         "- **Allowance method (`--mode allowance`, no fallback)**: **SUCCEEDED**",
     ]
     if run_url:
@@ -355,12 +362,13 @@ def render_dual_issue_markdown(
             pareto_error.strip().splitlines()[-1] if pareto_error.strip() else ""
         )
         suffix = f": `{detail}`" if detail else "."
+        state = "temporarily unavailable" if pareto_unavailable else "FAILED"
         lines.extend(
             [
                 "",
-                "> [!CAUTION]",
-                f"> **Artificial Analysis / Pareto calculation FAILED (no fallback used)**{suffix}",
-                "> Both methods are published below so the Artificial Analysis failure is immediately visible.",
+                "> [!NOTE]" if pareto_unavailable else "> [!CAUTION]",
+                f"> **Artificial Analysis / Pareto calculation {state} (no fallback used)**{suffix}",
+                "> Allowance and the canonical selection are still published below.",
             ]
         )
 

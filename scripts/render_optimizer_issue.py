@@ -132,6 +132,7 @@ def _load_dual_inputs(args: argparse.Namespace) -> dict[str, Any]:
         "script_output": _read_optional_text(args.script_output),
         "run_url": args.run_url or None,
         "site_url": args.site_url or None,
+        "pareto_status": args.pareto_status,
     }
 
 
@@ -147,12 +148,9 @@ def _render_primary_markdown(
             None,
         )
 
-    if (
-        args.pareto_status is not None
-        or args.allowance_status is not None
-        or args.pareto_stderr
-        or args.allowance_stderr
-    ):
+    # Only the PR-comment inputs select comment mode; --pareto-status is also
+    # passed by the scheduled workflow so its issue summary can label exit 4.
+    if args.pareto_stderr or args.allowance_stderr:
         md = render_dual_optimizer_output_comment(
             pareto_payload=_load_optional_json(args.pareto_json),
             allowance_payload=_load_optional_json(args.allowance_json),

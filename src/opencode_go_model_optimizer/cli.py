@@ -50,6 +50,7 @@ from opencode_go_model_optimizer.ingest.http import atomic_write_text
 from opencode_go_model_optimizer.ingest.models import (
     NormalizedModel,
     Snapshot,
+    SnapshotMetadata,
     effective_plan,
 )
 from opencode_go_model_optimizer.ingest.snapshot import (
@@ -63,11 +64,13 @@ from opencode_go_model_optimizer.ingest.snapshot import (
 from opencode_go_model_optimizer.timestamps import parse_timestamp, provenance
 
 
-def _env_non_negative_int(env_var: str, default: int = 0) -> int:
-    """Read a non-negative integer env var, returning ``default`` (with a warning) on invalid values."""
+def _env_non_negative_int(env_var: str, default: int = 0) -> float:
+    """Read a non-negative env int (or ``inf``), warning on invalid values."""
     raw = os.environ.get(env_var)
     if raw is None or raw == "":
         return default
+    if raw.strip().lower() in {"inf", "infinity"}:
+        return math.inf
     try:
         value = int(raw)
     except ValueError:
@@ -81,18 +84,21 @@ def _env_non_negative_int(env_var: str, default: int = 0) -> int:
     return value
 
 
-def _env_cache_ttl() -> int:
+def _env_cache_ttl() -> float:
     """Read OPENCODE_GO_CACHE_TTL, returning 0 (with a warning) on invalid values."""
     return _env_non_negative_int("OPENCODE_GO_CACHE_TTL")
 
 
-def _cache_ttl(args: argparse.Namespace) -> int:
+def _cache_ttl(args: argparse.Namespace) -> float:
     """Return --cache-ttl, falling back to OPENCODE_GO_CACHE_TTL when the flag was omitted."""
     return _env_cache_ttl() if args.cache_ttl is None else args.cache_ttl
 
 
-def _aa_cache_ttl(args: argparse.Namespace) -> int:
-    """Return --aa-cache-ttl, falling back to OPENCODE_GO_AA_CACHE_TTL or 24h default."""
+def _aa_cache_ttl(args: argparse.Namespace) -> float:
+    """Return --aa-cache-ttl, falling back to OPENCODE_GO_AA_CACHE_TTL or 24h default.
+
+    ``OPENCODE_GO_AA_CACHE_TTL=inf`` accepts a cache of any age, fetching live on a miss.
+    """
     val = getattr(args, "aa_cache_ttl", None)
     if val is None:
         return _env_non_negative_int("OPENCODE_GO_AA_CACHE_TTL", default=DEFAULT_AA_CACHE_TTL)
@@ -287,11 +293,12 @@ def _warn_unmatched_preferred(
 
 
 def _enrich_benchmark_error(
-    exc: BenchmarksUnavailableError, benchmark_error: str | None
+    exc: BenchmarksUnavailableError, metadata: SnapshotMetadata
 ) -> BenchmarksUnavailableError:
-    if not benchmark_error or benchmark_error in str(exc):
-        return exc
-    return BenchmarksUnavailableError(f"{exc} ({benchmark_error})")
+    """Attach the snapshot's AA failure detail and classification to the error."""
+    detail = metadata.benchmark_error
+    message = f"{exc} ({detail})" if detail and detail not in str(exc) else str(exc)
+    return BenchmarksUnavailableError(message, transient=metadata.benchmark_error_transient)
 
 
 def _format_select_output(
@@ -372,7 +379,7 @@ def handle_select(args: argparse.Namespace) -> int:
     try:
         selection = select_tiers(models, criteria)
     except BenchmarksUnavailableError as exc:
-        raise _enrich_benchmark_error(exc, snap.metadata.benchmark_error) from exc
+        raise _enrich_benchmark_error(exc, snap.metadata) from exc
     _warn_unmatched_preferred(models, selection, criteria)
 
     out = _format_select_output(
@@ -402,7 +409,7 @@ def handle_rank(args: argparse.Namespace) -> int:
     try:
         ranked = rank_catalog(models, criteria)
     except BenchmarksUnavailableError as exc:
-        raise _enrich_benchmark_error(exc, snap.metadata.benchmark_error) from exc
+        raise _enrich_benchmark_error(exc, snap.metadata) from exc
     stamps = provenance(snap.opencode_fetched_at, snap.intelligence_fetched_at)
     out = (
         format_rank_json(ranked, stamps)
@@ -431,7 +438,7 @@ def handle_diff(args: argparse.Namespace) -> int:
             profile=args.profile,
         )
     except BenchmarksUnavailableError as exc:
-        raise _enrich_benchmark_error(exc, new_snap.metadata.benchmark_error) from exc
+        raise _enrich_benchmark_error(exc, new_snap.metadata) from exc
     out = format_diff_json(diff) if args.format == "json" else format_diff_table(diff)
     _write_output(out, args.output)
     return 2 if args.fail_on_change and diff.has_changes() else 0
@@ -472,14 +479,21 @@ def main(argv: list[str] | None = None) -> int:
     if handler is None:
         return 0
 
+    def report_error(exc: BaseException) -> None:
+        message = " ".join(f"{type(exc).__name__}: {exc}".split())
+        print(f"{_PROG}: error: {message}", file=sys.stderr)
+
     try:
         return handler(args)
     except KeyboardInterrupt:
         return 130
+    except BenchmarksUnavailableError as exc:
+        # A transient AA outage is a neutral outcome, not a broken optimizer run.
+        report_error(exc)
+        return 4 if exc.transient else 1
     except (OSError, ValueError, httpx.HTTPError) as exc:
         # ValueError covers pydantic ValidationError and JSON decode errors.
-        message = " ".join(f"{type(exc).__name__}: {exc}".split())
-        print(f"{_PROG}: error: {message}", file=sys.stderr)
+        report_error(exc)
         return 1
 
 
