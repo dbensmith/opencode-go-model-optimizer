@@ -171,6 +171,8 @@ def test_preserves_conflicting_change_in_checked_out_main(repo: Path) -> None:
     assert result.returncode == 0, result.stderr
     assert _git(repo, "rev-parse", "main") == before
     assert (repo / "initial").read_text(encoding="utf-8") == "local change"
+    assert result.stdout == ""
+    assert result.stderr == ""
 
 
 def test_dry_run_changes_nothing(repo: Path) -> None:

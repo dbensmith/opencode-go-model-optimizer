@@ -29,7 +29,8 @@ fast_forward_main() {
   worktree="$(git worktree list --porcelain |
     awk '$1 == "worktree" { p = substr($0, 10) } $2 == "refs/heads/main" { print p }')"
   if [[ -n "$worktree" ]]; then
-    git -C "$worktree" merge --ff-only --quiet origin/main >/dev/null 2>&1 || true
+    [[ -z "$(git -C "$worktree" status --porcelain)" ]] &&
+      git -C "$worktree" merge --ff-only --quiet origin/main >/dev/null 2>&1 || true
   else
     fetch origin main:main >/dev/null 2>&1 || true
   fi
