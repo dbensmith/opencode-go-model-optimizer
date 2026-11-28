@@ -518,6 +518,18 @@ uv run pytest
 uv run ruff check
 ```
 
+### Branch hygiene
+
+`scripts/prune-branches.sh` fetches and prunes `origin`, fast-forwards local `main`, removes merged or `[gone]` branches not checked out in any worktree, and removes remote-tracking refs for unconfigured remotes. It preserves unmerged local-only branches and `refs/paseo/*`.
+
+It runs automatically from `paseo.json` during worktree setup and teardown. Preview changes with:
+
+```bash
+bash scripts/prune-branches.sh --dry-run
+```
+
+Paseo's new-workspace base defaults to the branch checked out in the main checkout; keep the main checkout on `main`, and pass an explicit `origin/main` base otherwise.
+
 ### Module layout
 
 Code lives in `src/opencode_go_model_optimizer/`, one package per pipeline stage:

@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+dry_run=false
+[[ "${1:-}" != "--dry-run" ]] || dry_run=true
+
+prune_branch() {
+  local branch=$1 mode=$2
+  if $dry_run; then
+    printf 'would prune branch %s\n' "$branch"
+  elif git branch "-$mode" -- "$branch" >/dev/null 2>&1; then
+    printf 'pruned branch %s\n' "$branch"
+  fi
+}
+
+if ! $dry_run; then
+  if ! git fetch --prune origin >/dev/null 2>&1; then
+    printf 'prune-branches: fetch failed; using existing refs\n' >&2
+  fi
+  if git show-ref --verify --quiet refs/heads/main; then
+    git fetch origin main:main >/dev/null 2>&1 || true
+  fi
+fi
+
+checked_out="$(git worktree list --porcelain | sed -n 's/^branch refs\/heads\///p')"
+merged=""
+if git show-ref --verify --quiet refs/remotes/origin/main; then
+  merged="$(git branch --merged origin/main --format='%(refname:short)')"
+fi
+
+while IFS=$'\t' read -r branch track; do
+  [[ "$branch" != "main" ]] || continue
+  grep -Fxq -- "$branch" <<< "$checked_out" && continue
+  if [[ "$track" == "[gone]" ]]; then
+    prune_branch "$branch" D
+  elif grep -Fxq -- "$branch" <<< "$merged"; then
+    prune_branch "$branch" d
+  fi
+done < <(git for-each-ref --format='%(refname:short)%09%(upstream:track)' refs/heads)
+
+while IFS= read -r ref; do
+  remote="${ref#refs/remotes/}"
+  remote="${remote%%/*}"
+  git remote get-url "$remote" >/dev/null 2>&1 && continue
+  if $dry_run; then
+    printf 'would prune ref %s\n' "$ref"
+  elif git update-ref -d "$ref" >/dev/null 2>&1; then
+    printf 'pruned ref %s\n' "$ref"
+  fi
+done < <(git for-each-ref --format='%(refname)' refs/remotes)

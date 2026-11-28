@@ -1,0 +1,146 @@
+"""Tests for scripts/prune-branches.sh using local Git repositories."""
+
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+
+import pytest
+
+_SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "prune-branches.sh"
+
+
+def _git(repo: Path, *args: str) -> str:
+    return subprocess.run(
+        ["git", "-C", str(repo), *args], check=True, capture_output=True, text=True
+    ).stdout.strip()
+
+
+def _commit(repo: Path, name: str) -> None:
+    (repo / name).write_text(name, encoding="utf-8")
+    _git(repo, "add", name)
+    _git(repo, "commit", "-m", name)
+
+
+def _prune(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["bash", str(_SCRIPT), *args], cwd=repo, capture_output=True, text=True, check=False
+    )
+
+
+def _refs(repo: Path) -> set[str]:
+    return set(_git(repo, "for-each-ref", "--format=%(refname)").splitlines())
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    origin = tmp_path / "origin.git"
+    _git(tmp_path, "init", "--bare", "--initial-branch=main", str(origin))
+    seed = tmp_path / "seed"
+    _git(tmp_path, "init", "--initial-branch=main", str(seed))
+    _git(seed, "config", "user.name", "Test")
+    _git(seed, "config", "user.email", "test@example.com")
+    _commit(seed, "initial")
+    _git(seed, "remote", "add", "origin", str(origin))
+    _git(seed, "push", "-u", "origin", "main")
+    clone = tmp_path / "clone"
+    _git(tmp_path, "clone", str(origin), str(clone))
+    _git(clone, "config", "user.name", "Test")
+    _git(clone, "config", "user.email", "test@example.com")
+    return clone
+
+
+def test_prunes_merged_and_gone_branches(repo: Path) -> None:
+    _git(repo, "checkout", "-b", "merged")
+    _commit(repo, "merged")
+    _git(repo, "checkout", "main")
+    _git(repo, "merge", "--ff-only", "merged")
+    _git(repo, "push", "origin", "main")
+
+    _git(repo, "checkout", "-b", "gone")
+    _commit(repo, "gone")
+    _git(repo, "push", "-u", "origin", "gone")
+    _git(repo, "checkout", "main")
+    _git(repo, "push", "origin", "--delete", "gone")
+
+    result = _prune(repo)
+
+    assert result.returncode == 0, result.stderr
+    assert "refs/heads/merged" not in _refs(repo)
+    assert "refs/heads/gone" not in _refs(repo)
+    assert "pruned branch merged" in result.stdout
+    assert "pruned branch gone" in result.stdout
+
+
+def test_preserves_local_only_and_checked_out_branches(repo: Path) -> None:
+    _git(repo, "checkout", "-b", "local-only")
+    _commit(repo, "local-only")
+    _git(repo, "checkout", "main")
+    _git(repo, "checkout", "-b", "checked-out")
+    _git(repo, "checkout", "main")
+    _git(repo, "worktree", "add", str(repo.parent / "other"), "checked-out")
+
+    preview = _prune(repo, "--dry-run")
+    result = _prune(repo)
+
+    assert preview.returncode == 0, preview.stderr
+    assert "checked-out" not in preview.stdout
+    assert result.returncode == 0, result.stderr
+    assert {"refs/heads/local-only", "refs/heads/checked-out"} <= _refs(repo)
+    assert result.stdout == ""
+
+
+def test_prunes_only_stray_remote_refs(repo: Path) -> None:
+    head = _git(repo, "rev-parse", "HEAD")
+    _git(repo, "update-ref", "refs/remotes/review/x", head)
+    _git(repo, "push", "origin", "HEAD:refs/heads/keep")
+    _git(repo, "update-ref", "refs/paseo/workspace", head)
+
+    result = _prune(repo)
+    refs = _refs(repo)
+
+    assert result.returncode == 0, result.stderr
+    assert "refs/remotes/review/x" not in refs
+    assert {"refs/remotes/origin/keep", "refs/remotes/origin/main"} <= refs
+    assert "refs/paseo/workspace" in refs
+    assert "pruned ref refs/remotes/review/x" in result.stdout
+
+
+def test_fast_forwards_local_main(repo: Path) -> None:
+    _commit(repo, "ahead")
+    _git(repo, "push", "origin", "main")
+    _git(repo, "reset", "--hard", "HEAD~1")
+    _git(repo, "checkout", "--detach", "--quiet")
+    before = _git(repo, "rev-parse", "main")
+
+    result = _prune(repo)
+
+    assert result.returncode == 0, result.stderr
+    assert _git(repo, "rev-parse", "main") == _git(repo, "rev-parse", "origin/main")
+    assert _git(repo, "rev-parse", "main") != before
+
+
+def test_dry_run_changes_nothing(repo: Path) -> None:
+    _git(repo, "branch", "merged")
+    head = _git(repo, "rev-parse", "HEAD")
+    _git(repo, "update-ref", "refs/remotes/review/x", head)
+    before = _refs(repo)
+
+    result = _prune(repo, "--dry-run")
+
+    assert result.returncode == 0, result.stderr
+    assert _refs(repo) == before
+    assert "would prune branch merged" in result.stdout
+    assert "would prune ref refs/remotes/review/x" in result.stdout
+
+
+def test_second_run_is_a_quiet_noop(repo: Path) -> None:
+    _git(repo, "branch", "merged")
+    first = _prune(repo)
+    assert first.returncode == 0, first.stderr
+
+    second = _prune(repo)
+
+    assert second.returncode == 0, second.stderr
+    assert second.stdout == ""
+    assert second.stderr == ""
