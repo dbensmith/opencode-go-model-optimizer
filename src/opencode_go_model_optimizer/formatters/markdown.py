@@ -163,7 +163,7 @@ def render_mermaid_pie(
     lines = [
         "```mermaid",
         "pie showData",
-        f'    title "{safe_title}"',
+        f"    title {safe_title}",
     ]
     for label, count in entries:
         safe_label = label.replace('"', "'")

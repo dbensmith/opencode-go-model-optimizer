@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="Pareto frontier mark">
+  <path d="M5 27V5M5 27h22" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round"/>
+  <path d="M8 24l6-4v-5l6-5h3l3-3" fill="none" stroke="#000" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+  <circle cx="23" cy="10" r="2.5" fill="#000"/>
+</svg>

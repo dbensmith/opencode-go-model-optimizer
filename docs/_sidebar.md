@@ -1,17 +1,16 @@
-- [Latest Optimizer Selections](README.md)
-- [Consumer JSON Endpoint](select.json ':ignore')
-- [Live Pareto Analysis & Plans](analysis.md)
-- [All Data & Other Choices](data.md)
-- [Documentation & CLI Usage](usage.md)
-- **Pareto Outputs (JSON)**
-  - [Selection](select.json ':ignore')
+- [Latest picks](README.md)
+- [Pareto analysis & plans](analysis.md)
+- [All models & data](data.md)
+- [Run the optimizer yourself](usage.md)
+- **Data outputs (JSON)**
+  - [Consumer selection](select.json ':ignore')
   - [Ranked catalog](rank.json ':ignore')
   - [Status of every model](models.json ':ignore')
   - [Go top-3](plans/go.json ':ignore')
   - [Go Plus top-3](plans/go-plus.json ':ignore')
   - [Go Teams top-3](plans/go-teams.json ':ignore')
-- **Raw Artifacts**
+- **Run artifacts**
   - [Free-tier matrix](free-matrix.json ':ignore')
-  - [Normalized Snapshot](snapshot.json ':ignore')
-  - [Full Output](full-output.txt ':ignore')
-  - [GitHub Repository]({{REPO_URL}})
+  - [Normalized snapshot](snapshot.json ':ignore')
+  - [Full output](full-output.txt ':ignore')
+  - [GitHub repository]({{REPO_URL}})
