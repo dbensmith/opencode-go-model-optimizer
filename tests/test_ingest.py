@@ -878,6 +878,37 @@ def test_fetch_aa_benchmarks_v2_paginates_and_reads_performance_v3():
     assert bench["model-two"] == {"iq": 60.0, "coding": None, "tps": 55.5}
 
 
+def test_fetch_aa_benchmarks_ignores_deprecated_performance_fields():
+    """AA nulls ``performance`` from 2026-12-10; only performance_v3 may supply speed."""
+    items = [
+        {
+            "slug": "both-blocks",
+            "performance": {"median_output_tokens_per_second": 999.0},
+            "performance_v3": {"mean_output_tokens_per_second": 12.5},
+        },
+        {
+            "slug": "deprecated-only",
+            "performance": {"median_output_tokens_per_second": 999.0},
+        },
+        {
+            "slug": "null-v3",
+            "performance": {"median_output_tokens_per_second": 999.0},
+            "performance_v3": None,
+        },
+        {"slug": "legacy-top-level", "median_output_tokens_per_second": 999.0},
+    ]
+    client = httpx.Client(
+        transport=httpx.MockTransport(lambda r: httpx.Response(200, json={"data": items}))
+    )
+
+    bench = fetch_aa_benchmarks("k", client=client)
+
+    assert bench["both-blocks"]["tps"] == 12.5
+    assert bench["deprecated-only"]["tps"] is None
+    assert bench["null-v3"]["tps"] is None
+    assert bench["legacy-top-level"]["tps"] is None
+
+
 def test_fetch_aa_benchmarks_rejects_non_object_payload():
     client = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, json=[])))
     errors: list[str] = []

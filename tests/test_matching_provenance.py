@@ -100,7 +100,9 @@ def test_benchmark_source_live_and_none():
     aa = {"betaflash": {"iq": 60.0, "coding": 55.0, "tps": 100.0}}
     snap = _build({"AA_API_KEY": "k"}, aa)
     assert snap.metadata.benchmark_source == "aa_live"
-    assert snap.warnings == []
+    # The docs fixture has a fixed ZDR agreement date that eventually expires. This test
+    # covers benchmark provenance, so ignore the date-dependent privacy notice.
+    assert [w for w in snap.warnings if "privacy agreement date" not in w] == []
     # Without a key, the benchmarks cached by the first run are served as stale.
     snap = _build({}, {})
     assert snap.metadata.benchmark_source == "aa_stale"
