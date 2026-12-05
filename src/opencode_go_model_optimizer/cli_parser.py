@@ -19,6 +19,7 @@ exit codes:
   1    runtime error
   2    usage error or diff --fail-on-change detected changes
   3    select --strict found an empty tier
+  4    Pareto unavailable because of a transient Artificial Analysis failure
   130  interrupted
 """
 
