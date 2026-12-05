@@ -284,8 +284,6 @@ def render_issue_markdown(
         lines.append(f"- **GitHub Pages**: {site_base}")
         lines.append(f"- **All data & other choices**: {_site_page(site_base, 'data')}")
 
-    lines.extend(_format_settings_lines(select_payload))
-
     explanations = select_payload.get("explanations") or {}
     tiers = select_payload.get("tiers") or {}
     ordered = _ordered_tiers(explanations, tiers)
@@ -293,6 +291,7 @@ def render_issue_markdown(
     lines.extend(["", "### Tier Selections", "", *table])
     lines.extend(_render_visual_tier_summary(plan, ordered, explanations, tiers))
     lines.extend(_render_tier_explanations(ordered, explanations, tiers))
+    lines.extend(_format_settings_lines(select_payload))
 
     if rank_models:
         lines.extend(

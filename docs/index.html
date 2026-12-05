@@ -250,6 +250,15 @@
               }
             });
           }
+
+          var numeric = /(rank|aa iq|aa coding|engineering|speed|bpe|burn|allowance|cost|context|price|quality|value)/i;
+          headerCells.forEach(function (cell, index) {
+            if (!numeric.test(cell.textContent)) return;
+            cell.classList.add('is-numeric');
+            table.querySelectorAll('tbody tr').forEach(function (row) {
+              if (row.cells[index]) row.cells[index].classList.add('is-numeric');
+            });
+          });
         });
       }
 
