@@ -141,10 +141,42 @@
         });
       }
 
+      function updateDiagramFade(diagram) {
+        var scrollable = diagram.scrollWidth > diagram.clientWidth + 1;
+        diagram.classList.toggle('is-scrollable', scrollable);
+        diagram.classList.toggle(
+          'is-at-end',
+          diagram.scrollLeft + diagram.clientWidth >= diagram.scrollWidth - 2
+        );
+        var hint = diagram.nextElementSibling;
+        if (!hint || !hint.classList.contains('chart-hint')) {
+          hint = document.createElement('p');
+          hint.className = 'chart-hint';
+          hint.textContent = 'Swipe to see the whole chart.';
+          diagram.insertAdjacentElement('afterend', hint);
+        }
+        hint.hidden = !scrollable;
+      }
+
+      function updateDiagramScrolls() {
+        document.querySelectorAll('.mermaid').forEach(function (diagram) {
+          updateDiagramFade(diagram);
+          if (!diagram.dataset.scrollBound) {
+            diagram.dataset.scrollBound = '1';
+            diagram.addEventListener('scroll', function () {
+              updateDiagramFade(diagram);
+            }, { passive: true });
+          }
+        });
+      }
+
       function bindTableResize() {
         if (window.__tableFadeResizeBound) return;
         window.__tableFadeResizeBound = true;
-        window.addEventListener('resize', updateTableFades);
+        window.addEventListener('resize', function () {
+          updateTableFades();
+          updateDiagramScrolls();
+        });
       }
 
       function enhanceBackToTop() {
@@ -179,6 +211,71 @@
             'aria-label',
             'Diagram: ' + (diagram.dataset.label || 'model tier relationships')
           );
+        });
+      }
+
+      function renderMermaidDiagrams() {
+        if (!window.mermaid) return;
+        var dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        window.mermaid.initialize({
+          startOnLoad: false,
+          securityLevel: 'strict',
+          theme: 'base',
+          fontFamily: '"Instrument Sans", "Helvetica Neue", Arial, sans-serif',
+          themeVariables: {
+            background: dark ? '#151a21' : '#ffffff',
+            mainBkg: dark ? '#1b2340' : '#e6e9f7',
+            primaryColor: dark ? '#1b2340' : '#e6e9f7',
+            primaryTextColor: dark ? '#e7e9e4' : '#151a1f',
+            primaryBorderColor: dark ? '#9caeff' : '#23389b',
+            lineColor: dark ? '#7b8798' : '#7b8491',
+            secondaryColor: dark ? '#2b1c18' : '#f7e6e0',
+            secondaryTextColor: dark ? '#e7e9e4' : '#151a1f',
+            secondaryBorderColor: dark ? '#ff9a7a' : '#b93b1b',
+            tertiaryColor: dark ? '#151a21' : '#f4f5f1',
+            tertiaryTextColor: dark ? '#e7e9e4' : '#151a1f',
+            tertiaryBorderColor: dark ? '#2a323d' : '#d6dbd4',
+            pie1: dark ? '#9caeff' : '#23389b',
+            pie2: dark ? '#ff9a7a' : '#b93b1b',
+            pie3: dark ? '#7fd3c7' : '#2c7a6b',
+            pie4: dark ? '#e0bd6a' : '#8a6a1f',
+            pieTitleTextColor: dark ? '#e7e9e4' : '#151a1f',
+            pieSectionTextColor: dark ? '#10131a' : '#ffffff',
+            fontSize: '14px'
+          }
+        });
+        var render = window.mermaid.run({ querySelector: '.mermaid' });
+        var afterMermaid = function () {
+          markDiagramLabels();
+          updateDiagramScrolls();
+        };
+        if (render && render.then) {
+          render.then(afterMermaid);
+        } else {
+          window.setTimeout(afterMermaid, 500);
+        }
+      }
+
+      function watchColorScheme() {
+        if (window.__mermaidSchemeBound) return;
+        window.__mermaidSchemeBound = true;
+        var media = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)');
+        if (!media || !media.addEventListener) return;
+        media.addEventListener('change', function () {
+          document.querySelectorAll('.mermaid').forEach(function (diagram) {
+            if (!diagram.dataset.source) return;
+            diagram.removeAttribute('data-processed');
+            diagram.removeAttribute('data-id');
+            diagram.innerHTML = '';
+            diagram.textContent = diagram.dataset.source;
+          });
+          renderMermaidDiagrams();
+        });
+      }
+
+      function enhanceMetadataLinks(article) {
+        article.querySelectorAll('h1 + ul a[href], h2 + ul a[href]').forEach(function (link) {
+          if (!link.title) link.title = link.getAttribute('href') || link.textContent.trim();
         });
       }
 
@@ -242,13 +339,27 @@
           wrap.appendChild(table);
 
           var firstHeader = headerCells.length ? headerCells[0].textContent.trim().toLowerCase() : '';
+          var headers = Array.prototype.map.call(headerCells, function (cell) {
+            return cell.textContent.trim();
+          });
           if (firstHeader === 'tier') {
+            table.classList.add('tier-table');
             table.querySelectorAll('tbody tr').forEach(function (row) {
+              Array.prototype.forEach.call(row.cells, function (cell, index) {
+                if (headers[index]) cell.setAttribute('data-label', headers[index]);
+              });
               var tier = row.cells[0] ? row.cells[0].textContent.trim().toLowerCase() : '';
               if (['heavy', 'balanced', 'light', 'free'].indexOf(tier) !== -1) {
                 row.setAttribute('data-tier', tier);
               }
             });
+          }
+
+          if (wide && firstHeader !== 'tier') {
+            var hint = document.createElement('p');
+            hint.className = 'table-hint';
+            hint.textContent = 'Swipe to see all columns.';
+            wrap.insertAdjacentElement('afterend', hint);
           }
 
           var numeric = /(rank|aa iq|aa coding|engineering|speed|bpe|burn|allowance|cost|context|price|quality|value)/i;
@@ -297,6 +408,7 @@
               if (article) {
                 enhanceHome(article);
                 promoteFirstHeading(article);
+                enhanceMetadataLinks(article);
                 enhanceTables(article);
               }
               enhanceChrome();
@@ -316,48 +428,17 @@
                   var text = code ? code.textContent : pre.textContent;
                   var div = document.createElement('div');
                   div.className = 'mermaid';
+                  var kindMatch = text.match(/^\s*([a-z-]+)/i);
+                  div.dataset.kind = kindMatch ? kindMatch[1].toLowerCase() : 'diagram';
                   var titleMatch = text.match(/title\s+"?([^"\n]+)"?/);
                   div.dataset.label = titleMatch ? titleMatch[1] : 'model tier relationships';
+                  div.dataset.source = text;
                   div.textContent = text;
                   pre.parentNode.replaceChild(div, pre);
                 }
               });
-              if (window.mermaid) {
-                var dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-                window.mermaid.initialize({
-                  startOnLoad: false,
-                  securityLevel: 'strict',
-                  theme: 'base',
-                  fontFamily: '"Instrument Sans", "Helvetica Neue", Arial, sans-serif',
-                  themeVariables: {
-                    background: dark ? '#151a21' : '#ffffff',
-                    mainBkg: dark ? '#1b2340' : '#e6e9f7',
-                    primaryColor: dark ? '#1b2340' : '#e6e9f7',
-                    primaryTextColor: dark ? '#e7e9e4' : '#151a1f',
-                    primaryBorderColor: dark ? '#9caeff' : '#23389b',
-                    lineColor: dark ? '#7b8798' : '#7b8491',
-                    secondaryColor: dark ? '#2b1c18' : '#f7e6e0',
-                    secondaryTextColor: dark ? '#e7e9e4' : '#151a1f',
-                    secondaryBorderColor: dark ? '#ff9a7a' : '#b93b1b',
-                    tertiaryColor: dark ? '#151a21' : '#f4f5f1',
-                    tertiaryTextColor: dark ? '#e7e9e4' : '#151a1f',
-                    tertiaryBorderColor: dark ? '#2a323d' : '#d6dbd4',
-                    pie1: dark ? '#9caeff' : '#23389b',
-                    pie2: dark ? '#ff9a7a' : '#b93b1b',
-                    pie3: dark ? '#7fd3c7' : '#2c7a6b',
-                    pie4: dark ? '#e0bd6a' : '#8a6a1f',
-                    pieTitleTextColor: dark ? '#e7e9e4' : '#151a1f',
-                    pieSectionTextColor: dark ? '#10131a' : '#ffffff',
-                    fontSize: '14px'
-                  }
-                });
-                var render = window.mermaid.run({ querySelector: '.mermaid' });
-                if (render && render.then) {
-                  render.then(markDiagramLabels);
-                } else {
-                  window.setTimeout(markDiagramLabels, 500);
-                }
-              }
+              renderMermaidDiagrams();
+              watchColorScheme();
             });
           }
         ]
