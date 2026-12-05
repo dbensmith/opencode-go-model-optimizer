@@ -12,19 +12,28 @@ _ROOT = Path(__file__).resolve().parents[1]
 
 def test_docsify_files_exist() -> None:
     docs_dir = _ROOT / "docs"
+    assets_dir = docs_dir / "assets"
     assert (docs_dir / ".nojekyll").is_file()
     assert (docs_dir / "_sidebar.md").is_file()
+    assert (docs_dir / "_404.md").is_file()
     assert (docs_dir / "README.md").is_file()
     assert (docs_dir / "analysis.md").is_file()
     assert (docs_dir / "data.md").is_file()
     assert (docs_dir / "index.html").is_file()
+    assert (assets_dir / "theme.css").is_file()
+    assert (assets_dir / "mark.svg").is_file()
+    assert (assets_dir / "favicon.svg").is_file()
 
     index_content = (docs_dir / "index.html").read_text(encoding="utf-8")
     sidebar_content = (docs_dir / "_sidebar.md").read_text(encoding="utf-8")
     data_content = (docs_dir / "data.md").read_text(encoding="utf-8")
     readme_content = (docs_dir / "README.md").read_text(encoding="utf-8")
+    theme_content = (assets_dir / "theme.css").read_text(encoding="utf-8")
     assert "window.$docsify" in index_content
     assert "name: 'OpenCode Go Optimizer'" in index_content
+    assert "nameLink: '#/'" in index_content
+    assert "notFoundPage: '_404.md'" in index_content
+    assert "assets/theme.css" in index_content
     assert "{{REPO_URL}}" in index_content
     assert "{{REPO_URL}}" in sidebar_content
     assert not re.search(r"\{\{ISSUES_[A-Z_]+\}\}", index_content + sidebar_content + data_content)
@@ -43,6 +52,8 @@ def test_docsify_files_exist() -> None:
     assert "window.mermaid.run" in index_content
     assert 'name="referrer" content="strict-origin-when-cross-origin"' in index_content
     assert 'crossorigin="anonymous"' in index_content
+    assert "@media (prefers-color-scheme: dark)" in theme_content
+    assert ".table-wrap--wide" in theme_content
 
 
 def test_renovate_custom_manager_matches_cdn_urls_and_setup_uv() -> None:

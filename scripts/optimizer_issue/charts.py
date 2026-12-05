@@ -19,34 +19,34 @@ from .common import _has_benchmarks, _model_burn_pct, _model_quality, _short_id
 _SVG_CSS_STYLES = """
     :root {
       --bg: #ffffff;
-      --card-bg: #f8fafc;
-      --text: #0f172a;
-      --text-muted: #64748b;
-      --border: #e2e8f0;
-      --grid: #f1f5f9;
-      --c-blue: #2563eb;
-      --c-green: #10b981;
-      --c-amber: #f59e0b;
-      --c-purple: #8b5cf6;
-      --c-slate: #94a3b8;
-      --band-heavy: rgba(16, 185, 129, 0.12);
-      --band-balanced: rgba(37, 99, 235, 0.08);
+      --card-bg: #f3f5f1;
+      --text: #151a1f;
+      --text-muted: #59616c;
+      --border: #d6dbd4;
+      --grid: #ecefe8;
+      --c-blue: #23389b;
+      --c-green: #2c7a6b;
+      --c-amber: #b93b1b;
+      --c-purple: #8a6a1f;
+      --c-slate: #b8c0b7;
+      --band-heavy: rgba(44, 122, 107, 0.10);
+      --band-balanced: rgba(35, 56, 155, 0.07);
     }
     @media (prefers-color-scheme: dark) {
       :root {
-        --bg: #0d1117;
-        --card-bg: #161b22;
-        --text: #f0f6fc;
-        --text-muted: #8b949e;
-        --border: #30363d;
-        --grid: #21262d;
-        --c-blue: #58a6ff;
-        --c-green: #3fb950;
-        --c-amber: #d29922;
-        --c-purple: #bc8cff;
-        --c-slate: #6e7681;
-        --band-heavy: rgba(63, 185, 80, 0.16);
-        --band-balanced: rgba(88, 166, 255, 0.12);
+        --bg: #151a21;
+        --card-bg: #191f27;
+        --text: #e7e9e4;
+        --text-muted: #9aa3b0;
+        --border: #2a323d;
+        --grid: #1b222b;
+        --c-blue: #9caeff;
+        --c-green: #7fd3c7;
+        --c-amber: #ff9a7a;
+        --c-purple: #e0bd6a;
+        --c-slate: #5b6675;
+        --band-heavy: rgba(127, 211, 199, 0.12);
+        --band-balanced: rgba(156, 174, 255, 0.10);
       }
     }
     text {

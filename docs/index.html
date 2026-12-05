@@ -2,49 +2,26 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>OpenCode Go Optimizer</title>
-  <meta name="description" content="OpenCode Go Model Optimizer Tier Selections and Documentation">
+  <title>OpenCode Go Model Optimizer — Pareto tier picks</title>
+  <meta name="description" content="Pareto-efficient heavy, balanced, light and free model tier picks for OpenCode Go, ranked by Artificial Analysis benchmarks against quota burn.">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0">
   <meta name="referrer" content="strict-origin-when-cross-origin">
+  <meta name="theme-color" content="#f4f5f1" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0e1116" media="(prefers-color-scheme: dark)">
+  <meta name="color-scheme" content="light dark">
+  <meta property="og:title" content="OpenCode Go Model Optimizer">
+  <meta property="og:description" content="Pareto-efficient model tier picks for OpenCode Go, refreshed by CI.">
+  <meta property="og:type" content="website">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&amp;family=Instrument+Sans:wght@400;500;600;700&amp;family=Instrument+Serif&amp;display=swap">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/docsify@5.1.0/dist/themes/core.min.css" crossorigin="anonymous">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/docsify@5.1.0/dist/themes/addons/core-dark.min.css" media="(prefers-color-scheme: dark)" crossorigin="anonymous">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/prismjs@1.30.0/themes/prism.min.css" crossorigin="anonymous">
-  <style>
-    .mermaid {
-      display: flex;
-      justify-content: center;
-      align-items: center;
-      margin: 1.5rem auto;
-      padding: 1rem;
-      overflow-x: auto;
-      max-width: 100%;
-      background: transparent;
-    }
-    .mermaid svg {
-      max-width: 100%;
-      height: auto;
-    }
-    .chart-svg,
-    img[src$=".svg"] {
-      display: block;
-      max-width: 100%;
-      height: auto;
-      margin: 1.5rem auto;
-      padding: 0.5rem;
-      border-radius: 6px;
-    }
-    @media (prefers-color-scheme: dark) {
-      .mermaid {
-        color: #e6edf3;
-      }
-      .chart-svg,
-      img[src$=".svg"] {
-        filter: brightness(0.95) contrast(1.05);
-      }
-    }
-  </style>
+  <link rel="stylesheet" href="assets/theme.css">
 </head>
-<body>
+<body class="sidebar-toggle-chevron">
   <div id="app"></div>
   <script>
     (function () {
@@ -56,17 +33,239 @@
           ? 'https://github.com/' + host.replace(/\.github\.io$/, '') + '/' + parts[0]
           : '';
       }
+
+      function currentRoute() {
+        return (window.location.hash.replace(/^#\/?/, '').split('?')[0] || 'README')
+          .replace(/\.md$/, '');
+      }
+
+      function isHomeRoute() {
+        var route = currentRoute();
+        return route === '' || route === 'README';
+      }
+
+      function sidebarTagline() {
+        var name = document.querySelector('.sidebar .app-name');
+        if (!name || document.querySelector('.app-tagline')) return;
+        var tagline = document.createElement('p');
+        tagline.className = 'app-tagline';
+        tagline.textContent = 'Pareto-efficient tier picks for OpenCode Go.';
+        name.insertAdjacentElement('afterend', tagline);
+      }
+
+      function markActiveNav() {
+        var route = currentRoute();
+        document.querySelectorAll('.sidebar-nav a.page-link').forEach(function (link) {
+          var target = (link.getAttribute('href') || '').replace(/^#\/?/, '').split('?')[0]
+            .replace(/\.md$/, '');
+          var active = (isHomeRoute() && (target === '' || target === 'README')) || target === route;
+          link.parentElement.classList.toggle('active', active);
+          if (active) {
+            link.setAttribute('aria-current', 'page');
+          } else {
+            link.removeAttribute('aria-current');
+          }
+        });
+      }
+
+      function promoteFirstHeading(article) {
+        if (article.querySelector('h1')) return;
+        var h2 = article.querySelector('h2');
+        if (!h2) return;
+        var h1 = document.createElement('h1');
+        Array.prototype.forEach.call(h2.attributes, function (attr) {
+          h1.setAttribute(attr.name, attr.value);
+        });
+        h1.innerHTML = h2.innerHTML;
+        h2.replaceWith(h1);
+      }
+
+      function enhanceChrome() {
+        var toggle = document.querySelector('.sidebar-toggle');
+        var button = toggle && toggle.querySelector('.sidebar-toggle-button');
+        if (button && !button.dataset.enhanced) {
+          button.dataset.enhanced = '1';
+          button.setAttribute('aria-keyshortcuts', '\\');
+          button.addEventListener('keydown', function (event) {
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault();
+              toggle.click();
+            }
+          });
+          var syncExpanded = function () {
+            var open = !!document.querySelector('.sidebar.show');
+            toggle.setAttribute('aria-expanded', String(open));
+            button.setAttribute('aria-expanded', String(open));
+          };
+          new MutationObserver(syncExpanded).observe(document.body, {
+            attributes: true,
+            attributeFilter: ['class']
+          });
+          syncExpanded();
+          document.addEventListener('keydown', function (event) {
+            if (event.key === 'Escape' && document.querySelector('.sidebar.show')) {
+              toggle.click();
+            }
+          });
+        }
+        var search = document.querySelector('.sidebar .search input');
+        if (search && !search.getAttribute('aria-label')) {
+          search.setAttribute('aria-label', 'Search documentation');
+        }
+      }
+
+      function updateTableFade(wrap) {
+        var scrollable = wrap.scrollWidth > wrap.clientWidth + 1;
+        wrap.classList.toggle('is-scrollable', scrollable);
+        wrap.classList.toggle(
+          'is-at-end',
+          wrap.scrollLeft + wrap.clientWidth >= wrap.scrollWidth - 2
+        );
+        if (wrap.dataset.label) {
+          wrap.setAttribute(
+            'aria-label',
+            wrap.dataset.label + (scrollable ? ', scrollable' : '')
+          );
+        }
+      }
+
+      function updateTableFades() {
+        document.querySelectorAll('.table-wrap').forEach(function (wrap) {
+          updateTableFade(wrap);
+          if (!wrap.dataset.fadeBound) {
+            wrap.dataset.fadeBound = '1';
+            wrap.addEventListener('scroll', function () {
+              updateTableFade(wrap);
+            }, { passive: true });
+          }
+        });
+      }
+
+      function bindTableResize() {
+        if (window.__tableFadeResizeBound) return;
+        window.__tableFadeResizeBound = true;
+        window.addEventListener('resize', updateTableFades);
+      }
+
+      function enhanceBackToTop() {
+        if (document.getElementById('back-to-top')) return;
+        var button = document.createElement('button');
+        button.id = 'back-to-top';
+        button.type = 'button';
+        button.setAttribute('aria-label', 'Back to top');
+        button.innerHTML =
+          '<svg viewBox="0 0 20 20" aria-hidden="true">' +
+            '<path d="M10 16V4M4.5 9.5L10 4l5.5 5.5"/>' +
+          '</svg>';
+        button.addEventListener('click', function () {
+          var reduce = window.matchMedia &&
+            window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+          window.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' });
+        });
+        document.body.appendChild(button);
+        var toggle = function () {
+          button.classList.toggle('is-visible', window.scrollY > 700);
+        };
+        window.addEventListener('scroll', toggle, { passive: true });
+        toggle();
+      }
+
+      function markDiagramLabels() {
+        document.querySelectorAll('.mermaid').forEach(function (diagram) {
+          var svg = diagram.querySelector('svg');
+          if (!svg) return;
+          diagram.setAttribute('role', 'img');
+          diagram.setAttribute(
+            'aria-label',
+            'Diagram: ' + (diagram.dataset.label || 'model tier relationships')
+          );
+        });
+      }
+
+      function enhanceHome(article) {
+        if (!isHomeRoute() || article.querySelector('.hero')) return;
+        var runHeading = article.querySelector('h2');
+        if (runHeading && runHeading.textContent.indexOf('Latest Tier Selections') !== -1) {
+          runHeading.textContent = 'Latest picks for this run';
+        }
+        var hero = document.createElement('header');
+        hero.className = 'hero';
+        hero.innerHTML =
+          '<div class="hero-copy">' +
+            '<h1>OpenCode Go model tiers, picked by Pareto efficiency.</h1>' +
+            '<p class="hero-lede">See this run&rsquo;s heavy, balanced, light and free picks, ranked by benchmark quality against quota burn. Refreshed by CI every run.</p>' +
+            '<div class="hero-actions">' +
+              '<a class="hero-cta" href="#/README?id=tier-selections">See this run&rsquo;s picks</a>' +
+              '<a class="hero-link" href="#/analysis">Pareto analysis</a>' +
+              '<a class="hero-link" href="#/data">All data &amp; JSON</a>' +
+            '</div>' +
+          '</div>' +
+          '<figure class="hero-plot" aria-hidden="true">' +
+            '<svg viewBox="0 0 320 240" role="presentation">' +
+              '<path class="hero-plot-axis" d="M28 14v196h276"/>' +
+              '<path class="hero-plot-axis" d="M28 210l-5-8m5 8l5-8M304 210l-8-5m8 5l-8 5"/>' +
+              '<path class="hero-plot-fill" d="M36 196l52-16v-30l48-34v-28l44-30h28l44-26v178H36z"/>' +
+              '<path class="hero-plot-frontier" d="M36 196l52-16v-30l48-34v-28l44-30h28l44-26"/>' +
+              '<circle class="hero-plot-dot" cx="88" cy="180" r="3.5"/>' +
+              '<circle class="hero-plot-dot" cx="136" cy="150" r="3.5"/>' +
+              '<circle class="hero-plot-dot" cx="180" cy="88" r="3.5"/>' +
+              '<circle class="hero-plot-dot" cx="224" cy="58" r="3.5"/>' +
+              '<circle class="hero-plot-ring" cx="252" cy="32" r="11"/>' +
+              '<circle class="hero-plot-dot hero-plot-dot--selected" cx="252" cy="32" r="5"/>' +
+              '<text class="hero-plot-label" x="30" y="232">quota burn</text>' +
+              '<text class="hero-plot-label" x="0" y="0" transform="translate(14 124) rotate(-90)">quality</text>' +
+              '<text class="hero-plot-label hero-plot-label--strong" x="272" y="28">heavy</text>' +
+            '</svg>' +
+          '</figure>';
+        article.prepend(hero);
+      }
+
+      function enhanceTables(article) {
+        article.querySelectorAll('table').forEach(function (table) {
+          if (table.parentElement.classList.contains('table-wrap')) return;
+          var headerCells = table.querySelectorAll('thead th');
+          var cols = headerCells.length || (table.rows[0] ? table.rows[0].cells.length : 0);
+          var wide = cols >= 6;
+          var wrap = document.createElement('div');
+          wrap.className = 'table-wrap' + (wide ? ' table-wrap--wide' : '');
+          var label = 'Data table';
+          var previous = table.previousElementSibling;
+          while (previous && !/^H[1-4]$/.test(previous.tagName)) {
+            previous = previous.previousElementSibling;
+          }
+          if (previous) label = previous.textContent.trim() + ', data table';
+          wrap.dataset.label = label;
+          wrap.tabIndex = 0;
+          wrap.setAttribute('role', 'region');
+          wrap.setAttribute('aria-label', label);
+          table.parentNode.insertBefore(wrap, table);
+          wrap.appendChild(table);
+
+          var firstHeader = headerCells.length ? headerCells[0].textContent.trim().toLowerCase() : '';
+          if (firstHeader === 'tier') {
+            table.querySelectorAll('tbody tr').forEach(function (row) {
+              var tier = row.cells[0] ? row.cells[0].textContent.trim().toLowerCase() : '';
+              if (['heavy', 'balanced', 'light', 'free'].indexOf(tier) !== -1) {
+                row.setAttribute('data-tier', tier);
+              }
+            });
+          }
+        });
+      }
+
       window.$docsify = {
         name: 'OpenCode Go Optimizer',
+        nameLink: '#/',
         repo: repoUrl,
         loadSidebar: true,
         auto2top: true,
         maxLevel: 4,
         subMaxLevel: 3,
+        notFoundPage: '_404.md',
         search: {
           maxAge: 86400000,
           paths: 'auto',
-          placeholder: 'Search tiers, models, docs...',
+          placeholder: 'Search tiers, models...',
           noData: 'No matching results',
           depth: 4
         },
@@ -85,6 +284,19 @@
               return md.replace(/\{\{REPO_URL\}\}/g, repoUrl || '#');
             });
             hook.doneEach(function () {
+              var article = document.querySelector('.markdown-section');
+              if (article) {
+                enhanceHome(article);
+                promoteFirstHeading(article);
+                enhanceTables(article);
+              }
+              enhanceChrome();
+              sidebarTagline();
+              markActiveNav();
+              updateTableFades();
+              bindTableResize();
+              enhanceBackToTop();
+
               var targets = document.querySelectorAll('pre[data-lang="mermaid"], pre code.lang-mermaid, code.lang-mermaid');
               var processed = [];
               targets.forEach(function (el) {
@@ -95,17 +307,47 @@
                   var text = code ? code.textContent : pre.textContent;
                   var div = document.createElement('div');
                   div.className = 'mermaid';
+                  var titleMatch = text.match(/title\s+"?([^"\n]+)"?/);
+                  div.dataset.label = titleMatch ? titleMatch[1] : 'model tier relationships';
                   div.textContent = text;
                   pre.parentNode.replaceChild(div, pre);
                 }
               });
               if (window.mermaid) {
+                var dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
                 window.mermaid.initialize({
                   startOnLoad: false,
                   securityLevel: 'strict',
-                  theme: (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'default'
+                  theme: 'base',
+                  fontFamily: '"Instrument Sans", "Helvetica Neue", Arial, sans-serif',
+                  themeVariables: {
+                    background: dark ? '#151a21' : '#ffffff',
+                    mainBkg: dark ? '#1b2340' : '#e6e9f7',
+                    primaryColor: dark ? '#1b2340' : '#e6e9f7',
+                    primaryTextColor: dark ? '#e7e9e4' : '#151a1f',
+                    primaryBorderColor: dark ? '#9caeff' : '#23389b',
+                    lineColor: dark ? '#7b8798' : '#7b8491',
+                    secondaryColor: dark ? '#2b1c18' : '#f7e6e0',
+                    secondaryTextColor: dark ? '#e7e9e4' : '#151a1f',
+                    secondaryBorderColor: dark ? '#ff9a7a' : '#b93b1b',
+                    tertiaryColor: dark ? '#151a21' : '#f4f5f1',
+                    tertiaryTextColor: dark ? '#e7e9e4' : '#151a1f',
+                    tertiaryBorderColor: dark ? '#2a323d' : '#d6dbd4',
+                    pie1: dark ? '#9caeff' : '#23389b',
+                    pie2: dark ? '#ff9a7a' : '#b93b1b',
+                    pie3: dark ? '#7fd3c7' : '#2c7a6b',
+                    pie4: dark ? '#e0bd6a' : '#8a6a1f',
+                    pieTitleTextColor: dark ? '#e7e9e4' : '#151a1f',
+                    pieSectionTextColor: dark ? '#10131a' : '#ffffff',
+                    fontSize: '14px'
+                  }
                 });
-                window.mermaid.run({ querySelector: '.mermaid' });
+                var render = window.mermaid.run({ querySelector: '.mermaid' });
+                if (render && render.then) {
+                  render.then(markDiagramLabels);
+                } else {
+                  window.setTimeout(markDiagramLabels, 500);
+                }
               }
             });
           }

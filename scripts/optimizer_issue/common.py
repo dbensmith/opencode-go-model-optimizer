@@ -277,7 +277,7 @@ def _catalog_composition_pie_lines(rank_models: list[dict[str, Any]]) -> list[st
             unbenchmarked_count += 1
 
     pie_lines = render_mermaid_pie(
-        "Catalog Composition by Eligibility & Frontier Status",
+        "Catalog composition by status",
         [
             ("Pareto Frontier", pareto_count),
             ("Paid (Non-Frontier)", paid_non_frontier_count),
