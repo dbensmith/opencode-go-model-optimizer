@@ -1,546 +1,370 @@
-# OpenCode Go Model Optimizer (`opencode-go-model-optimizer`)
+# OpenCode Go Model Optimizer
 
-Dynamic model tiering and Pareto efficiency optimizer for OpenCode Go ($10/mo subscription).
+`opencode-go-model-optimizer` turns the live OpenCode Go catalogue into four model picks:
+`heavy`, `balanced`, `light`, and `free`.
 
-Evaluates the active OpenCode Go model catalog and computes optimal model assignments across industry-standard capability tiers based on live pricing regimes, monthly allowances, and benchmark intelligence metrics.
+Paid picks are Pareto-efficient. The CLI compares Artificial Analysis benchmark quality with
+the monthly quota each model burns, keeps only the Pareto frontier, and chooses the best value
+in each capability band. The free tier is chosen from published zero-cost models by release
+recency. Published JSON carries provenance timestamps, and stale benchmark data is labelled
+rather than hidden.
 
-## Consuming the results (no install needed)
+## Consumer quick start: use the published picks
 
-Consumers such as OpenCode or Paseo profile tooling can read the CLI's JSON from GitHub Pages without installing or running it. Run Optimizer refreshes one public URL:
+The quickest way to use the optimizer is to read the picks that CI already produced. Run
+Optimizer refreshes them every eight hours (07:00, 15:00 and 23:00 UTC) and publishes a
+machine-readable payload to GitHub Pages:
 
-- **Site:** <https://dbensmith.github.io/opencode-go-model-optimizer/>
-- **Endpoint:** <https://dbensmith.github.io/opencode-go-model-optimizer/select.json>
+- **Latest picks:** <https://dbensmith.github.io/opencode-go-model-optimizer/>
+- **Consumer JSON:** <https://dbensmith.github.io/opencode-go-model-optimizer/select.json>
 
-`select.json` contains the public `go` plan selection payload. Read `tiers` for model IDs, `names` for display names, and `fallbacks` for optional ordered candidate chains. Paid picks always use Artificial Analysis benchmarks. A failed refresh falls back to cached benchmarks of any age (`benchmark_source: "aa_stale"`), so the picks keep serving with a clearly marked stale-intelligence banner; the optimizer only fails when no AA data exists at all.
+The site's home page is the rendered table for the latest run; `select.json` is the same
+selection in machine-readable form.
 
 ```bash
-curl -s https://dbensmith.github.io/opencode-go-model-optimizer/select.json | jq '{tiers, names, fallbacks}'
+curl -s https://dbensmith.github.io/opencode-go-model-optimizer/select.json \
+  | jq '{tiers, names, fallbacks}'
 ```
 
-The same site also publishes `rank.json`, `models.json` (the status and AA-ranking flag of every catalogue model), per-plan JSON, `snapshot.json`, and the human-readable analysis and data pages.
+`select.json` is the public contract for consumers such as OpenCode, Paseo profile tooling,
+or your own scripts:
 
----
+| Field | Meaning |
+| --- | --- |
+| `tiers` | Model ID for each tier: `heavy`, `balanced`, `light`, `free` |
+| `names` | Display name for each tier's pick; empty when the catalogue has no name |
+| `fallbacks` | Ordered candidates per tier when the publisher used `--top-n`; the primary pick is first |
+| `snapshot.source` | Where the catalogue came from: `live`, `cache`, `stale-cache`, or `file` |
+| `snapshot.benchmark_source` | Where the benchmark data came from: `aa_live`, `aa_cache`, `aa_stale`, or `none` |
+| `settings` | Effective filters, profile, price basis and burn basis for the run |
+| `generated_at` | When the picks were computed (ISO 8601 UTC) |
+| `opencode_fetched_at` | When the OpenCode catalogue and docs were fetched |
+| `intelligence_fetched_at` | When the Artificial Analysis data was fetched; `null` when unavailable |
 
-## Overview & Architecture
+The published payload also includes `explanations` and `excluded` because CI runs
+`select --explain`. If `benchmark_source` is `aa_stale`, the picks still work, but the
+intelligence behind them is old: the site shows a stale-intelligence banner and the CLI prints
+a warning. With no benchmark data at all, paid ranking fails instead of silently using another
+method.
 
-`opencode-go-model-optimizer` provides a clean, decoupled engine that evaluates the OpenCode Go catalog without being bound to any specific consumer framework or agent runner.
+The same site publishes `rank.json`, `models.json`, `plans/*.json`, `snapshot.json`,
+`free-matrix.json`, the analysis and data pages, and SVG charts. See
+[Consume the published JSON](docs/how-to/consume-published-json.md) for field-level details.
 
-```mermaid
-flowchart LR
-    subgraph Ingestors["Data Ingestors"]
-        I1["OpenCode API / CLI"]
-        I2["OpenCode MDX Docs"]
-        I3["models.dev"]
-        I4["Artificial Analysis v2"]
-    end
+## Run it yourself
 
-    subgraph Pipeline["Normalized Snapshot & Local Cache"]
-        SNAP["Snapshot Normalizer & Disk Cache"]
-        FILT["Privacy & Constraint Filters"]
-    end
+Requires **Python 3.15+**.
 
-    subgraph Engine["Pareto Ranking Engine"]
-        PARETO["Paid: BPE + Quality/Burn Bands"]
-        FREE["Free: Release Recency Heuristic"]
-    end
-
-    subgraph Surfaces["Outputs & Surfaces"]
-        CLI["CLI: select / rank / diff"]
-        CI_OUTPUT["Actions Step Summary & PR Comments"]
-        PAGES["Docsify GitHub Pages"]
-    end
-
-    I1 --> SNAP
-    I2 --> SNAP
-    I3 --> SNAP
-    I4 -. "Required for paid tiers" .-> SNAP
-
-    SNAP --> FILT
-    FILT --> PARETO
-    FILT --> FREE
-
-    PARETO --> CLI
-    FREE --> CLI
-    PARETO --> CI_OUTPUT
-    PARETO --> PAGES
-```
-
-```text
-┌────────────────────────────────────────────────────────────────────────┐
-│                      opencode-go-model-optimizer                       │
-│                                                                        │
-│  ┌──────────────────────┐               ┌───────────────────────────┐  │
-│  │    Data Ingestors    │               │      Ranking Engine       │  │
-│  │ - OpenCode API / CLI │               │ - Pareto + AA Benchmarks  │  │
-│  │ - OpenCode MDX Docs  ├──────────────►│ - Free Recency Heuristic   │  │
-│  │ - models.dev         │               │                           │  │
-│  │ - ArtificialAnalysis │               │                           │  │
-│  └──────────────────────┘               └─────────────┬─────────────┘  │
-│                                                       │                │
-│                                                       ▼                │
-│                                         ┌───────────────────────────┐  │
-│                                         │      Standard Outputs     │  │
-│                                         │ - Structured JSON Schema  │  │
-│                                         │ - Markdown / ASCII Table  │  │
-│                                         │ - Raw Ingested Snapshot   │  │
-│                                         └───────────────────────────┘  │
-└────────────────────────────────────────────────────────────────────────┘
-```
-
-### Industry-Standard Model Tiers
-
-Rather than proprietary or vendor-specific labels, models are classified into standard capability tiers:
-
-- **`heavy`**: High-compute, complex tasks and deep reasoning.
-- **`balanced`**: High-capability, cost-effective daily workhorse.
-- **`light`**: High-throughput, low-latency, lightweight models.
-- **`free`**: Active chat models whose published prices are all 0 and which publish no monthly allowance.
-
-Consumers (such as agent orchestrators, developer tools, CI workflows, or configuration managers) map these standard tiers to their own internal configs.
-
-### Ranking Model
-
-Paid tiers always use Artificial Analysis benchmarks (Intelligence & Engineering capability indices) against monthly quota burn with Bidirectional Pareto Efficiency (BPE). Only Pareto-optimal models are eligible: `heavy` is the value winner among frontier models within 10% of the best quality, `balanced` the value winner among models at least 60% as capable as the best, and `light` the lowest-burn frontier model. Tiers may share a model.
-
-The `free` tier remains a benchmark-independent heuristic. If a live benchmark fetch fails, cached benchmarks of any age are used and every output marks the intelligence data as stale. If no AA data exists at all, `select`, `rank`, and `diff` exit non-zero with an error instead of using another ranking method.
-
-```mermaid
-flowchart TD
-    START["Start: select or rank execution"] --> ELIG_PAID["Filter Eligible Paid Models (Privacy, Limits, Skip)"]
-    ELIG_PAID --> HAS_BENCHMARKS{"Eligible Paid AA Data?"}
-    HAS_BENCHMARKS -- "No" --> ERROR["Exit Non-Zero: AA Data Missing or Failed"]
-    HAS_BENCHMARKS -- "Yes" --> FRONTIER["Compute Quality vs Quota Burn (Pareto Frontier)"]
-    FRONTIER --> CALC_VAL["Calculate Value Metric (value = quality / burn)"]
-    CALC_VAL --> T_HEAVY["heavy: Top value with quality >= 90% of best frontier quality"]
-    CALC_VAL --> T_BALANCED["balanced: Top value with quality >= 60% of best frontier quality"]
-    CALC_VAL --> T_LIGHT["light: Lowest quota burn on Pareto frontier"]
-
-    START --> ELIG_FREE["Filter Published-Free Endpoints"]
-    ELIG_FREE --> T_FREE["free: Newest eligible release date, then largest context, then id"]
-
-    T_HEAVY --> TIERS["Final Tier Selections (heavy, balanced, light, free)"]
-    T_BALANCED --> TIERS
-    T_LIGHT --> TIERS
-    T_FREE --> TIERS
-```
-
-#### How Pareto tiers are chosen
-
-1. **Eligibility.** Start from active, non-free models that pass the privacy/region, context, output, output-cost and quota-burn filters and are not skipped with `--skip`. OpenCode Go privacy defaults apply: Global-region models, paid endpoints that train, and free endpoints that train are all blocked unless the corresponding `--allow-*` flag is passed. Paid tiers only consider models that have an AA benchmark; if none remain, the command fails.
-2. **Pareto frontier.** Compare quality against monthly quota burn. A model is dominated when another eligible model has at least as much quality and no more burn, with at least one strict improvement. Dominated models are never picked; every remaining frontier model has BPE `1.000`.
-3. **Quality.** Quality is the AA Intelligence Index, blended with the AA Engineering capability index using the `--profile` or `--weights` weights. `general` is 70% intelligence / 30% engineering, `coding` is 40/60, `reasoning` is 85/15, and `fast` also scales by output tokens per second.
-4. **Burn.** Burn is the percentage of the plan's monthly allowance consumed per 1,000 turns. `--burn-basis estimate` uses the console's per-model request estimate (its token profile × token prices, with the 20% five-hour rule); `tokens` synthesises it from the token mix; `auto` uses `estimate` unless you pass `--tokens` or a non-`general` profile.
-5. **Value.** `value = quality / burn`. Higher is better: more capability per percentage point of quota.
-6. **Tier objectives.**
-   - **`heavy`** — the value winner among frontier models whose quality is at least **90%** of the best frontier quality. Ties: quality, burn, BPE, speed, release date, model id.
-   - **`balanced`** — the value winner among frontier models whose quality is at least **60%** of the best. Ties: quality, burn, BPE, release date, model id.
-   - **`light`** — the lowest-burn frontier model. Ties: quality, BPE, speed, release date, model id.
-   - **`free`** — the newest eligible zero-cost model.
-   - Tiers may share a model. If the same model is the best answer for balanced and light, both point to it; the tool does not manufacture a distinct but dominated pick.
-7. **Candidates.** Remaining frontier models, ordered by BPE, quality, burn and speed. Use `--top-n` to include additional ordered choices per tier.
-
-##### Workload Profiles & Capability Weights
-
-| Profile | Intelligence Weight | Engineering Weight | Speed Scaling | Standard Turn Token Mix (In / Cache / Out) |
-| --- | --- | --- | --- | --- |
-| `general` | 70% | 30% | None | 750 / 60,000 / 250 |
-| `coding` | 40% | 60% | None | 1,500 / 100,000 / 800 |
-| `reasoning` | 85% | 15% | None | 1,000 / 40,000 / 2,000 |
-| `fast` | 70% | 30% | `0.85 + 0.15 * min(2.0, speed_tps / 100.0)` | 500 / 20,000 / 150 |
-
-```mermaid
-xychart-beta
-    title "Workload Profile Weights: Intelligence (Bar) vs Engineering (Line)"
-    x-axis ["general", "coding", "reasoning", "fast"]
-    y-axis "Weight (%)" 0 --> 100
-    bar [70, 40, 85, 70]
-    line [30, 60, 15, 30]
-```
-
-**Worked example** (illustrative `go` snapshot; live examples and frontier band cutoffs are rendered dynamically on the GitHub Pages site under **Pareto analysis & catalog**):
-
-- **Heavy band** (quality ≥ 90% of best frontier quality): heavy pick is the top-value model meeting or exceeding the 90% capability threshold.
-- **Balanced band** (quality ≥ 60% of best frontier quality): balanced pick is the top-value model meeting or exceeding the 60% capability threshold.
-- **Light**: lowest-burn frontier model.
-- **Free**: newest eligible model whose published prices are all 0 and which publishes no allowance.
-
-OpenCode's catalogue IDs prioritize exact release matching (e.g., matching version tags or specific release dates/numbers in Artificial Analysis data) to ensure the correct benchmark score is used.
-
-#### How the free tier is chosen
-
-Every model is classified from published catalogue data only: active chat models with all published prices at 0 and no monthly allowance are free; priced models with a published allowance for the active plan are paid. A missing or unparseable price is unknown (never zero) and the model is dropped as `price not published`. Priced models without an allowance for the active plan are dropped as `no published allowance for plan X`; unlimited allowances and zero prices combined with an allowance are dropped as catalogue inconsistencies. Status, model type, price and allowance checks run before privacy filters. The free tier uses the same filtered pool as the paid tiers, so privacy/region, context, output, output-cost, quota-burn and `--skip` filters also apply. With OpenCode Go defaults, free models that train are blocked; pass `--allow-free-training` to include them. `--require-zdr` / `--max-retention-days` apply as usual.
-
-Every dropped model and its reason appears in `select --explain --format json` under `excluded`, in the published `models.json`, and in the all-models table on the data page.
-
-Eligible free models are ranked by release date (newest first), then context window (largest), then model id. `--prefer free=<model>` overrides the pick.
-
-Live example selections across privacy and training flag combinations are rendered dynamically on the GitHub Pages site under **Pareto analysis & catalog**.
-
-#### Pricing class vs. training
-
-Pricing class comes from published prices and allowances, never from an id/name suffix such as `-contributor`. Training is a separate published Go flag.
-
-**Training is the privacy control.** Two independent toggles, both off by default:
-
-| OpenCode Go setting | CLI flag | Default | Enables |
-| --- | --- | --- | --- |
-| Allow paid endpoints that train | `--allow-paid-training` | off | Paid models with `trains_on_data=true` |
-| Allow free endpoints that train | `--allow-free-training` | off | Free models with `trains_on_data=true` |
-
-```mermaid
-flowchart TD
-    MODEL["Candidate Model"] --> CHK_GLOBAL{"Requires Global Region?"}
-
-    CHK_GLOBAL -- "Yes" --> ALLOW_GLOBAL{"--allow-global-region?"}
-    ALLOW_GLOBAL -- "No (default)" --> EXCLUDE["Excluded by Privacy Filters"]
-    ALLOW_GLOBAL -- "Yes" --> CHK_TRAIN{"Trains on Data?"}
-    CHK_GLOBAL -- "No" --> CHK_TRAIN
-
-    CHK_TRAIN -- "Yes" --> PRICING_TYPE{"Endpoint Pricing Type"}
-    CHK_TRAIN -- "No" --> CHK_ZDR{"--require-zdr Set?"}
-
-    PRICING_TYPE -- "Paid Model" --> ALLOW_PAID{"--allow-paid-training?"}
-    ALLOW_PAID -- "No (default)" --> EXCLUDE
-    ALLOW_PAID -- "Yes" --> CHK_ZDR
-
-    PRICING_TYPE -- "Free" --> ALLOW_FREE{"--allow-free-training?"}
-    ALLOW_FREE -- "No (default)" --> EXCLUDE
-    ALLOW_FREE -- "Yes" --> CHK_ZDR
-
-    CHK_ZDR -- "Yes" --> HAS_ZDR{"Zero Data Retention (ZDR)?"}
-    HAS_ZDR -- "No" --> EXCLUDE
-    HAS_ZDR -- "Yes" --> CHK_RETENTION{"--max-retention-days Set?"}
-    CHK_ZDR -- "No" --> CHK_RETENTION
-
-    CHK_RETENTION -- "Yes" --> RETENTION_DAYS{"Retention <= N Days?"}
-    RETENTION_DAYS -- "No or Unknown" --> EXCLUDE
-    RETENTION_DAYS -- "Yes" --> ELIGIBLE["Eligible for Selection & Ranking"]
-    CHK_RETENTION -- "No" --> ELIGIBLE
-```
-
-Examples:
-
-- A model with all published prices at 0, no allowance and `trains_on_data=true` → `--allow-free-training`.
-- A priced model with an allowance, `trains_on_data=true` → `--allow-paid-training`.
-- A free model that requires Global regions → `--allow-global-region`.
-- A free model with no training and no region requirement → eligible by default.
-
-**Preview/experimental** models are included by default. The `is_preview` flag remains for display/filtering, but it does not prevent selection.
-
----
-
-## Installation & Usage
-
-Requires Python 3.15+.
-
-### Via `pipx`
 ```bash
 pipx install opencode-go-model-optimizer
-opencode-go-model-optimizer --help
+export AA_API_KEY="your-free-artificial-analysis-key"
+opencode-go-model-optimizer select
 ```
 
-### Via `uvx` (Ephemeral run)
+Or run it ephemerally with `uvx`:
+
 ```bash
-uvx opencode-go-model-optimizer select --format json
+uvx opencode-go-model-optimizer select --format table
 ```
 
-### Commands
+Paid ranking needs Artificial Analysis benchmarks. Put a free AA key in `AA_API_KEY`; the key
+stays on your machine and only your runs use it. Without a key, the CLI uses cached benchmarks
+when available; data outside the cache TTL is marked `aa_stale`. If no cached data exists,
+`select`, `rank` and `diff` fail: exit `1` for a real failure, exit `4` for a transient AA
+outage. The free tier's ranking does not use AA data, but `select` still needs AA data for the
+paid tiers.
 
-- **`select`**: Selects and outputs optimal models for each capability tier:
-  ```bash
-  opencode-go-model-optimizer select --format json
-  ```
-  Example output (Pareto ranking with AA data; model IDs are illustrative):
-  ```json
-  {
-    "plan": "go",
-    "tiers": {
-      "heavy": "opencode-go/model-a",
-      "balanced": "opencode-go/model-b",
-      "light": "opencode-go/model-c",
-      "free": "opencode-go/model-d"
-    },
-    "names": {
-      "heavy": "Model A",
-      "balanced": "Model B",
-      "light": "Model C",
-      "free": "Model D"
-    },
-    "generated_at": "2026-11-11T02:47:40Z",
-    "opencode_fetched_at": "2026-11-11T02:47:38Z",
-    "intelligence_fetched_at": "2026-11-11T02:47:37Z",
-    "snapshot": {
-      "source": "live",
-      "benchmark_source": "aa_live"
-    }
-  }
-  ```
-  Every published output carries three ISO 8601 UTC timestamps with second precision and a
-  `Z` suffix: `generated_at` is when the picks or ranking were computed,
-  `opencode_fetched_at` is when the OpenCode catalogue, prices and docs were fetched, and
-  `intelligence_fetched_at` is when the Artificial Analysis benchmark data was fetched (the
-  cache's own fetch time on a cache hit, or `null` when no AA data is available). They appear
-  at the top level of `select` and `rank` JSON, for both snapshots in `diff` JSON, as
-  `OPENCODE_MODEL_GENERATED_AT`, `OPENCODE_MODEL_OPENCODE_FETCHED_AT` and
-  `OPENCODE_MODEL_INTELLIGENCE_FETCHED_AT` in `env`, as `generated_at`, `opencode_fetched_at`
-  and `intelligence_fetched_at` in `github-output`, and on the first line of every table and
-  rendered report.
-  Every `select` format pairs each pick's model ID with its catalogue display name:
-  `names` mirrors `tiers` in JSON, the table adds a **Model Name** column, `compact`
-  lines append the display name (`<tier> <model_id> <display name>`), `env` adds
-  `OPENCODE_MODEL_<TIER>_NAME`, and `github-output` adds `<tier>_name`. Picks with no
-  catalogue name (or empty tiers) get an empty string / `-`.
-  The `snapshot` block (JSON only) records provenance: `source` is `file` (`--snapshot`),
-  `cache`, `live`, or `stale-cache` (your local cache, used after a live fetch failure).
-  `snapshot.benchmark_source` says where the AA benchmark values (`aa_iq`, `aa_coding`,
-  `speed_tps`) came from: `aa_live` (fetched with your own `AA_API_KEY`), `aa_cache`
-  (loaded from the local AA benchmark cache via `--aa-cache-ttl`, which defaults to 24 hours;
-  `OPENCODE_GO_AA_CACHE_TTL=inf` accepts any age and fetches live on a miss),
-  `aa_stale` (a failed live fetch, or a run with no key, fell back to cached benchmarks
-  of any age), or `none`.
-  A stale fallback prints a loud stderr warning with the error and the cached data's age.
-  `snapshot.benchmark_error` records the reason (e.g. HTTP 429 and reset time) and
-  `snapshot.benchmark_error_transient` marks rate limits, AA 5xx and network failures.
-  `snapshot.benchmark_stats` records non-sensitive request and remaining-quota telemetry.
-  Persisted 429 cooldown state
-  (`aa-ratelimit.json`) short-circuits repeat calls before the reset window with 0 HTTP requests,
-  and mid-pagination quota checks abort incomplete page sequences before exhausting remaining
-  quota.
-  The `settings` block records the effective run criteria: profile, price/burn basis,
-  Global/paid-training/free-training flags, retention/ZDR, context/output/cost/burn filters,
-  skip list and tier pins. The step summary, PR comments and GitHub Pages data page render it under
-  **Run Settings**.
-  `select --format json --explain` also includes a top-level `excluded` list of dropped models
-  and their reasons. Combined with `explanations`, `fallbacks` and the rank JSON, the Docsify
-  data page renders an **All models in the catalogue** table covering every model: selected,
-  eligible but unselected (with a reason), excluded, and flagged when it has no AA ranking.
-  The same data is published as `models.json`.
-  `--format table` (the default for `rank`) and `--format json` are also available.
+The default `select` format is `json`. Use `--format table` for a human-readable pick list:
 
-- **`rank`**: Produces a ranked comparison of every model in the catalog. Table output is the default:
-  ```bash
-  opencode-go-model-optimizer rank --format table
-  opencode-go-model-optimizer rank --format json
-  ```
-  Example table (illustrative values):
-  ```text
-  +------+----------+--------+-------+-----+--------+------------+-------------+------------+
-  | Rank | Model ID | Tier   | BPE   | IQ  | Burn % | Allowance  | Output Cost | Release    |
-  +------+----------+--------+-------+-----+--------+------------+-------------+------------+
-  | 1    | model-a  | heavy  | 1.000 | 92  | 4.2%   | $30.00     | $10.00/1M   | 2026-10-13 |
-  | 2    | model-b  | -      | 0.840 | 78  | 1.1%   | $15.00     | $0.87/1M    | 2026-09-22 |
-  ```
-  `--format table` is the default. `rank --format json` returns an object with the three
-  timestamps and a `models` array of ranked entries.
+```bash
+opencode-go-model-optimizer select --format table
+```
 
-- **`diff`**: Compares catalog, pricing, status, capability/benchmark (context, max output, AA IQ/coding, speed), and tier assignments between two snapshots:
-  ```bash
-  opencode-go-model-optimizer diff --old previous.json --new snapshot.json
-  ```
-  `--old` is required (save one earlier with `fetch`); `--new` defaults to a live fetch, falling
-  back to your local cache. Use `--format json` for machine-readable drift reports and `--fail-on-change`
-  to exit `2` when anything changed, which is ideal for scheduled CI jobs.
+## What the tiers mean
 
-- **`fetch`**: Captures a normalized, timestamped `snapshot.json` from upstream sources:
-  ```bash
-  opencode-go-model-optimizer fetch --out snapshot.json
-  ```
-  Per-plan allowances (`go.monthly_usage`) and the training/ZDR flags come from the Go models
-  API (`https://opencode.ai/inference/go/v1/models`); token prices come from the same
-  catalogue. `go.limited_regions` is recorded as advisory (regional availability is not the
-  same as the workspace Global setting). The docs PRIVACY table supplies retention days and
-  agreement notes, and explicit docs text supplies the Global-region requirement. Request
-  estimates use the console's current per-model token profiles scraped from its JS bundle
-  (cached in the snapshot) and
-  applied only to the models the API returned. models.dev metadata is read from its
-  `opencode-go` provider only. Ingest problems (no per-plan usage at all, a paid model
-  without a published allowance for the plan, a zero-priced model with an allowance, an
-  unpublished price, unreachable console profiles, an AA key that returned no benchmarks) are stored
-  in the snapshot's `warnings` list and printed to stderr; they never fail the fetch.
+| Tier | Best for | How it is chosen |
+| --- | --- | --- |
+| `heavy` | Complex reasoning and high-stakes work | Best value on the Pareto frontier among models with at least 90% of the best frontier quality |
+| `balanced` | Cost-effective daily work | Best value on the Pareto frontier among models with at least 60% of the best frontier quality |
+| `light` | High-throughput, low-latency work | Lowest quota burn on the Pareto frontier |
+| `free` | Zero-cost experimentation and fallback | Newest eligible zero-price model, then largest context, then model ID |
 
-### Publishing workflow
+Tiers may share a model. The allocator fills `heavy`, `balanced` and `light` in order and
+prefers unused models, so a tier moves to its next candidate before duplicating an earlier
+pick. Tiers share only when no unused candidate remains; the optimizer does not manufacture a
+distinct but dominated pick.
+
+## How models are chosen
 
 ```mermaid
 flowchart LR
-    subgraph W1["run-optimizer.yml (1Password Pareto Optimizer)"]
-        CRON2["8-Hourly Schedule (07:00, 15:00, 23:00 UTC)"] --> OP2["Load AA_API_KEY via 1Password Service Account"]
-        OP2 --> OPT2["Fetch snapshot & run Pareto select/rank"]
-        OPT2 --> RENDER2["scripts/render_optimizer_issue.py"]
-        RENDER2 --> SUMMARY2["Append optimizer output to Actions step summary"]
-        RENDER2 --> ARTIFACT2["Upload docs-site Artifact"]
-        OPT2 --> MON2["monitor-aa: track stale AA in one issue"]
-        OPT2 --> CHECK2["Pareto check run: exit 4 is neutral"]
-    end
-
-    subgraph W2["publish-pages.yml (Docsify Pages Publisher)"]
-        DOWNLOAD3["Download docs-site Artifact"] --> DEPLOY3["Deploy to Docsify GitHub Pages"]
-    end
-    ARTIFACT2 --> DOWNLOAD3
+    A["OpenCode catalogue, docs and models.dev"] --> C["Normalized snapshot"]
+    B["Artificial Analysis benchmarks"] --> C
+    C --> D["Published-data classification and privacy filters"]
+    D --> E["Pareto frontier: quality vs quota burn"]
+    E --> F["heavy / balanced / light"]
+    D --> G["free by release recency"]
 ```
 
-### Data policy
+1. **Ingest.** Fetch the OpenCode Go catalogue, the Go docs privacy and allowance data,
+   models.dev metadata, the console request profiles, and Artificial Analysis benchmarks.
+2. **Classify and filter.** Free, paid and dropped models are classified from published
+   prices and allowances only. Status, model type, price and allowance checks run before
+   privacy filters. Global-region models and endpoints that train are blocked by default.
+3. **Score.** Quality blends the AA Intelligence Index with the AA Engineering index using
+   the active workload profile. Quota burn is the percentage of the plan's monthly allowance
+   consumed per 1,000 turns.
+4. **Pick.** Dominated models are removed. `heavy`, `balanced` and `light` are the best
+   quality-per-burn values in their bands. `free` is the newest eligible zero-price model.
 
-- **No source data is stored in this repository.** The repo ships no model catalogue, docs, pricing or benchmark snapshots, and the tests use synthetic fixtures with fictional models.
-- **Caches are consumer-maintained.** The tool writes a snapshot cache under `$XDG_CACHE_HOME/opencode-go-model-optimizer` (default `~/.cache/opencode-go-model-optimizer`) after each successful live fetch. Nothing is bundled or pre-populated; if you never fetch, there is no cache.
-- **Do it yourself.** Everything is fetched live from the public OpenCode catalogue, the OpenCode docs and models.dev on your machine. Use `fetch --out snapshot.json` to keep your own snapshot.
-- **Artificial Analysis** benchmarks are never committed to the repository. Run Optimizer publishes the CLI's JSON output, including AA-derived selections and metrics when available, to GitHub Pages (see [Consuming the results](#consuming-the-results-no-install-needed)); ranking requires benchmarks from a key or the local cache.
+Paid tiers use AA benchmarks and nothing else. There is no second ranking method or
+allowance-based fallback. Read [How tiers are chosen](docs/explanation/tier-selection.md) for
+the full algorithm, profiles, tie-breakers and a worked example.
 
-### API keys
+## Commands
 
-Paid ranking needs Artificial Analysis benchmarks from a free key in `AA_API_KEY` or the local cache; a key stays on your machine and only your own runs use it. The free tier does not use AA data. Without a key, or when a fresh fetch fails, cached benchmarks of any age are served and `benchmark_source` becomes `aa_stale` with a loud stderr warning; only a run with no AA data at all fails. A transient failure (rate limit/cooldown, AA 5xx, network error) exits `4` as a neutral outcome, while a bad key or other real failure exits `1`. When you display AA-derived values (`aa_iq`, `aa_coding`, `speed_tps`), attribute them: "Source: Artificial Analysis (artificialanalysis.ai)". `aa_coding` is taken from the `artificial_analysis_engineering_index` Capability Index. When AA lists multiple reasoning-effort rows for the same model family (`Max`, `High`, `Low`, `Non-reasoning`), the canonical flagship entry is matched rather than letting lower-effort variants overwrite it.
+### `select`
 
-### Offline Usage
-
-- `--snapshot <file>` reads a local snapshot JSON and makes no network calls, so it works fully offline. Use it with your own `fetch` output.
-- When a live fetch fails, the tool uses your local cache (of any age, ignoring the TTL) and prints a warning with the cache's `opencode_fetched_at` and age to stderr. The JSON `snapshot.source` field reports `stale-cache` in that case. If there is no cache it fails with an error suggesting `--snapshot` or `fetch`.
-- Artificial Analysis uses the same stale-if-error policy: a cache is used within `--aa-cache-ttl` (`inf` accepts any age); otherwise the CLI fetches live and, on failure or without a key, falls back to the last cached benchmarks of any age with `benchmark_source: aa_stale`, a stderr warning, and a banner on the published pages. With no benchmarks at all, `select`, `rank` and `diff` exit `1` for a real failure or `4` for a transient AA outage.
-- `--cache-ttl <seconds>` (or `OPENCODE_GO_CACHE_TTL`) serves a fresh-enough cache instead of fetching, for that many seconds. The default is `0` (always fetch).
-
-### Shell / CI Usage
-
-Load the tier assignments into the current shell:
+Selects one model per tier. The default format is `json`.
 
 ```bash
-eval "$(opencode-go-model-optimizer select --format env)"
-echo "$OPENCODE_MODEL_HEAVY"
-echo "$OPENCODE_MODEL_HEAVY_NAME"
+opencode-go-model-optimizer select
+opencode-go-model-optimizer select --format table
+opencode-go-model-optimizer select --explain --format json
 ```
 
-In GitHub Actions, append the outputs to `$GITHUB_OUTPUT` and reference them by step id:
+| Format | Output |
+| --- | --- |
+| `json` | Consumer payload with `tiers`, `names`, `snapshot`, `settings` and timestamps |
+| `table` | Human-readable table with a Model Name column; `--explain` adds metrics |
+| `compact` | Space-delimited `<tier> <model_id> <name>` lines |
+| `env` | Shell variables such as `OPENCODE_MODEL_HEAVY` and `OPENCODE_MODEL_HEAVY_NAME` |
+| `github-output` | `$GITHUB_OUTPUT` key-value lines such as `heavy=` and `heavy_name=` |
 
-```yaml
-- name: Select models
-  id: models
-  run: opencode-go-model-optimizer select --format github-output >> "$GITHUB_OUTPUT"
+Example JSON shape (model IDs and names are illustrative):
 
-- name: Show balanced tier
-  run: echo "Balanced: ${{ steps.models.outputs.balanced }} (${{ steps.models.outputs.balanced_name }})"
+```json
+{
+  "plan": "go",
+  "tiers": {
+    "heavy": "opencode-go/model-a",
+    "balanced": "opencode-go/model-b",
+    "light": "opencode-go/model-c",
+    "free": "opencode-go/model-d"
+  },
+  "names": {
+    "heavy": "Model A",
+    "balanced": "Model B",
+    "light": "Model C",
+    "free": "Model D"
+  },
+  "snapshot": {
+    "source": "live",
+    "benchmark_source": "aa_live"
+  },
+  "settings": {
+    "profile": "general",
+    "price_basis": "blended",
+    "burn_basis": "auto"
+  },
+  "generated_at": "YYYY-MM-DDTHH:MM:SSZ",
+  "opencode_fetched_at": "YYYY-MM-DDTHH:MM:SSZ",
+  "intelligence_fetched_at": "YYYY-MM-DDTHH:MM:SSZ"
+}
 ```
 
-Add `--strict` to fail the job (exit `3`) if any tier comes back empty.
+`--top-n N` adds ordered `fallbacks` per tier. `--explain` adds per-tier metrics and
+rationale, plus the top-level `excluded` list of dropped models and reasons.
 
-### CLI Flags & Options
+### `rank`
 
-`--version` (top-level) prints `opencode-go-model-optimizer <version>`.
+Ranks every active model by Pareto metrics. The default format is `table`; `json` returns an
+object with provenance timestamps and a `models` array.
 
-The filter and optimization flags below apply to both `select` and `rank`. Flags marked *(`select` only)* are rejected by `rank`:
+```bash
+opencode-go-model-optimizer rank
+opencode-go-model-optimizer rank --format json
+```
 
-- **`--plan {go,go-plus,go-teams}`**: OpenCode plan tier (default: `go`).
-- **`--aa-cache-ttl <seconds>`**: Cache TTL in seconds for Artificial Analysis benchmarks stored in `aa-benchmarks.json` (default: 86400 [24h], or `OPENCODE_GO_AA_CACHE_TTL`; pass `0` to force a live fetch, or `inf` via env to use a cache of any age and fetch live on a miss). A failed live fetch, or a run with no key, falls back to the last cached benchmarks of any age. Accepted by `select`, `rank`, `diff`, and `fetch`.
-- **`--snapshot <file>`**: Use a local snapshot JSON instead of fetching (see [Offline Usage](#offline-usage)).
-- **`-o, --output <file>`**: Write output to a file instead of stdout.
-- **`--profile {general,coding,reasoning,fast}`**: Workload profile adjusting token mix and benchmark weights (e.g. `coding` weights the AA Engineering capability index higher, `reasoning` weights Intelligence Index higher, `fast` rewards high TPS).
-- **`--price-basis {now,blended,worst,list}`**: How catalogue price multipliers (peak-hour surcharges, expiring promos) are applied to input/output/cache prices before ranking, `--max-output-cost`, and burn calculations (default: `blended`).
-  - `now`: the multiplier in effect at `--at`.
-  - `blended`: the time-weighted average multiplier over the 7 days starting at `--at`. This is the default because a selection typically persists for days, and it accounts for imminent promo expiry (e.g. a 50%-off promo ending in 3 days counts as roughly 1.57x of the promo price).
-  - `worst`: the highest multiplier in effect at any point in the next 7 days.
-  - `list`: ignore multipliers and use the catalogue's base prices (the behaviour before time-aware pricing).
+The table includes Rank, Model ID, Tier, BPE, IQ, Burn %, Allowance, Output Cost and Release.
+Optional `Req/month`, `Privacy` and `Price x` columns appear when the data is available.
 
-  Models without multipliers are unaffected by every basis. Supported conditions are `utc_days`, `utc_hours`, `date` (`gte`/`gt`/`lte`/`lt`) and `all`/`any` combinators; a multiplier with unrecognised conditions is ignored and reported as a warning when the snapshot is built.
-- **`--at <ISO8601>`**: Reference time for `--price-basis` (UTC when no timezone is given; default: now). With `--explain`, each tier reports `price_multiplier` and `next_price_change` (time and new multiplier) when its model has multipliers; `rank` output includes the effective multiplier. `diff` compares list prices and multiplier definitions, so a newly added or removed promo is reported as a pricing change.
-- **`--skip <model_id>`**: Exclude specific model IDs from selection or ranking (can be specified multiple times).
-- **`--min-context <tokens>`**: Enforce a minimum context window threshold (default: 0).
-- **`--min-output <tokens>`**: Enforce a minimum output token limit threshold (default: 0).
-- **`--max-output-cost <usd>`**: Enforce a maximum output token cost cap in USD per 1M tokens (e.g. `--max-output-cost 15.0`).
-- **`--max-burn <pct>`**: Enforce a maximum monthly quota burn percentage per 1,000 standardized turns (e.g. `--max-burn 2.5`). Useful because raw token price does not account for each model's monthly allowance.
-- **`--burn-basis {auto,tokens,estimate}`**: Where quota burn (% of the monthly allowance per 1,000 requests) comes from; it drives `--max-burn`, Pareto/BPE scoring, `--explain` and `rank` (default: `auto`).
-  - `tokens`: synthesise it from a token mix (750 in / 60k cached / 250 out, or the `--profile`/`--tokens` mix) times model price, divided by the allowance.
-  - `estimate`: use the console-style request estimate for the active plan. The console's per-model token profile (input/cached/output tokens), scraped from its JS bundle, is applied to the API model's token prices; requests per 5 hours are 20% of the monthly allowance divided by that cost, matching the `Est. requests / 5 hr` column on the Go console. Weekly and monthly counts use the docs' 50% and 100% windows. Burn is `1000 / requests_per_month * 100`, scaled by the model's effective price multiplier (`--price-basis`). A model with no estimate falls back to `tokens`.
-  - `auto`: `estimate` unless you pass `--tokens` or a non-`general` `--profile`; those imply you want your own synthetic workload, so `tokens` is used.
+### `diff`
 
-  `select --explain` reports `requests_per_5h`, `requests_per_month` and `burn_basis_used`; `rank` shows `requests_per_month` in JSON and a `Req/month` table column. Estimates are stored per plan (`request_estimates`: `go`, `go-plus`, `go-teams`); `diff` reports their changes under pricing changes.
-- **`--tokens <in,cache,out>`**: Override the workload profile with an exact per-turn token mix (e.g. `--tokens 2000,120000,1000`).
-- **`--weights <iq,coding>`**: Override profile benchmark weighting with explicit AA Intelligence and coding/engineering weights (e.g. `--weights 0.5,0.5`).
-- **`--allow-global-region`**: Allow models whose docs explicitly require **Global** regions in workspace privacy settings (blocked by default). The API's `go.limited_regions` is advisory regional availability, not the Global setting, and is reported without blocking on its own.
-- **`--allow-paid-training`**: Allow paid endpoints that train on request data (blocked by default).
-- **`--allow-free-training`**: Allow free endpoints that train on request data (blocked by default; turning this off disables those free models).
-- **`--max-retention-days <N>`**: Exclude models that retain data longer than N days. Models with unknown retention (`Not ZDR`, or no privacy data) fail.
-- **`--require-zdr`**: Only allow zero-data-retention models. Models with no privacy data fail.
+Compares catalogue, pricing, status, capability and benchmark, privacy, and tier assignments
+between two snapshots.
 
-  These privacy filters apply to every tier (including `free`), to `rank`, and to `--prefer` pins: a pinned model that fails them is ignored with an `excluded by privacy filters; ignoring` warning. Models without privacy data pass unless `--max-retention-days` or `--require-zdr` is set. Privacy data comes from the `## Privacy` table and notes in the Go docs and is stored per model as `privacy`: `trains_on_data`, `retention_days` (null for `Not ZDR`/unknown), `zdr` (true when retention is `0 days`), `requires_global_region`, `note` (raw docs note), and `agreement_valid_until` (ISO date from notes such as "valid through November 30, 2026"; a warning is recorded when it is in the past). `select --explain` and `rank --format json` include these fields; the `rank` table adds a `Privacy` column (`ZDR`, `30d`, `train`, `global`), and `diff` reports privacy changes in their own section.
-- **`--cache-ttl <seconds>`**: Cache snapshot fetches locally for TTL seconds (default: 0, or `OPENCODE_GO_CACHE_TTL`).
-- **`--prefer <tier>=<model_id>`** *(`select` only)*: Pin a model to a tier (e.g. `--prefer heavy=model-a`).
-- **`--top-n <count>`** *(`select` only)*: Number of ordered candidate models per tier (default: 1). When `top_n > 1`, includes `"fallbacks"` in JSON, `OPENCODE_MODEL_<TIER>_FALLBACKS` in env, and `<tier>_fallbacks` in github-output.
-- **`--explain`** *(`select` only)*: Include detailed per-tier metrics (`model_id`, `name`, `turn_cost_usd`, `quota_burn_pct`, `bpe`, `aa_iq`, etc.) and selection rationale in table and JSON output; JSON also includes the top-level `excluded` list.
-- **`--strict`** *(`select` only)*: Still writes output, but exits `3` with an stderr error when any tier is empty.
-- **`--format`**: Output format. `select` accepts `{json,table,compact,env,github-output}` (default: `json`); `rank` accepts `{table,json}` (default: `table`). Every `select` format outputs the display name of each tier's pick alongside its model ID.
-  - `json`: Structured JSON schema; `names` maps each tier to its pick's display name.
-  - `table`: Formatted ASCII table with a Model Name column (with extra metric columns when `--explain` is enabled).
-  - `compact`: Clean space-delimited `<tier> <model_id> <display name>` lines (the name is omitted when the pick has none).
-  - `env`: Shell environment variable assignments (`OPENCODE_MODEL_HEAVY="..."`, etc., plus `OPENCODE_MODEL_HEAVY_NAME="..."`).
-  - `github-output`: GitHub Actions `$GITHUB_OUTPUT` key=value lines (`heavy=...`, etc., plus `heavy_name=...`).
+```bash
+opencode-go-model-optimizer fetch --out previous.json
+# ...later...
+opencode-go-model-optimizer fetch --out current.json
+opencode-go-model-optimizer diff --old previous.json --new current.json
+```
 
-### Exit Codes
+`--old` is required. `--new` defaults to a live fetch, then your local cache.
+`--fail-on-change` exits `2` when anything changed, which is useful in scheduled CI jobs.
+Use `--format json` for machine-readable drift reports.
+
+### `fetch`
+
+Captures a normalized, timestamped snapshot:
+
+```bash
+opencode-go-model-optimizer fetch --out snapshot.json
+```
+
+Ingest problems such as a missing per-plan allowance, an unpublished price, unreachable
+console profiles or an AA key that returned no benchmarks are stored in the snapshot's
+`warnings` list and printed to stderr. They do not fail the fetch.
+
+## Options
+
+`--version` prints `opencode-go-model-optimizer <version>`.
+
+### Plan, input and output
+
+| Option | Default | Applies to | Description |
+| --- | --- | --- | --- |
+| `--plan {go,go-plus,go-teams}` | `go` | all commands | Plan whose monthly allowances are used |
+| `--snapshot <file>` | none | `select`, `rank` | Read a local snapshot and make no network calls |
+| `--cache-ttl <seconds>` | `0` or `OPENCODE_GO_CACHE_TTL` | `select`, `rank`, `diff` | Reuse a cached snapshot for this many seconds |
+| `--aa-cache-ttl <seconds>` | `86400` or `OPENCODE_GO_AA_CACHE_TTL` | all commands | AA benchmark cache TTL; `0` skips the cache read and fetches live when a key is set; `OPENCODE_GO_AA_CACHE_TTL=inf` accepts any age |
+| `-o, --output <file>` | stdout | `select`, `rank`, `diff` | Write output to a file |
+| `--out <file>` | `snapshot.json` | `fetch` | Snapshot destination |
+
+### Ranking and pricing
+
+These options apply to `select` and `rank`. `diff` also accepts `--profile`.
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `--profile {general,coding,reasoning,fast}` | `general` | Workload profile for token mix and benchmark weights |
+| `--weights <iq,coding>` | profile weights | Override the AA Intelligence and Engineering weights |
+| `--tokens <in,cache,out>` | profile mix | Override the per-turn token mix |
+| `--burn-basis {auto,tokens,estimate}` | `auto` | Source of quota burn: `estimate` uses console request estimates; `tokens` uses the synthetic mix; `auto` picks `estimate` unless `--tokens` or a non-`general` profile is set |
+| `--price-basis {now,blended,worst,list}` | `blended` | Apply conditional price multipliers as of `--at`; `blended` is the 7-day time-weighted average, `worst` the 7-day maximum, `list` ignores multipliers |
+| `--at <ISO8601>` | now | Reference time for `--price-basis` |
+| `--max-burn <pct>` | none | Maximum monthly quota burn per 1,000 turns |
+| `--max-output-cost <usd>` | none | Maximum output price per 1M tokens |
+
+### Filters and privacy
+
+These options apply to `select` and `rank`.
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `--skip <model_id>` | none | Exclude a model; repeatable |
+| `--min-context <tokens>` | `0` | Minimum context window |
+| `--min-output <tokens>` | `0` | Minimum output token limit |
+| `--allow-global-region` | off | Allow models whose docs require the Global workspace region |
+| `--allow-paid-training` | off | Allow paid endpoints that train on request data |
+| `--allow-free-training` | off | Allow free endpoints that train on request data |
+| `--require-zdr` | off | Only allow zero-data-retention models; unknown retention fails |
+| `--max-retention-days <N>` | none | Exclude models retaining data longer than N days; unknown retention fails |
+
+Privacy filters apply to every tier, including `free`, and to `--prefer` pins. A pinned model
+that fails them is ignored with a warning. Models without privacy data pass unless
+`--require-zdr` or `--max-retention-days` is set. The API's `limited_regions` flag is advisory
+regional availability, not the workspace Global setting, so it does not block on its own.
+
+### Selection and command-specific options
+
+| Option | Default | Applies to | Description |
+| --- | --- | --- | --- |
+| `--prefer <tier>=<model_id>` | none | `select` | Pin a model to a tier; repeatable |
+| `--top-n <count>` | `1` | `select` | Number of ordered candidates per tier; adds `fallbacks` when greater than 1 |
+| `--explain` | off | `select` | Add per-tier metrics, rationale and the `excluded` list |
+| `--strict` | off | `select` | Write output, then exit `3` if any tier is empty |
+| `--format <name>` | command-specific | `select`, `rank`, `diff` | `select`: `json` (default), `table`, `compact`, `env`, `github-output`; `rank` and `diff`: `table` (default), `json` |
+| `--old <file>` | required | `diff` | Old snapshot |
+| `--new <file>` | live fetch, then cache | `diff` | New snapshot |
+| `--fail-on-change` | off | `diff` | Exit `2` when anything changed |
+
+## Exit codes
 
 | Code | Meaning |
-| ---- | ------- |
-| 0 | Success |
-| 1 | Runtime error, including a bad key or no AA benchmark data at all |
-| 2 | Usage error or `diff --fail-on-change` detected changes |
-| 3 | `select --strict` found an empty tier |
-| 4 | Pareto unavailable because of a transient Artificial Analysis failure (rate limit / local cooldown / 429, AA 5xx, network error or timeout); the reason is printed to stderr |
-| 130 | Interrupted |
+| --- | --- |
+| `0` | Success |
+| `1` | Runtime error, including a bad key or no AA benchmark data at all |
+| `2` | Usage error, or `diff --fail-on-change` detected changes |
+| `3` | `select --strict` found an empty tier |
+| `4` | Pareto unavailable because of a transient AA failure (rate limit, local cooldown, 429, AA 5xx, network error or timeout) |
+| `130` | Interrupted |
 
-Exit 4 applies to `select`, `rank`, and `diff`. It is a neutral, non-fatal outcome for CI. Any AA failure that is not transient (for example 401/403 or an unset key) still exits 1.
+Exit `4` applies to `select`, `rank` and `diff` and is a neutral outcome for CI. Any AA failure
+that is not transient, such as a 401, 403, or an unset key with no cached data, exits `1`.
 
----
+## API keys, caching and offline use
+
+- `AA_API_KEY` is the only required key. Get a free key from Artificial Analysis. Without a
+  key or after a failed live fetch, the CLI uses cached benchmarks. A cache within its TTL is
+  reported as `aa_cache`; older cached data is `aa_stale`.
+- The snapshot cache lives under `$XDG_CACHE_HOME/opencode-go-model-optimizer`
+  (default `~/.cache/opencode-go-model-optimizer`). It contains `snapshot-<plan>.json`,
+  `aa-benchmarks.json` and `aa-ratelimit.json`.
+- `--snapshot <file>` makes `select` and `rank` fully offline. Create the file with
+  `fetch --out`.
+- `--cache-ttl` and `OPENCODE_GO_CACHE_TTL` control how long a local snapshot is reused.
+  `--aa-cache-ttl` and `OPENCODE_GO_AA_CACHE_TTL` do the same for AA benchmarks. Set
+  `OPENCODE_GO_AA_CACHE_TTL=inf` to accept a cache of any age; a miss still fetches live.
+- When a live fetch fails, the CLI falls back to the local cache and prints a warning with
+  the cache's fetch time and age. If there is no cache, it fails with an error suggesting
+  `--snapshot` or `fetch`.
+
+When you display AA-derived values, attribute them: "Source: Artificial Analysis
+(artificialanalysis.ai)."
+
+## Data policy
+
+- **No upstream data is stored in this repository.** The repo ships no model catalogue,
+  docs, pricing or benchmark snapshots. Tests use synthetic fixtures with fictional models.
+- **Caches are consumer-maintained.** The CLI writes only to your local cache directory.
+  Nothing is bundled or pre-populated.
+- **Fetch it yourself.** `fetch --out snapshot.json` keeps a snapshot on your machine.
+- **Published results include AA-derived selections.** Run Optimizer publishes the CLI's JSON
+  output to GitHub Pages, including AA-derived metrics when available. Artificial Analysis
+  benchmarks are never committed to the repository.
+
+## Documentation
+
+The README covers the quickest paths and the full command and flag reference. Deeper guides
+live in `docs/` and are also published on the site:
+
+**How-to guides**
+
+- [Consume the published JSON](docs/how-to/consume-published-json.md)
+- [Choose models for a workload](docs/how-to/choose-models-for-a-workload.md)
+- [Enforce privacy constraints](docs/how-to/enforce-privacy.md)
+- [Run offline or from a saved snapshot](docs/how-to/run-offline.md)
+- [Automate tier selection in CI](docs/how-to/automate-in-ci.md)
+- [Diff two snapshots](docs/how-to/diff-snapshots.md)
+
+**Reference**
+
+- [Output formats and JSON contract](docs/reference/outputs.md)
+
+**Explanation**
+
+- [How tiers are chosen](docs/explanation/tier-selection.md)
+- [Data sources, caching and stale data](docs/explanation/data-sources.md)
+- [Architecture](docs/explanation/architecture.md)
 
 ## Development
 
-Project goals, requirements, and constraints are tracked in [`.planning/PROJECT.md`](.planning/PROJECT.md) as the living source of truth.
-
-Requires Python 3.15+ (see `.python-version`; `uv` will fetch it automatically).
+Requires Python 3.15+ and `uv`.
 
 ```bash
-# Clone repository
 git clone https://github.com/<owner>/opencode-go-model-optimizer.git
 cd opencode-go-model-optimizer
-
-# Sync dependencies and run tests
 uv sync
 uv run pytest
 uv run ruff check
 ```
 
-### Branch hygiene
-
-`scripts/prune-branches.sh` fetches and prunes `origin`, fast-forwards local `main` (including when checked out), removes only branches merged into `origin/main` (including `[gone]` branches) that are not checked out in any worktree, and removes remote-tracking refs for unconfigured remotes. Branches with an upstream are pruned once merged; branches that were never pushed are pruned only after 24h of inactivity (`PRUNE_BRANCH_GRACE_SECONDS` overrides, `0` disables the delay), so agents can create branches freely. It preserves unmerged local-only branches and `refs/paseo/*`.
-
-It runs automatically from `paseo.json` during worktree setup and teardown. Preview changes with:
-
-```bash
-bash scripts/prune-branches.sh --dry-run
-```
-
-Paseo's new-workspace base defaults to the branch checked out in the main checkout; keep the main checkout on `main`, and pass an explicit `origin/main` base otherwise.
-
-### Module layout
-
-Code lives in `src/opencode_go_model_optimizer/`, one package per pipeline stage:
-
-| Package / module | Responsibility |
-| --- | --- |
-| `ingest/` | Source fetchers (`catalogue`, `docs`, `console`, `models_dev`, `artificial_analysis`), shared types (`models`), HTTP helpers (`http`), and snapshot build/cache (`snapshot`) |
-| `engine/` | Selection logic: `pareto`, `free_tier`, `pricing`, `criteria`, `tiers`, `diff` |
-| `formatters/` | Output renderers per command (`select`, `rank`, `diff`) plus shared `table` and `markdown` helpers; the package `__init__` is the public entry point |
-| `cli_parser.py`, `cli.py` | Argument parsing and command dispatch |
-
-The default `pytest` run is offline and uses only synthetic fixtures. Live contract tests (`tests/live`, marked `live`) fetch the real sources and assert structural invariants only (the docs privacy table parses, every active model is matched to allowances/privacy/estimates, multipliers are understood, and paid tiers are non-empty when AA benchmark data is available). They are skipped unless you opt in:
-
-```bash
-OCGO_LIVE=1 uv run pytest tests/live -m live
-```
-
-The console request-profile scrape is verified separately against the **hydrated** page. The console table is rendered client-side: the served HTML carries stale build-time numbers (rows stay `hidden` until revealed), and the visible cells count up through an animation — so only rendered rows are comparable, never raw HTML. `scripts/verify_console_hydration.py` drives a real headless browser to the console's `#limits` anchor, which renders **every** model row directly (no featured subset, nothing to click); it reads the final values from the rendered rows' `sr-only` spans (updated in the same React render that reveals a row — no animation wait needed) and asserts our computed estimates (Go API allowances + scraped bundle profiles) equal every rendered row on both plans. Coverage is **exhaustive**: the console hydrates every model the API publishes, so any API model missing from the rendered rows — or any rendered row missing from the API — fails the check; a subset-only run is a failure, not a pass. Should the anchor ever stop revealing all rows, the tool falls back to a count-agnostic `VIEW ALL` button click. By default it also waits for the count-up animation to settle and fails loudly if the visible cells ever disagree with the `sr-only` values; pass `--fast` to skip that guard:
-
-```bash
-uv run python scripts/verify_console_hydration.py   # or: OCGO_BROWSER=1 uv run pytest tests/live -m browser
-```
-
-It needs the dev dependency group (`uv sync` installs Playwright) and a one-time Chromium download with its system dependencies (`uv run playwright install --with-deps chromium`). On Linux, if Chromium cannot launch because host libraries such as libasound are missing, the verifier automatically runs the equivalent command through the active Python interpreter once; Playwright uses the system package manager (`apt-get` and `sudo` on Ubuntu/WSL). If that installation fails, the verifier reports the exact command to run manually.
-
----
+The default test run is offline and uses synthetic fixtures. Live contract tests and the
+headless-browser console verification are opt-in. See [CONTRIBUTING.md](CONTRIBUTING.md) for
+setup, test, module-layout, branch-hygiene and publishing details.
 
 ## License
 
-MIT License. See [LICENSE](LICENSE) for details.
+MIT License. See [LICENSE](LICENSE).

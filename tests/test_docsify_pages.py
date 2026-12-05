@@ -20,6 +20,20 @@ def test_docsify_files_exist() -> None:
     assert (docs_dir / "analysis.md").is_file()
     assert (docs_dir / "data.md").is_file()
     assert (docs_dir / "index.html").is_file()
+    for page in (
+        "how-to/consume-published-json.md",
+        "how-to/choose-models-for-a-workload.md",
+        "how-to/enforce-privacy.md",
+        "how-to/run-offline.md",
+        "how-to/automate-in-ci.md",
+        "how-to/diff-snapshots.md",
+        "reference/outputs.md",
+        "explanation/tier-selection.md",
+        "explanation/data-sources.md",
+        "explanation/architecture.md",
+    ):
+        assert (docs_dir / page).is_file()
+    assert (_ROOT / "CONTRIBUTING.md").is_file()
     assert (assets_dir / "theme.css").is_file()
     assert (assets_dir / "mark.svg").is_file()
     assert (assets_dir / "favicon.svg").is_file()
@@ -40,6 +54,8 @@ def test_docsify_files_exist() -> None:
     assert "GitHub Issue" not in readme_content
     assert "select.json" in sidebar_content
     assert "loadSidebar: true" in index_content
+    assert "relativePath: true" in index_content
+    assert "alias:" in index_content
     assert "auto2top: true" in index_content
     assert "maxLevel: 4" in index_content
     assert "subMaxLevel: 3" in index_content
@@ -303,6 +319,9 @@ def test_workflow_has_pages_and_pr_comment() -> None:
     assert "always() && github.ref" in workflow_text
     assert 'cat out/issue.md >> "$GITHUB_STEP_SUMMARY"' in workflow_text
     assert "cp out/issue.md out/site/README.md" in workflow_text
+    assert "cp CONTRIBUTING.md out/site/CONTRIBUTING.md" in workflow_text
+    assert "cp LICENSE out/site/LICENSE.md" in workflow_text
+    assert "s|](docs/|](|g" in workflow_text
     assert workflow_text.index("Upload Docsify site artifact") < workflow_text.index(
         "Fail if the optimizer failed"
     )
@@ -356,6 +375,7 @@ def test_docsify_analysis_page_and_sidebar() -> None:
     sidebar_md = docs_dir / "_sidebar.md"
     assert sidebar_md.is_file()
     sidebar_text = sidebar_md.read_text(encoding="utf-8")
+    assert "- [Latest picks](/README.md)" in sidebar_text
     assert "analysis.md" in sidebar_text
     assert "data.md" in sidebar_text
     assert "select.json" in sidebar_text
@@ -366,22 +386,49 @@ def test_docsify_analysis_page_and_sidebar() -> None:
     assert "allowance/" not in sidebar_text
     assert "snapshot.json" in sidebar_text
     assert "free-matrix.json" in sidebar_text
+    assert "how-to/consume-published-json.md" in sidebar_text
+    assert "reference/outputs.md" in sidebar_text
+    assert "explanation/tier-selection.md" in sidebar_text
+    assert "CONTRIBUTING.md" in sidebar_text
     for placeholder in ("README.md", "data.md"):
         assert "paired Pareto and Allowance" not in (docs_dir / placeholder).read_text(
             encoding="utf-8"
         )
 
 
-def test_readme_clean_hardcoded_examples() -> None:
+def test_docs_clean_hardcoded_examples() -> None:
     readme_text = (_ROOT / "README.md").read_text(encoding="utf-8")
     assert "2026-11-16" not in readme_text
     assert "Gemini 4 Argon" not in readme_text
     assert "Worked example (live" not in readme_text
     assert "analysis.md" not in readme_text
+    assert "## Options" in readme_text
+    assert "## Exit codes" in readme_text
     assert "```mermaid" in readme_text
     assert "flowchart LR" in readme_text
-    assert "flowchart TD" in readme_text
-    assert "xychart-beta" in readme_text
+
+    tier_text = (_ROOT / "docs" / "explanation" / "tier-selection.md").read_text(encoding="utf-8")
+    assert "```mermaid" in tier_text
+    assert "flowchart TD" in tier_text
+    assert "xychart-beta" in tier_text
+
+
+def test_relative_doc_links_resolve() -> None:
+    pages = [_ROOT / "README.md", _ROOT / "CONTRIBUTING.md"]
+    for section in ("how-to", "reference", "explanation"):
+        pages.extend(sorted((_ROOT / "docs" / section).rglob("*.md")))
+
+    link_re = re.compile(r"(?<!!)\[[^\]]*\]\(([^)]+)\)")
+    for page in pages:
+        for raw in link_re.findall(page.read_text(encoding="utf-8")):
+            target = raw.split(" ", 1)[0].strip("<>")
+            if not target or target.startswith(("#", "http://", "https://", "mailto:")):
+                continue
+            target = target.split("#", 1)[0].split("?", 1)[0]
+            if not target:
+                continue
+            resolved = (page.parent / target).resolve()
+            assert resolved.exists(), f"{page.relative_to(_ROOT)} links to missing file: {target}"
 
 
 def test_composite_action_and_hardening() -> None:

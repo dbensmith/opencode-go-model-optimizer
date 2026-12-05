@@ -56,7 +56,10 @@
       function markActiveNav() {
         var route = currentRoute();
         document.querySelectorAll('.sidebar-nav a.page-link').forEach(function (link) {
-          var target = (link.getAttribute('href') || '').replace(/^#\/?/, '').split('?')[0]
+          var target = (link.getAttribute('href') || '')
+            .replace(/^#/, '')
+            .replace(/^\//, '')
+            .split('?')[0]
             .replace(/\.md$/, '');
           var active = (isHomeRoute() && (target === '' || target === 'README')) || target === route;
           link.parentElement.classList.toggle('active', active);
@@ -378,6 +381,10 @@
         nameLink: '#/',
         repo: repoUrl,
         loadSidebar: true,
+        relativePath: true,
+        alias: {
+          '/.*/_sidebar.md': '/_sidebar.md'
+        },
         auto2top: true,
         maxLevel: 4,
         subMaxLevel: 3,

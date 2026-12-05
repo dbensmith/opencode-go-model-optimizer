@@ -1176,6 +1176,7 @@ def test_help_epilog_lists_exit_codes(capsys):
     out = capsys.readouterr().out
     assert "exit codes:" in out
     assert "130  interrupted" in out
+    assert "4    Pareto unavailable" in out
     assert "report" not in out
 
 

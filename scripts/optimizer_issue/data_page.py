@@ -58,7 +58,10 @@ def render_data_markdown(
             "[Live Pareto analysis & plans](analysis.md)",
             "Frontier, quality/value bands, free-tier matrix, multi-plan top-3 fallbacks, and the full ranked catalog",
         ],
-        ["[Documentation & CLI usage](usage.md)", "How to run the optimizer yourself"],
+        [
+            "[Documentation & CLI usage](usage.md)",
+            "Published picks, CLI reference and deeper guides",
+        ],
     ]
     artifact_rows = [
         [
