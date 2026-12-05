@@ -157,7 +157,7 @@ xychart-beta
     line [30, 60, 15, 30]
 ```
 
-**Worked example** (illustrative `go` snapshot; live examples and frontier band cutoffs are rendered dynamically on the GitHub Pages site under **Pareto analysis & plans**):
+**Worked example** (illustrative `go` snapshot; live examples and frontier band cutoffs are rendered dynamically on the GitHub Pages site under **Pareto analysis & catalog**):
 
 - **Heavy band** (quality ≥ 90% of best frontier quality): heavy pick is the top-value model meeting or exceeding the 90% capability threshold.
 - **Balanced band** (quality ≥ 60% of best frontier quality): balanced pick is the top-value model meeting or exceeding the 60% capability threshold.
@@ -174,7 +174,7 @@ Every dropped model and its reason appears in `select --explain --format json` u
 
 Eligible free models are ranked by release date (newest first), then context window (largest), then model id. `--prefer free=<model>` overrides the pick.
 
-Live example selections across privacy and training flag combinations are rendered dynamically on the GitHub Pages site under **Pareto analysis & plans**.
+Live example selections across privacy and training flag combinations are rendered dynamically on the GitHub Pages site under **Pareto analysis & catalog**.
 
 #### Pricing class vs. training
 

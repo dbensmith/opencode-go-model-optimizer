@@ -1,5 +1,5 @@
 - [Latest picks](README.md)
-- [Pareto analysis & plans](analysis.md)
+- [Pareto analysis & catalog](analysis.md)
 - [All models & data](data.md)
 - [Run the optimizer yourself](usage.md)
 - **Data outputs (JSON)**
@@ -13,4 +13,4 @@
   - [Free-tier matrix](free-matrix.json ':ignore')
   - [Normalized snapshot](snapshot.json ':ignore')
   - [Full output](full-output.txt ':ignore')
-  - [GitHub repository]({{REPO_URL}})
+- [Source repository]({{REPO_URL}})
