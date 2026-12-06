@@ -48,7 +48,7 @@ The CLI ingests the OpenCode API and docs, models.dev metadata and Artificial An
 
 ## Constraints
 
-- **Compatibility — JSON output is a public contract**: the CLI `--format json` output of `select`, `rank` and `diff` is parsed by downstream consumers. Additive fields are fine; removing or renaming keys needs owner sign-off. Internal renderer flags are not part of the contract; `select.json` is the primary published endpoint, alongside `rank.json`, `models.json`, `plans/*.json` and `snapshot.json`.
+- **Compatibility — JSON output is a public contract**: the CLI `--format json` output of `select`, `rank` and `diff` is parsed by downstream consumers. Additive fields are fine; removing or renaming keys needs owner sign-off. Internal renderer flags are not part of the contract; `select.json` is the primary published endpoint, alongside `rank.json`, `models.json`, `plans/*.json` and `snapshot.json`. `select.json` is an all-plan collection keyed by plan ID; `plans/*.json` are derived compatibility aliases.
 - **Tech stack**: Python `>=3.15`, `uv`, `ruff`, and `pytest`, declared in `pyproject.toml` and used by the documented development workflow.
 - **Privacy defaults**: Global-region models and training endpoints are excluded unless explicitly allowed; ZDR and retention filters fail closed when requested — selection must not silently weaken privacy criteria.
 - **Stale intelligence is explicit**: cached benchmarks beyond their TTL are served with `aa_stale` metadata, a stderr warning and a published banner. The site never silently presents stale rankings as fresh.
@@ -65,4 +65,5 @@ The CLI ingests the OpenCode API and docs, models.dev metadata and Artificial An
 | Publish only on successful runs | a failed optimizer run must not replace the last good site |
 | One `aa-failure` issue with a dedicated label | a single tracked item for AA health, updated automatically and closed on recovery |
 | Publish the status of every catalogue model | unselected and dropped models must be auditable, including those without AA ranking |
+| One all-plan `select` collection, with per-plan aliases | plans are data, not routes; one snapshot gives consistent provenance and adding a plan stays additive |
 | Keep the engine consumer-agnostic | consumers parse the published JSON contract |

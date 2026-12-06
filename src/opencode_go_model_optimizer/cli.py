@@ -33,17 +33,24 @@ from opencode_go_model_optimizer.formatters import (
     format_diff_table,
     format_rank_json,
     format_rank_table,
+    format_select_all_compact,
+    format_select_all_env,
+    format_select_all_github_output,
+    format_select_all_json,
+    format_select_all_table,
     format_select_compact,
     format_select_env,
     format_select_github_output,
     format_select_json,
     format_select_table,
+    select_json_payload,
     settings_payload,
     tier_display_names,
 )
 from opencode_go_model_optimizer.ingest.artificial_analysis import DEFAULT_AA_CACHE_TTL
 from opencode_go_model_optimizer.ingest.http import atomic_write_text
 from opencode_go_model_optimizer.ingest.models import (
+    PLANS,
     NormalizedModel,
     Snapshot,
     SnapshotMetadata,
@@ -112,6 +119,17 @@ class LoadedSnapshot(NamedTuple):
 
     snapshot: Snapshot
     source: str
+
+
+class PlanSelection(NamedTuple):
+    """One requested plan's effective plan, models, criteria and tier selection."""
+
+    plan: str
+    models: list[NormalizedModel]
+    criteria: SelectionCriteria
+    primary: dict[str, str]
+    candidates: dict[str, list[str]]
+    excluded: list[dict[str, object]]
 
 
 def _print_snapshot_warnings(snap: Snapshot) -> None:
@@ -344,6 +362,70 @@ def _format_select_output(
     return formatters[fmt]()
 
 
+def _format_select_all_output(
+    fmt: str,
+    loaded: LoadedSnapshot,
+    selections: dict[str, PlanSelection],
+    criteria: SelectionCriteria,
+    explain: bool,
+) -> str:
+    """Format every plan's tier selections according to --format."""
+    snap = loaded.snapshot
+    stamps = provenance(snap.opencode_fetched_at, snap.intelligence_fetched_at)
+    snapshot_info: dict[str, object] = {
+        "source": loaded.source,
+        "benchmark_source": snap.metadata.benchmark_source,
+    }
+    if snap.metadata.benchmark_error:
+        snapshot_info["benchmark_error"] = snap.metadata.benchmark_error
+    if snap.metadata.benchmark_stats:
+        snapshot_info["benchmark_stats"] = snap.metadata.benchmark_stats
+
+    tiers = {name: entry.primary for name, entry in selections.items()}
+    names = {
+        name: tier_display_names(entry.primary, entry.models) for name, entry in selections.items()
+    }
+    use_fallbacks = criteria.top_n > 1
+    fallbacks = (
+        {name: entry.candidates for name, entry in selections.items()} if use_fallbacks else None
+    )
+
+    if fmt == "json":
+        payloads = {
+            name: select_json_payload(
+                entry.primary,
+                plan=entry.plan,
+                provenance=stamps,
+                explanations=(
+                    explain_tiers(entry.primary, entry.models, entry.criteria) if explain else None
+                ),
+                excluded=entry.excluded if explain else None,
+                fallbacks=entry.candidates if use_fallbacks else None,
+                names=names[name],
+                snapshot_info=snapshot_info,
+                settings=settings_payload(criteria),
+            )
+            for name, entry in selections.items()
+        }
+        primary = snap.plan if snap.plan in payloads else next(iter(payloads))
+        return format_select_all_json(payloads, primary_plan=primary)
+
+    if fmt == "table":
+        return format_select_all_table(
+            {name: (entry.primary, entry.models) for name, entry in selections.items()},
+            explain=explain,
+            criteria=criteria,
+            provenance=stamps,
+        )
+    if fmt == "env":
+        return format_select_all_env(tiers, fallbacks=fallbacks, names=names, provenance=stamps)
+    if fmt == "github-output":
+        return format_select_all_github_output(
+            tiers, fallbacks=fallbacks, names=names, provenance=stamps
+        )
+    return format_select_all_compact(tiers, names=names)
+
+
 def _prepare_selection_context(
     args: argparse.Namespace,
 ) -> tuple[LoadedSnapshot, list[NormalizedModel], str, SelectionCriteria]:
@@ -361,8 +443,66 @@ def _prepare_selection_context(
     return loaded, models, plan, criteria
 
 
+def _prepare_all_plan_selections(
+    args: argparse.Namespace,
+) -> tuple[LoadedSnapshot, dict[str, PlanSelection], SelectionCriteria]:
+    """Load one snapshot and select every plan from the same model data."""
+    loaded = _load_or_fetch_snapshot(
+        args.snapshot,
+        plan=args.plan or "go",
+        cache_ttl=_cache_ttl(args),
+        aa_cache_ttl=_aa_cache_ttl(args),
+    )
+    snap = loaded.snapshot
+    base_criteria = _criteria_from_args(args)
+    selections: dict[str, PlanSelection] = {}
+    for requested_plan in PLANS:
+        plan = effective_plan(snap.plan, requested_plan, snap.models)
+        models = plan_models(snap.models, plan)
+        criteria = replace(base_criteria, plan=plan)
+        try:
+            selection = select_tiers(models, criteria)
+        except BenchmarksUnavailableError as exc:
+            raise _enrich_benchmark_error(exc, snap.metadata) from exc
+        _warn_unmatched_preferred(models, selection, criteria)
+        selections[requested_plan] = PlanSelection(
+            plan,
+            selection.models,
+            criteria,
+            selection.primary,
+            selection.candidates,
+            selection.excluded,
+        )
+    return loaded, selections, base_criteria
+
+
 def handle_select(args: argparse.Namespace) -> int:
     """Handle the 'select' command."""
+    if args.plan is None:
+        loaded, selections, criteria = _prepare_all_plan_selections(args)
+        out = _format_select_all_output(
+            args.format,
+            loaded=loaded,
+            selections=selections,
+            criteria=criteria,
+            explain=args.explain,
+        )
+        _write_output(out, args.output)
+
+        empty = [
+            f"{plan}:{tier}"
+            for plan, entry in selections.items()
+            for tier in _TIERS
+            if not entry.primary.get(tier)
+        ]
+        if args.strict and empty:
+            print(
+                f"{_PROG}: error: no model available for tier(s): {', '.join(empty)}",
+                file=sys.stderr,
+            )
+            return 3
+        return 0
+
     loaded, models, plan, criteria = _prepare_selection_context(args)
     snap = loaded.snapshot
     try:

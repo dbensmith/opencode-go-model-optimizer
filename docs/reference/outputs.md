@@ -8,23 +8,54 @@ prints its status to stderr.
 
 ### `json`
 
-The default. The payload contains:
+The default. With no `--plan`, the payload is one versioned collection containing every plan:
 
 | Field | Type | Present | Meaning |
 | --- | --- | --- | --- |
-| `plan` | string | always | Active plan: `go`, `go-plus` or `go-teams` |
-| `tiers` | object | always | Tier name to full model ID; a tier can be an empty string |
-| `names` | object | always | Tier name to display name, or an empty string |
-| `fallbacks` | object | when `--top-n > 1` | Tier name to ordered model IDs; the primary pick is first |
+| `schema_version` | integer | always | Version of the all-plan collection envelope (`1`) |
+| `plans` | object | always | Plan ID (`go`, `go-plus`, `go-teams`) to a full single-plan payload |
+| `plan` | string | always | Primary plan, copied to the top level for compatibility |
+| `tiers` | object | always | Primary plan's tier name to full model ID; a tier can be an empty string |
+| `names` | object | always | Primary plan's tier name to display name, or an empty string |
+| `fallbacks` | object | when `--top-n > 1` | Primary plan's tier name to ordered model IDs; the primary pick is first |
 | `snapshot` | object | always | Snapshot provenance; see below |
 | `settings` | object | always | Effective run criteria; see below |
 | `generated_at` | string | always | When the picks were computed |
 | `opencode_fetched_at` | string or null | always | When the catalogue and docs were fetched |
 | `intelligence_fetched_at` | string or null | always | When the AA data was fetched |
-| `explanations` | object | with `--explain` | Tier name to per-tier metrics |
-| `excluded` | array | with `--explain` | Dropped models and reasons |
+| `explanations` | object | with `--explain` | Primary plan's tier name to per-tier metrics |
+| `excluded` | array | with `--explain` | Primary plan's dropped models and reasons |
 
-Example:
+Each `plans.<id>` value is exactly the payload that `select --plan <id>` returns, including its
+own `plan`, `tiers`, `names`, `fallbacks`, `snapshot`, `settings`, provenance timestamps,
+`explanations` and `excluded`. The primary plan is the snapshot's plan (`go` unless the
+snapshot was fetched for another plan).
+
+Example all-plan shape (abridged):
+
+```json
+{
+  "schema_version": 1,
+  "plan": "go",
+  "tiers": {"heavy": "opencode-go/model-a", "balanced": "opencode-go/model-b", "light": "opencode-go/model-c", "free": "opencode-go/model-d"},
+  "names": {"heavy": "Model A", "balanced": "Model B", "light": "Model C", "free": "Model D"},
+  "snapshot": {"source": "live", "benchmark_source": "aa_live"},
+  "settings": {"profile": "general", "price_basis": "blended", "burn_basis": "auto"},
+  "generated_at": "YYYY-MM-DDTHH:MM:SSZ",
+  "opencode_fetched_at": "YYYY-MM-DDTHH:MM:SSZ",
+  "intelligence_fetched_at": "YYYY-MM-DDTHH:MM:SSZ",
+  "plans": {
+    "go": {"plan": "go", "tiers": {"heavy": "opencode-go/model-a", "balanced": "opencode-go/model-b", "light": "opencode-go/model-c", "free": "opencode-go/model-d"}},
+    "go-plus": {"plan": "go-plus", "tiers": {"heavy": "opencode-go/model-e", "balanced": "opencode-go/model-b", "light": "opencode-go/model-c", "free": "opencode-go/model-d"}},
+    "go-teams": {"plan": "go-teams", "tiers": {"heavy": "opencode-go/model-f", "balanced": "opencode-go/model-b", "light": "opencode-go/model-c", "free": "opencode-go/model-d"}}
+  }
+}
+```
+
+An explicit `--plan <id>` returns the original single-plan payload with no `schema_version` or
+`plans` wrapper.
+
+Example single-plan payload:
 
 ```json
 {
@@ -103,7 +134,8 @@ resolved, so a consumer can compare runs without knowing the CLI defaults.
 
 #### `explanations`
 
-Keyed by tier. Each entry includes:
+Present per plan (at `plans.<plan>.explanations`) and copied to the top level for the primary
+plan. Keyed by tier. Each entry includes:
 
 | Field | Meaning |
 | --- | --- |
@@ -123,6 +155,7 @@ Keyed by tier. Each entry includes:
 
 #### `excluded`
 
+Present per plan (at `plans.<plan>.excluded`) and copied to the top level for the primary plan.
 An array of objects:
 
 ```json
@@ -139,13 +172,23 @@ benchmarks for a paid tier.
 
 ### `table`
 
-Base columns: `Tier`, `Model ID`, `Model Name`, `Allowance (<plan>)`, `Output Cost`, `Context`.
-With `--explain`, adds `IQ`, `BPE`, `Burn %`, `Turn Cost`, and `Price x` when any selected
-model has a multiplier.
+Without `--plan`, one table covers every plan: `Plan`, `Tier`, `Model ID`, `Model Name`,
+`Allowance`, `Output Cost`, `Context`. With `--plan`, the table keeps the single-plan columns
+`Tier`, `Model ID`, `Model Name`, `Allowance (<plan>)`, `Output Cost`, `Context`. With
+`--explain`, adds `IQ`, `BPE`, `Burn %`, `Turn Cost`, and `Price x` when any selected model has
+a multiplier.
 
 ### `compact`
 
-One line per non-empty tier:
+One line per non-empty tier. Without `--plan`, each line is prefixed with the plan:
+
+```text
+go heavy opencode-go/model-a Model A
+go balanced opencode-go/model-b Model B
+go-plus heavy opencode-go/model-c Model C
+```
+
+With `--plan`, the original format is unchanged:
 
 ```text
 heavy opencode-go/model-a Model A
@@ -156,22 +199,35 @@ The display name is omitted when the catalogue has no name.
 
 ### `env`
 
-Shell assignments. The block includes:
+Shell assignments. Without `--plan`, keys are plan-scoped and `OPENCODE_MODEL_PLANS` lists the
+available plans:
 
 ```text
 OPENCODE_MODEL_GENERATED_AT="..."
 OPENCODE_MODEL_OPENCODE_FETCHED_AT="..."
 OPENCODE_MODEL_INTELLIGENCE_FETCHED_AT="..."
+OPENCODE_MODEL_PLANS="go,go-plus,go-teams"
+OPENCODE_MODEL_GO_HEAVY="opencode-go/model-a"
+OPENCODE_MODEL_GO_HEAVY_NAME="Model A"
+OPENCODE_MODEL_GO_PLUS_HEAVY="opencode-go/model-c"
+```
+
+With `--plan`, the original keys are used:
+
+```text
 OPENCODE_MODEL_HEAVY="opencode-go/model-a"
 OPENCODE_MODEL_HEAVY_NAME="Model A"
 ```
 
-`OPENCODE_MODEL_<TIER>_FALLBACKS` is added when `--top-n` is greater than 1.
+`OPENCODE_MODEL_<TIER>_FALLBACKS` or `OPENCODE_MODEL_<PLAN>_<TIER>_FALLBACKS` is added when
+`--top-n` is greater than 1.
 
 ### `github-output`
 
-`$GITHUB_OUTPUT` lines. The block includes `generated_at`, `opencode_fetched_at`,
-`intelligence_fetched_at`, `<tier>`, `<tier>_name`, and `<tier>_fallbacks` when applicable.
+`$GITHUB_OUTPUT` lines. Without `--plan`, the block starts with `plans=<ids>` and uses
+`<plan>_<tier>`, `<plan>_<tier>_name`, and `<plan>_<tier>_fallbacks`. With `--plan`, it keeps
+the original `generated_at`, `opencode_fetched_at`, `intelligence_fetched_at`, `<tier>`,
+`<tier>_name`, and `<tier>_fallbacks` keys.
 
 ## `rank` formats
 
@@ -238,10 +294,10 @@ They appear at the top level of `select` and `rank` JSON, in both snapshots in `
 
 | Artifact | Contents |
 | --- | --- |
-| `select.json` | Primary consumer payload from `select --format json --explain --top-n 3` |
+| `select.json` | All-plan consumer payload from `select --format json --explain --top-n 3` |
 | `rank.json` | Every active model ranked by Pareto metrics |
 | `models.json` | Status and AA-ranking flag of every catalogue model |
-| `plans/go.json`, `plans/go-plus.json`, `plans/go-teams.json` | Top-3 choices per tier for each plan |
+| `plans/go.json`, `plans/go-plus.json`, `plans/go-teams.json` | Per-plan aliases derived from `select.json`, with top-3 choices per tier |
 | `snapshot.json` | Normalized ingest snapshot |
 | `free-matrix.json` | Free pick under each privacy and region flag combination |
 | `table.txt` | Human-readable pick table |
@@ -258,6 +314,12 @@ The `select`, `rank` and `diff` JSON output is a public contract for downstream 
 Additive fields are safe. Removing or renaming a key needs owner sign-off. `select.json` is the
 primary published endpoint, alongside `rank.json`, `models.json`, `plans/*.json` and
 `snapshot.json`.
+
+The all-plan envelope is designed for additive plan changes: `plans` is a map keyed by plan
+ID, every plan value uses the same schema, and consumers should ignore unknown plan keys.
+Adding a plan is non-breaking. Removing or renaming a plan needs a deprecation period because
+a consumer may have hard-coded it. `plans/*.json` remains a compatibility alias; the collection
+is the source of truth.
 
 ## See also
 

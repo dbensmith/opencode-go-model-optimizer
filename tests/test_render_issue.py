@@ -194,6 +194,67 @@ def test_render_issue_markdown(tmp_path: Path) -> None:
     assert ".." not in md
 
 
+def test_render_issue_accepts_all_plan_collection() -> None:
+    primary = _select_payload()
+    payload = {
+        **primary,
+        "schema_version": 1,
+        "plans": {
+            "go": primary,
+            "go-plus": {**primary, "plan": "go-plus"},
+            "go-teams": {**primary, "plan": "go-teams"},
+        },
+    }
+
+    md = _MOD.render_issue_markdown(payload, _rank_models())
+
+    assert "## OpenCode Go Model Optimizer — Latest Tier Selections" in md
+    assert "**Plan**: `go`" in md
+    assert "| **heavy** | `opencode-go/model-a` |" in md
+
+    tabbed = _MOD.render_issue_markdown(payload, _rank_models(), plan_tabs=True)
+    assert "data-plan-tabs" in tabbed
+    assert 'data-plan-tab="go"' in tabbed
+    assert 'data-plan-tab="go-plus"' in tabbed
+    assert 'data-plan-tab="go-teams"' in tabbed
+    assert 'id="plan-panel-go-teams"' in tabbed
+    assert "Why these picks" in tabbed
+    assert "### Update Explanation" not in tabbed
+
+
+def test_render_cli_writes_plan_tab_readme(tmp_path: Path) -> None:
+    primary = _select_payload()
+    payload = {
+        **primary,
+        "schema_version": 1,
+        "plans": {
+            "go": primary,
+            "go-plus": {**primary, "plan": "go-plus"},
+            "go-teams": {**primary, "plan": "go-teams"},
+        },
+    }
+    select_path = tmp_path / "select.json"
+    select_path.write_text(json.dumps(payload), encoding="utf-8")
+    issue_path = tmp_path / "issue.md"
+    readme_path = tmp_path / "README.md"
+
+    assert (
+        _MOD.main(
+            [
+                "--select-json",
+                str(select_path),
+                "--output",
+                str(issue_path),
+                "--readme-output",
+                str(readme_path),
+            ]
+        )
+        == 0
+    )
+    assert "data-plan-tabs" in readme_path.read_text(encoding="utf-8")
+    assert "data-plan-tabs" not in issue_path.read_text(encoding="utf-8")
+
+
 def test_stale_banner_leads_every_surface(tmp_path: Path) -> None:
     payload = _select_payload(benchmark_source="aa_stale")
     payload["snapshot"]["benchmark_error"] = "Artificial Analysis returned HTTP 429"

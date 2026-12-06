@@ -12,7 +12,8 @@ A few rules shape most changes:
 
 - **JSON is a public contract.** The `--format json` output of `select`, `rank` and `diff` is
   parsed by downstream consumers. Additive fields are safe. Removing or renaming a key needs
-  owner sign-off.
+  owner sign-off. `select.json` is an all-plan map keyed by plan ID; `plans/*.json` are derived
+  aliases, so keep both generated from the same run.
 - **No upstream data in the repository.** Do not commit model catalogues, docs, pricing or
   benchmark snapshots. Tests use synthetic fixtures with fictional models.
 - **Privacy defaults stay conservative.** Global-region models and training endpoints are

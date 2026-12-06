@@ -116,7 +116,10 @@ exit 1
     assert proc.returncode == 0, proc.stderr
     assert "reading AA_API_KEY from 1Password (service-account)" in proc.stderr
     assert "read --no-newline op://vault/item/field" in op_log.read_text(encoding="utf-8")
-    assert "AA_API_KEY=op-secret-key" in uv_log.read_text(encoding="utf-8")
+    recorded = uv_log.read_text(encoding="utf-8")
+    assert "AA_API_KEY=op-secret-key" in recorded
+    # No --plan means select publishes every plan.
+    assert "ARGS=run opencode-go-model-optimizer select --format table --explain\n" in recorded
 
 
 def test_1password_connect_takes_precedence_over_service_account(tmp_path: Path) -> None:

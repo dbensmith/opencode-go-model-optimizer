@@ -57,6 +57,10 @@ _OPTIONAL_FLAGS: tuple[tuple[str, str], ...] = (
     ("--charts-dir", "Optional directory to output generated SVG analysis charts"),
     ("--data-output", "Optional path to write the all-data index page (data.md)"),
     ("--models-output", "Optional path to write the all-models JSON file"),
+    (
+        "--readme-output",
+        "Optional path to write the Docsify README with one tab per plan",
+    ),
 )
 
 
@@ -188,6 +192,18 @@ def _write_site_pages(args: argparse.Namespace, inputs: dict[str, Any]) -> None:
     if args.models_output:
         rows = build_models_rows(select_payload, inputs["rank_models"], inputs["snapshot_payload"])
         _write_text(args.models_output, json.dumps(rows, indent=2) + "\n")
+    if args.readme_output:
+        readme_md = render_issue_markdown(
+            select_payload,
+            rank_models=inputs["rank_models"],
+            script_output=inputs["script_output"],
+            run_url=args.run_url or None,
+            site_url=args.site_url or None,
+            snapshot_payload=inputs["snapshot_payload"],
+            pareto_status=args.select_status,
+            plan_tabs=True,
+        )
+        _write_text(args.readme_output, readme_md)
 
 
 def main(argv: list[str] | None = None) -> int:

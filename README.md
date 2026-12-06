@@ -18,22 +18,30 @@ machine-readable payload to GitHub Pages:
 - **Latest picks:** <https://dbensmith.github.io/opencode-go-model-optimizer/>
 - **Consumer JSON:** <https://dbensmith.github.io/opencode-go-model-optimizer/select.json>
 
-The site's home page is the rendered table for the latest run; `select.json` is the same
-selection in machine-readable form.
+The site's home page groups the latest picks into one tab per plan, so you can switch between
+`go`, `go-plus` and `go-teams` without reading the others. `select.json` is the
+machine-readable collection with every plan.
 
 ```bash
+# All plans in one response, keyed by plan ID
 curl -s https://dbensmith.github.io/opencode-go-model-optimizer/select.json \
-  | jq '{tiers, names, fallbacks}'
+  | jq '.plans | with_entries(.value = .value.tiers)'
+
+# One plan's picks
+curl -s https://dbensmith.github.io/opencode-go-model-optimizer/select.json \
+  | jq '.plans["go-plus"].tiers'
 ```
 
 `select.json` is the public contract for consumers such as OpenCode, Paseo profile tooling,
-or your own scripts:
+or your own scripts. It is one document containing every plan:
 
 | Field | Meaning |
 | --- | --- |
-| `tiers` | Model ID for each tier: `heavy`, `balanced`, `light`, `free` |
-| `names` | Display name for each tier's pick; empty when the catalogue has no name |
-| `fallbacks` | Ordered candidates per tier when the publisher used `--top-n`; the primary pick is first |
+| `schema_version` | Version of the all-plan collection envelope (`1`) |
+| `plans` | Object keyed by plan ID: `go`, `go-plus`, `go-teams`; each value has the same schema as `select --plan` |
+| `plans.<plan>.tiers` | Model ID for each tier: `heavy`, `balanced`, `light`, `free` |
+| `plans.<plan>.names` | Display name for each tier's pick; empty when the catalogue has no name |
+| `plans.<plan>.fallbacks` | Ordered candidates per tier when the publisher used `--top-n`; the primary pick is first |
 | `snapshot.source` | Where the catalogue came from: `live`, `cache`, `stale-cache`, or `file` |
 | `snapshot.benchmark_source` | Where the benchmark data came from: `aa_live`, `aa_cache`, `aa_stale`, or `none` |
 | `settings` | Effective filters, profile, price basis and burn basis for the run |
@@ -41,14 +49,17 @@ or your own scripts:
 | `opencode_fetched_at` | When the OpenCode catalogue and docs were fetched |
 | `intelligence_fetched_at` | When the Artificial Analysis data was fetched; `null` when unavailable |
 
+The top-level `plan`, `tiers`, `names`, `fallbacks`, `explanations` and `excluded` fields mirror
+the primary plan (`go` for the default snapshot) so older single-plan consumers keep working.
+New consumers should read `plans`; plan keys are additive, so ignore any key you do not know.
 The published payload also includes `explanations` and `excluded` because CI runs
 `select --explain`. If `benchmark_source` is `aa_stale`, the picks still work, but the
 intelligence behind them is old: the site shows a stale-intelligence banner and the CLI prints
 a warning. With no benchmark data at all, paid ranking fails instead of silently using another
 method.
 
-The same site publishes `rank.json`, `models.json`, `plans/*.json`, `snapshot.json`,
-`free-matrix.json`, the analysis and data pages, and SVG charts. See
+The same site publishes `rank.json`, `models.json`, the per-plan `plans/*.json` aliases,
+`snapshot.json`, `free-matrix.json`, the analysis and data pages, and SVG charts. See
 [Consume the published JSON](docs/how-to/consume-published-json.md) for field-level details.
 
 ## Run it yourself
@@ -125,38 +136,39 @@ the full algorithm, profiles, tie-breakers and a worked example.
 
 ### `select`
 
-Selects one model per tier. The default format is `json`.
+Selects one model per tier for every OpenCode plan. The default format is `json`; omit
+`--plan` to select `go`, `go-plus` and `go-teams` from the same snapshot.
 
 ```bash
 opencode-go-model-optimizer select
 opencode-go-model-optimizer select --format table
+opencode-go-model-optimizer select --plan go
 opencode-go-model-optimizer select --explain --format json
 ```
 
 | Format | Output |
 | --- | --- |
-| `json` | Consumer payload with `tiers`, `names`, `snapshot`, `settings` and timestamps |
-| `table` | Human-readable table with a Model Name column; `--explain` adds metrics |
-| `compact` | Space-delimited `<tier> <model_id> <name>` lines |
-| `env` | Shell variables such as `OPENCODE_MODEL_HEAVY` and `OPENCODE_MODEL_HEAVY_NAME` |
-| `github-output` | `$GITHUB_OUTPUT` key-value lines such as `heavy=` and `heavy_name=` |
+| `json` | All-plan collection with `schema_version` and a `plans` map; each plan has `tiers`, `names`, `snapshot`, `settings` and timestamps |
+| `table` | One table with a Plan column; `--explain` adds metrics |
+| `compact` | `<plan> <tier> <model_id> <name>` lines |
+| `env` | Plan-scoped shell variables such as `OPENCODE_MODEL_GO_HEAVY` and `OPENCODE_MODEL_GO_PLUS_HEAVY_NAME` |
+| `github-output` | Plan-scoped output lines such as `go_heavy=` and `go_plus_heavy_name=` |
 
-Example JSON shape (model IDs and names are illustrative):
+Passing `--plan <id>` returns the original single-plan payload. Its fields are also copied to
+the top level of the all-plan document under the snapshot's primary plan (`go` by default), so
+existing consumers keep working.
+
+Example all-plan JSON shape (model IDs and names are illustrative):
 
 ```json
 {
+  "schema_version": 1,
   "plan": "go",
   "tiers": {
     "heavy": "opencode-go/model-a",
     "balanced": "opencode-go/model-b",
     "light": "opencode-go/model-c",
     "free": "opencode-go/model-d"
-  },
-  "names": {
-    "heavy": "Model A",
-    "balanced": "Model B",
-    "light": "Model C",
-    "free": "Model D"
   },
   "snapshot": {
     "source": "live",
@@ -169,12 +181,29 @@ Example JSON shape (model IDs and names are illustrative):
   },
   "generated_at": "YYYY-MM-DDTHH:MM:SSZ",
   "opencode_fetched_at": "YYYY-MM-DDTHH:MM:SSZ",
-  "intelligence_fetched_at": "YYYY-MM-DDTHH:MM:SSZ"
+  "intelligence_fetched_at": "YYYY-MM-DDTHH:MM:SSZ",
+  "plans": {
+    "go": {
+      "plan": "go",
+      "tiers": {"heavy": "opencode-go/model-a", "balanced": "opencode-go/model-b", "light": "opencode-go/model-c", "free": "opencode-go/model-d"},
+      "names": {"heavy": "Model A", "balanced": "Model B", "light": "Model C", "free": "Model D"}
+    },
+    "go-plus": {
+      "plan": "go-plus",
+      "tiers": {"heavy": "opencode-go/model-e", "balanced": "opencode-go/model-b", "light": "opencode-go/model-c", "free": "opencode-go/model-d"},
+      "names": {"heavy": "Model E", "balanced": "Model B", "light": "Model C", "free": "Model D"}
+    },
+    "go-teams": {
+      "plan": "go-teams",
+      "tiers": {"heavy": "opencode-go/model-f", "balanced": "opencode-go/model-b", "light": "opencode-go/model-c", "free": "opencode-go/model-d"},
+      "names": {"heavy": "Model F", "balanced": "Model B", "light": "Model C", "free": "Model D"}
+    }
+  }
 }
 ```
 
 `--top-n N` adds ordered `fallbacks` per tier. `--explain` adds per-tier metrics and
-rationale, plus the top-level `excluded` list of dropped models and reasons.
+rationale, plus each plan's `excluded` list of dropped models and reasons.
 
 ### `rank`
 
@@ -225,7 +254,7 @@ console profiles or an AA key that returned no benchmarks are stored in the snap
 
 | Option | Default | Applies to | Description |
 | --- | --- | --- | --- |
-| `--plan {go,go-plus,go-teams}` | `go` | all commands | Plan whose monthly allowances are used |
+| `--plan {go,go-plus,go-teams}` | all plans (`select`), `go` (others) | all commands | Plan whose monthly allowances are used; omit on `select` for every plan |
 | `--snapshot <file>` | none | `select`, `rank` | Read a local snapshot and make no network calls |
 | `--cache-ttl <seconds>` | `0` or `OPENCODE_GO_CACHE_TTL` | `select`, `rank`, `diff` | Reuse a cached snapshot for this many seconds |
 | `--aa-cache-ttl <seconds>` | `86400` or `OPENCODE_GO_AA_CACHE_TTL` | all commands | AA benchmark cache TTL; `0` skips the cache read and fetches live when a key is set; `OPENCODE_GO_AA_CACHE_TTL=inf` accepts any age |

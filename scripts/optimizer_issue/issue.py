@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from html import escape
 from typing import Any
 
 from opencode_go_model_optimizer.formatters.markdown import (
@@ -31,10 +32,12 @@ from .common import (
     _ordered_tiers,
     _render_full_catalog_section,
     _render_select_json_table,
+    _select_json_table_data,
     _short_model_id,
     _site_file,
     _site_page,
     _tier_pick_id,
+    render_html_table,
     stale_banner,
 )
 
@@ -196,6 +199,110 @@ def _render_tier_explanations(
     return lines
 
 
+def _plan_label(plan: str) -> str:
+    """Human label for a plan ID."""
+    return {
+        "go": "Go",
+        "go-plus": "Go Plus",
+        "go-teams": "Go Teams",
+    }.get(plan, plan.replace("-", " ").title())
+
+
+def _plan_dom_id(plan: str) -> str:
+    """DOM-safe identifier for a plan ID."""
+    return "".join(char if char.isalnum() else "-" for char in plan).strip("-").lower() or "plan"
+
+
+def _plan_detail_items(payload: dict[str, Any]) -> list[str]:
+    """Render one plan's per-tier rationale as list items."""
+    explanations = payload.get("explanations") or {}
+    tiers = payload.get("tiers") or {}
+    fallbacks = payload.get("fallbacks") or {}
+    items: list[str] = []
+    for tier in _ordered_tiers(explanations, tiers):
+        ex = explanations.get(tier) or {}
+        model_id = _tier_pick_id(tier, explanations, tiers)
+        if model_id == "None" or "monthly_allowance" not in ex:
+            items.append(f"<li><strong>{escape(tier)}</strong>: no eligible model.</li>")
+            continue
+
+        metrics = [
+            f"{format_allowance_value(ex.get('monthly_allowance'))} allowance",
+            f"{format_cost_value(ex.get('output_cost_per_1m'))} output cost",
+            f"${ex.get('turn_cost_usd', 0.0):.4f}/turn",
+            f"{format_burn(ex.get('quota_burn_pct'), 2)} burn per 1k turns",
+        ]
+        if any(ex.get(k) is not None for k in ("aa_iq", "aa_coding", "bpe")):
+            metrics.extend(
+                [
+                    f"IQ {format_float(ex.get('aa_iq'), 1)}",
+                    f"Coding {format_float(ex.get('aa_coding'), 1)}",
+                    f"BPE {format_float(ex.get('bpe'), 3)}",
+                ]
+            )
+        next_picks = [_short_model_id(fid) for fid in (fallbacks.get(tier) or [])[1:] if fid]
+        if next_picks:
+            metrics.append("next: " + ", ".join(next_picks))
+        text = " · ".join(metrics)
+        items.append(
+            f"<li><strong>{escape(tier)}</strong> <code>{escape(model_id)}</code>"
+            f'<span class="plan-detail-metrics">{escape(text)}</span></li>'
+        )
+    return items
+
+
+def _render_plan_details_html(payload: dict[str, Any]) -> str:
+    """Render the per-tier rationale block for one plan tab."""
+    items = _plan_detail_items(payload)
+    if not items:
+        return ""
+    return '<div class="plan-detail"><h3>Why these picks</h3><ul>' + "".join(items) + "</ul></div>"
+
+
+def _render_plan_tabs(
+    plans: dict[str, dict[str, Any]], *, primary_plan: str
+) -> tuple[list[str], bool]:
+    """Render all plans as progressively enhanced tabs, returning lines and AA presence."""
+    names = list(plans)
+    active_plan = primary_plan if primary_plan in plans else names[0]
+    buttons: list[str] = []
+    panels: list[str] = []
+    saw_aa = False
+
+    for plan, payload in plans.items():
+        label = _plan_label(plan)
+        slug = _plan_dom_id(plan)
+        active = plan == active_plan
+        active_class = " is-active" if active else ""
+        buttons.append(
+            f'<button type="button" class="plan-tab{active_class}" role="tab" '
+            f'id="plan-tab-{slug}" aria-controls="plan-panel-{slug}" '
+            f'aria-selected="{str(active).lower()}" tabindex="{0 if active else -1}" '
+            f'data-plan-tab="{escape(plan)}">{escape(label)}</button>'
+        )
+
+        headers, rows, plan_aa = _select_json_table_data(payload, include_aa=True)
+        saw_aa = saw_aa or plan_aa
+        panels.append(
+            f'<section class="plan-tab-panel{active_class}" role="tabpanel" '
+            f'id="plan-panel-{slug}" aria-labelledby="plan-tab-{slug}" '
+            f'data-plan-panel="{escape(plan)}" tabindex="0">'
+            f"{render_html_table(headers, rows)}"
+            f"{_render_plan_details_html(payload)}"
+            "</section>"
+        )
+
+    lines = [
+        '<div class="plan-tabs" data-plan-tabs>',
+        '<div class="plan-tab-list" role="tablist" aria-label="OpenCode plan">',
+        *buttons,
+        "</div>",
+        *panels,
+        "</div>",
+    ]
+    return lines, saw_aa
+
+
 def _published_artifacts_section(site_base: str) -> list[str]:
     """Build the single-method list of every artifact published on Pages."""
     plan_links = " | ".join(
@@ -208,7 +315,10 @@ def _published_artifacts_section(site_base: str) -> list[str]:
             f"[Open page]({_site_page(site_base, 'analysis')})",
         ],
         ["Complete data index & all-models table", f"[Open page]({_site_page(site_base, 'data')})"],
-        ["Consumer selection JSON", f"[select.json]({_site_file(site_base, 'select.json')})"],
+        [
+            "Consumer selection JSON (all plans)",
+            f"[select.json]({_site_file(site_base, 'select.json')})",
+        ],
         ["Ranked catalog (all models)", f"[rank.json]({_site_file(site_base, 'rank.json')})"],
         [
             "Status of every catalogue model",
@@ -251,6 +361,7 @@ def render_issue_markdown(
     site_url: str | None = None,
     snapshot_payload: dict[str, Any] | None = None,
     pareto_status: str | int | None = None,
+    plan_tabs: bool = False,
 ) -> str:
     """Render the Actions summary and Docsify README for the Pareto-only pipeline."""
     site_base = _normalize_site_url(site_url)
@@ -286,11 +397,16 @@ def render_issue_markdown(
 
     explanations = select_payload.get("explanations") or {}
     tiers = select_payload.get("tiers") or {}
-    ordered = _ordered_tiers(explanations, tiers)
-    table, saw_aa = _render_select_json_table(select_payload, include_aa=True)
-    lines.extend(["", "### Tier Selections", "", *table])
-    lines.extend(_render_visual_tier_summary(plan, ordered, explanations, tiers))
-    lines.extend(_render_tier_explanations(ordered, explanations, tiers))
+    plans = select_payload.get("plans") or {}
+    if plan_tabs and len(plans) > 1:
+        tab_lines, saw_aa = _render_plan_tabs(plans, primary_plan=plan)
+        lines.extend(["", "### Tier Selections", "", *tab_lines])
+    else:
+        ordered = _ordered_tiers(explanations, tiers)
+        table, saw_aa = _render_select_json_table(select_payload, include_aa=True)
+        lines.extend(["", "### Tier Selections", "", *table])
+        lines.extend(_render_visual_tier_summary(plan, ordered, explanations, tiers))
+        lines.extend(_render_tier_explanations(ordered, explanations, tiers))
     lines.extend(_format_settings_lines(select_payload))
 
     if rank_models:

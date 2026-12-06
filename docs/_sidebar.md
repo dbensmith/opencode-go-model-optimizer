@@ -18,7 +18,7 @@
     - [Architecture](/explanation/architecture.md)
   - [Contributing](/CONTRIBUTING.md)
 - **Data outputs (JSON)**
-  - [Consumer selection](/select.json ':ignore')
+  - [Consumer selection (all plans)](/select.json ':ignore')
   - [Ranked catalogue](/rank.json ':ignore')
   - [Status of every model](/models.json ':ignore')
   - [Go top-3](/plans/go.json ':ignore')
