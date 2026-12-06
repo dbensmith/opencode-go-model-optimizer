@@ -896,6 +896,114 @@ body > .progress {
 }
 
 /* --------------------------------------------------------------------------
+   Plan tabs
+   -------------------------------------------------------------------------- */
+
+.plan-tabs {
+  margin: 1.4rem 0 2rem;
+}
+
+.plan-tab-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  padding-bottom: 0.55rem;
+  border-bottom: 1px solid var(--line-strong);
+}
+
+.plan-tab {
+  appearance: none;
+  border: 1px solid transparent;
+  border-radius: var(--radius) var(--radius) 0 0;
+  background: transparent;
+  color: var(--muted-strong);
+  cursor: pointer;
+  font-family: var(--font-sans);
+  font-size: 0.86rem;
+  font-weight: 650;
+  line-height: 1.2;
+  padding: 0.55rem 0.9rem;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease,
+    border-color 120ms ease;
+}
+
+.plan-tab:hover {
+  background: var(--brand-soft);
+  color: var(--brand-strong);
+}
+
+.plan-tab.is-active {
+  border-color: var(--line-strong);
+  border-bottom-color: var(--paper);
+  background: var(--brand-soft);
+  color: var(--brand-strong);
+}
+
+.plan-tab:focus-visible {
+  outline-offset: 2px;
+}
+
+.plan-tab-panel {
+  padding-top: 1.15rem;
+}
+
+/* Progressive enhancement: before JS runs, every panel stays visible. */
+.plan-tabs[data-enhanced="1"] .plan-tab-panel {
+  display: none;
+}
+
+.plan-tabs[data-enhanced="1"] .plan-tab-panel.is-active {
+  display: block;
+}
+
+.plan-detail {
+  margin-top: 1rem;
+  border-left: 3px solid var(--brand);
+  border-radius: 0 var(--radius) var(--radius) 0;
+  background: var(--surface-raised);
+  padding: 0.9rem 1rem;
+}
+
+.plan-detail h3 {
+  margin: 0 0 0.5rem;
+  font-size: 0.92rem;
+}
+
+.plan-detail ul {
+  margin: 0;
+  padding-left: 1.15rem;
+}
+
+.plan-detail li {
+  margin: 0.35rem 0;
+}
+
+.plan-detail code {
+  font-size: 0.8rem;
+}
+
+.plan-detail-metrics {
+  display: block;
+  color: var(--muted);
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
+@media (max-width: 600px) {
+  .plan-tab-list {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
+
+  .plan-tab {
+    flex: 0 0 auto;
+  }
+}
+
+/* --------------------------------------------------------------------------
    Callouts, charts, diagrams
    -------------------------------------------------------------------------- */
 

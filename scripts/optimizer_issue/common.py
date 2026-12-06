@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+from html import escape
 from pathlib import Path
 from typing import Any
 
@@ -98,10 +99,10 @@ def _ordered_tiers(explanations: dict[str, Any], tiers: dict[str, Any]) -> list[
     return ordered
 
 
-def _render_select_json_table(
+def _select_json_table_data(
     payload: dict[str, Any], *, include_aa: bool
-) -> tuple[list[str], bool]:
-    """Render a select JSON payload's tier choices, returning lines and AA metric presence."""
+) -> tuple[list[str], list[list[str]], bool]:
+    """Return headers, raw cells and AA presence for a select JSON payload."""
     explanations = payload.get("explanations") or {}
     tiers = payload.get("tiers") or {}
     headers = ["Tier", "Model ID", "Allowance", "Output Cost", "Context"]
@@ -118,8 +119,8 @@ def _render_select_json_table(
             saw_aa = True
         turn_cost = ex.get("turn_cost_usd")
         row = [
-            f"**{tier}**",
-            f"`{model_id}`",
+            tier,
+            model_id,
             format_allowance_value(ex.get("monthly_allowance")),
             format_cost_value(ex.get("output_cost_per_1m")),
             format_int(ex.get("context")),
@@ -142,7 +143,25 @@ def _render_select_json_table(
             ]
         )
         rows.append(row)
-    return render_markdown_table(headers, rows), saw_aa
+    return headers, rows, saw_aa
+
+
+def _render_select_json_table(
+    payload: dict[str, Any], *, include_aa: bool
+) -> tuple[list[str], bool]:
+    """Render a select JSON payload's tier choices, returning lines and AA metric presence."""
+    headers, rows, saw_aa = _select_json_table_data(payload, include_aa=include_aa)
+    markdown_rows = [[f"**{row[0]}**", f"`{row[1]}`", *row[2:]] for row in rows]
+    return render_markdown_table(headers, markdown_rows), saw_aa
+
+
+def render_html_table(headers: list[str], rows: list[list[str]]) -> str:
+    """Render a plain HTML table with escaped cells."""
+    head = "".join(f"<th>{escape(str(cell))}</th>" for cell in headers)
+    body = "".join(
+        "<tr>" + "".join(f"<td>{escape(str(cell))}</td>" for cell in row) + "</tr>" for row in rows
+    )
+    return f"<table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>"
 
 
 def _format_settings_lines(

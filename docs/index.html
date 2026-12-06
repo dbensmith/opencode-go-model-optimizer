@@ -376,6 +376,76 @@
         });
       }
 
+      function enhancePlanTabs(article) {
+        article.querySelectorAll('[data-plan-tabs]').forEach(function (tabs) {
+          if (tabs.dataset.enhanced === '1') return;
+          var buttons = Array.prototype.slice.call(
+            tabs.querySelectorAll('[data-plan-tab]')
+          );
+          var panels = Array.prototype.slice.call(
+            tabs.querySelectorAll('[data-plan-panel]')
+          );
+          if (!buttons.length || !panels.length) return;
+          tabs.dataset.enhanced = '1';
+
+          function activate(plan, focus) {
+            buttons.forEach(function (button) {
+              var active = button.dataset.planTab === plan;
+              button.classList.toggle('is-active', active);
+              button.setAttribute('aria-selected', String(active));
+              button.tabIndex = active ? 0 : -1;
+              if (active && focus) button.focus();
+            });
+            panels.forEach(function (panel) {
+              panel.classList.toggle('is-active', panel.dataset.planPanel === plan);
+            });
+            try {
+              window.sessionStorage.setItem('ocgo-plan-tab', plan);
+            } catch (ignore) {
+              /* Storage can be unavailable in private or embedded contexts. */
+            }
+          }
+
+          buttons.forEach(function (button) {
+            button.addEventListener('click', function () {
+              activate(button.dataset.planTab);
+            });
+            button.addEventListener('keydown', function (event) {
+              var index = buttons.indexOf(button);
+              var next;
+              if (event.key === 'ArrowRight') {
+                next = (index + 1) % buttons.length;
+              } else if (event.key === 'ArrowLeft') {
+                next = (index - 1 + buttons.length) % buttons.length;
+              } else if (event.key === 'Home') {
+                next = 0;
+              } else if (event.key === 'End') {
+                next = buttons.length - 1;
+              } else {
+                return;
+              }
+              event.preventDefault();
+              activate(buttons[next].dataset.planTab, true);
+            });
+          });
+
+          var initial = buttons.filter(function (button) {
+            return button.classList.contains('is-active');
+          })[0] || buttons[0];
+          try {
+            var saved = window.sessionStorage.getItem('ocgo-plan-tab');
+            if (saved && buttons.some(function (button) { return button.dataset.planTab === saved; })) {
+              initial = buttons.filter(function (button) {
+                return button.dataset.planTab === saved;
+              })[0];
+            }
+          } catch (ignore) {
+            /* Keep the server-rendered primary tab. */
+          }
+          activate(initial.dataset.planTab);
+        });
+      }
+
       window.$docsify = {
         name: 'OpenCode Go Optimizer',
         nameLink: '#/',
@@ -417,6 +487,7 @@
                 promoteFirstHeading(article);
                 enhanceMetadataLinks(article);
                 enhanceTables(article);
+                enhancePlanTabs(article);
               }
               enhanceChrome();
               sidebarTagline();

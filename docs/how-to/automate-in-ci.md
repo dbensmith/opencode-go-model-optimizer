@@ -11,6 +11,7 @@ The CLI is designed to run in a scheduled job or a release workflow without a wr
     AA_API_KEY: ${{ secrets.AA_API_KEY }}
   run: |
     opencode-go-model-optimizer select \
+      --plan go \
       --format github-output \
       >> "$GITHUB_OUTPUT"
 ```
@@ -26,6 +27,9 @@ The step exposes:
 | `opencode_fetched_at` | When the catalogue and docs were fetched |
 | `intelligence_fetched_at` | When the AA data was fetched |
 
+Omit `--plan` to publish every plan instead; the keys become `<plan>_<tier>`,
+`<plan>_<tier>_name` and `<plan>_<tier>_fallbacks`, plus a `plans` list.
+
 Use an output in a later step:
 
 ```yaml
@@ -36,7 +40,7 @@ Use an output in a later step:
 ## Load tiers into a shell
 
 ```bash
-eval "$(opencode-go-model-optimizer select --format env)"
+eval "$(opencode-go-model-optimizer select --plan go --format env)"
 echo "$OPENCODE_MODEL_HEAVY"
 echo "$OPENCODE_MODEL_HEAVY_NAME"
 ```
@@ -135,6 +139,7 @@ jobs:
           AA_API_KEY: ${{ secrets.AA_API_KEY }}
         run: |
           uvx opencode-go-model-optimizer select \
+            --plan go \
             --top-n 3 \
             --format github-output \
             >> "$GITHUB_OUTPUT"

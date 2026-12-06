@@ -66,18 +66,21 @@ def render_data_markdown(
     artifact_rows = [
         [
             "[select.json](select.json ':ignore')",
-            "Consumer `select --format json --explain --top-n 3` payload",
+            "All-plan consumer payload (`plans` map, each with picks, names, fallbacks and explanations)",
         ],
         ["[rank.json](rank.json ':ignore')", "Every model ranked by Pareto efficiency"],
         ["[models.json](models.json ':ignore')", "Status and AA ranking of every catalogue model"],
-        ["[plans/go.json](plans/go.json ':ignore')", "`go` plan top-3 choices per tier"],
+        [
+            "[plans/go.json](plans/go.json ':ignore')",
+            "`go` alias: top-3 choices per tier",
+        ],
         [
             "[plans/go-plus.json](plans/go-plus.json ':ignore')",
-            "`go-plus` plan top-3 choices per tier",
+            "`go-plus` alias: top-3 choices per tier",
         ],
         [
             "[plans/go-teams.json](plans/go-teams.json ':ignore')",
-            "`go-teams` plan top-3 choices per tier",
+            "`go-teams` alias: top-3 choices per tier",
         ],
         ["[table.txt](table.txt ':ignore')", "Human-readable ASCII table output"],
         [

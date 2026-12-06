@@ -95,7 +95,21 @@ def _parse_at(value: str) -> datetime:
         raise argparse.ArgumentTypeError(f"--at must be an ISO 8601 time, got {value!r}") from exc
 
 
+def _add_plan_option(
+    parser: argparse.ArgumentParser, *, default: str | None, help_text: str
+) -> None:
+    """Add the shared --plan option with a command-specific default."""
+    parser.add_argument(
+        "--plan",
+        choices=list(PLANS),
+        default=default,
+        help=help_text,
+    )
+
+
 def _build_parent_parsers() -> tuple[
+    argparse.ArgumentParser,
+    argparse.ArgumentParser,
     argparse.ArgumentParser,
     argparse.ArgumentParser,
     argparse.ArgumentParser,
@@ -103,13 +117,17 @@ def _build_parent_parsers() -> tuple[
 ]:
     """Build shared help-less parent parsers for CLI subcommands."""
     plan = argparse.ArgumentParser(add_help=False)
-    plan.add_argument(
-        "--plan",
-        choices=list(PLANS),
-        default="go",
-        help="OpenCode plan tier (default: go)",
+    _add_plan_option(plan, default="go", help_text="OpenCode plan tier (default: go)")
+
+    select_plan = argparse.ArgumentParser(add_help=False)
+    _add_plan_option(
+        select_plan,
+        default=None,
+        help_text="OpenCode plan tier (default: all plans)",
     )
-    plan.add_argument(
+
+    aa = argparse.ArgumentParser(add_help=False)
+    aa.add_argument(
         "--aa-cache-ttl",
         type=int,
         default=None,
@@ -239,7 +257,7 @@ def _build_parent_parsers() -> tuple[
         help="Only allow zero-data-retention models (unknown fails)",
     )
 
-    return plan, ranking, price, filt
+    return plan, select_plan, aa, ranking, price, filt
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -253,12 +271,19 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--version", action="version", version=f"{PROG} {package_version()}")
     subparsers = parser.add_subparsers(dest="command", help="Available commands")
 
-    plan_parent, ranking_parent, price_parent, filter_parent = _build_parent_parsers()
+    (
+        plan_parent,
+        select_plan_parent,
+        aa_parent,
+        ranking_parent,
+        price_parent,
+        filter_parent,
+    ) = _build_parent_parsers()
 
     select_parser = subparsers.add_parser(
         "select",
         help="Select optimal models across capability tiers",
-        parents=[plan_parent, ranking_parent, price_parent, filter_parent],
+        parents=[select_plan_parent, aa_parent, ranking_parent, price_parent, filter_parent],
     )
     select_parser.add_argument(
         "--format",
@@ -293,7 +318,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     rank_parser = subparsers.add_parser(
         "rank",
         help="Rank all active models in the catalog",
-        parents=[plan_parent, ranking_parent, price_parent, filter_parent],
+        parents=[plan_parent, aa_parent, ranking_parent, price_parent, filter_parent],
     )
     rank_parser.add_argument(
         "--format",
@@ -305,7 +330,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     diff_parser = subparsers.add_parser(
         "diff",
         help="Diff catalog, pricing, and tier assignments between snapshots",
-        parents=[plan_parent, ranking_parent],
+        parents=[plan_parent, aa_parent, ranking_parent],
     )
     diff_parser.add_argument(
         "--old",
@@ -331,7 +356,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
 
     fetch_parser = subparsers.add_parser(
-        "fetch", help="Fetch and save snapshot data", parents=[plan_parent]
+        "fetch", help="Fetch and save snapshot data", parents=[plan_parent, aa_parent]
     )
     fetch_parser.add_argument(
         "--out",

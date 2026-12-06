@@ -316,6 +316,9 @@ def test_cli_list_basis_reproduces_unadjusted_output(tmp_path, capsys):
         out = json.loads(_run(capsys, "select", "--snapshot", path, "--explain", *common, *extra))
         for key in ("generated_at", "opencode_fetched_at", "intelligence_fetched_at"):
             out.pop(key)
+            for plan in out.get("plans", {}).values():
+                plan.pop(key, None)
+                plan.pop("settings", None)
         out.pop("snapshot")
         out.pop("settings", None)
         return out

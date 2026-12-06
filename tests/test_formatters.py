@@ -24,11 +24,17 @@ from opencode_go_model_optimizer.formatters.markdown import (
 from opencode_go_model_optimizer.formatters.rank import format_rank_json, format_rank_table
 from opencode_go_model_optimizer.formatters.select import (
     explain_tiers,
+    format_select_all_compact,
+    format_select_all_env,
+    format_select_all_github_output,
+    format_select_all_json,
+    format_select_all_table,
     format_select_compact,
     format_select_env,
     format_select_github_output,
     format_select_json,
     format_select_table,
+    select_json_payload,
     settings_payload,
     tier_display_names,
 )
@@ -106,6 +112,72 @@ def test_format_select_json_excluded_is_additive():
     )
     assert data["excluded"] == excluded
     assert "excluded" not in json.loads(format_select_json(tiers, **_select_blocks(tiers)))
+
+
+def test_format_select_all_json_collection():
+    stamps = {
+        "generated_at": "2026-11-10T00:00:02Z",
+        "opencode_fetched_at": "2026-11-10T00:00:00Z",
+        "intelligence_fetched_at": "2026-11-09T23:00:00Z",
+    }
+    plans = {
+        plan: select_json_payload(
+            {"heavy": f"opencode-go/{plan}-heavy"},
+            plan=plan,
+            provenance=stamps,
+            names={"heavy": f"{plan} heavy"},
+            snapshot_info={"source": "file"},
+            settings={},
+        )
+        for plan in ("go", "go-plus", "go-teams")
+    }
+    data = json.loads(format_select_all_json(plans, primary_plan="go-plus"))
+    assert data["schema_version"] == 1
+    assert list(data["plans"]) == ["go", "go-plus", "go-teams"]
+    assert data["plan"] == "go-plus"
+    assert data["tiers"] == {"heavy": "opencode-go/go-plus-heavy"}
+    assert data["plans"]["go-teams"]["plan"] == "go-teams"
+    assert {key: data[key] for key in stamps} == stamps
+
+
+def test_format_select_all_compact_and_env():
+    tiers = {
+        "go": {"heavy": "opencode-go/alpha", "balanced": "", "free": "opencode-go/free"},
+        "go-plus": {"heavy": "opencode-go/beta", "balanced": "", "free": "opencode-go/free"},
+    }
+    names = {"go": {"heavy": "Alpha"}, "go-plus": {"heavy": "Beta"}}
+    compact = format_select_all_compact(tiers, names=names)
+    assert compact.splitlines() == [
+        "go heavy opencode-go/alpha Alpha",
+        "go free opencode-go/free",
+        "go-plus heavy opencode-go/beta Beta",
+        "go-plus free opencode-go/free",
+    ]
+
+    env = format_select_all_env(tiers, names=names)
+    assert 'OPENCODE_MODEL_PLANS="go,go-plus"' in env
+    assert 'OPENCODE_MODEL_GO_HEAVY="opencode-go/alpha"' in env
+    assert 'OPENCODE_MODEL_GO_PLUS_HEAVY_NAME="Beta"' in env
+
+    github = format_select_all_github_output(tiers, names=names)
+    assert "plans=go,go-plus" in github
+    assert "go_heavy=opencode-go/alpha" in github
+    assert "go_plus_heavy_name=Beta" in github
+
+
+def test_format_select_all_table_has_plan_column():
+    m_go = make_model("alpha", name="Alpha", monthly_allowance=10.0)
+    m_plus = make_model("alpha", name="Alpha", monthly_allowance=100.0)
+    plans = {
+        "go": ({"heavy": "opencode-go/alpha"}, [m_go]),
+        "go-plus": ({"heavy": "opencode-go/alpha"}, [m_plus]),
+    }
+    table = format_select_all_table(plans)
+    assert "| Plan" in table
+    assert "Allowance" in table
+    assert "Allowance (go)" not in table
+    assert "$10.00" in table
+    assert "$100.00" in table
 
 
 def test_tier_display_names():

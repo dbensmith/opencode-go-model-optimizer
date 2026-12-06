@@ -68,8 +68,12 @@ def test_docsify_files_exist() -> None:
     assert "window.mermaid.run" in index_content
     assert 'name="referrer" content="strict-origin-when-cross-origin"' in index_content
     assert 'crossorigin="anonymous"' in index_content
+    assert "enhancePlanTabs" in index_content
+    assert "data-plan-tabs" in index_content
     assert "@media (prefers-color-scheme: dark)" in theme_content
     assert ".table-wrap--wide" in theme_content
+    assert ".plan-tab" in theme_content
+    assert ".plan-tab-panel" in theme_content
 
 
 def test_renovate_custom_manager_matches_cdn_urls_and_setup_uv() -> None:
@@ -304,6 +308,14 @@ def test_workflow_has_pages_and_pr_comment() -> None:
     assert '"86400"' in fetch_block
     assert "out/site/select.json" in workflow_text
     assert "--format json --explain --top-n 3" in workflow_text
+    select_block = workflow_text.split("The consumer endpoint", 1)[1].split(
+        'if [[ "$optimizer_status" -eq 0 ]]', 1
+    )[0]
+    # The published collection is the default all-plan select; per-plan files are aliases.
+    assert 'select "${snapshot_args[@]}"' in select_block
+    assert '--plan "$OPTIMIZER_PLAN"' not in select_block
+    assert "jq -e --arg p" in workflow_text
+    assert ".plans[$p]" in workflow_text
     assert "out/snapshot.json" in workflow_text
     assert "out/site/snapshot.json" in workflow_text
     assert "cp -a out/plans out/site/plans" in workflow_text
@@ -318,7 +330,8 @@ def test_workflow_has_pages_and_pr_comment() -> None:
     assert "github.ref == 'refs/heads/main'" in workflow_text
     assert "always() && github.ref" in workflow_text
     assert 'cat out/issue.md >> "$GITHUB_STEP_SUMMARY"' in workflow_text
-    assert "cp out/issue.md out/site/README.md" in workflow_text
+    assert "--readme-output out/site/README.md" in workflow_text
+    assert "cp out/issue.md out/site/README.md" not in workflow_text
     assert "cp CONTRIBUTING.md out/site/CONTRIBUTING.md" in workflow_text
     assert "cp LICENSE out/site/LICENSE.md" in workflow_text
     assert "s|](docs/|](|g" in workflow_text
@@ -349,7 +362,7 @@ def test_workflow_has_pages_and_pr_comment() -> None:
     assert "actions/deploy-pages@v5" in pages_text
     assert "Deploy to GitHub Pages" in pages_text
 
-    # Check generation of analysis.md and the single rank/plan JSON set.
+    # Check generation of analysis.md and the all-plan/rank JSON set.
     assert "out/site/analysis.md" in workflow_text
     assert "--rank-json out/rank.json" in workflow_text
     assert "--select-json out/site/select.json" in workflow_text

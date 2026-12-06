@@ -57,6 +57,10 @@ The JSON from `select`, `rank` and `diff` is a public contract. Additive fields 
 Removing or renaming a key needs owner sign-off. `select.json` is the primary published
 endpoint, alongside `rank.json`, `models.json`, `plans/*.json` and `snapshot.json`.
 
+`select.json` is a versioned collection: `plans` is keyed by plan ID and every plan value has
+the same schema. Adding a plan is additive; `plans/*.json` files are compatibility aliases
+derived from the same run so per-plan and all-plan views cannot drift.
+
 Internal flags and renderer details are not part of the contract.
 
 ## What is deliberately not here

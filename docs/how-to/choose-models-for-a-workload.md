@@ -1,7 +1,8 @@
 # Choose models for a workload
 
 The default selection assumes a general agentic mix. Use a profile or explicit overrides when
-your workload looks different.
+your workload looks different. Examples that omit `--plan` select every OpenCode plan; add
+`--plan go` (or another plan) to narrow the output.
 
 ## Start with a profile
 
@@ -126,9 +127,10 @@ opencode-go-model-optimizer select \
   --format json
 ```
 
-Read the resulting `explanations` block for each tier. A pick with low burn but much lower
-quality may be `light`; a pick with the best value above the 90% quality band is `heavy`.
-Tiers can share a model, so do not assume four distinct IDs.
+Read each plan's `explanations` block (`plans.<plan>.explanations`; the top-level copy is the
+primary plan) for each tier. A pick with low burn but much lower quality may be `light`; a pick
+with the best value above the 90% quality band is `heavy`. Tiers can share a model, so do not
+assume four distinct IDs.
 
 ## See also
 

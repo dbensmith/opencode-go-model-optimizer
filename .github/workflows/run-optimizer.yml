@@ -4,8 +4,9 @@ name: Run Optimizer
 # 02:00 ET (07:00, 15:00, 23:00 UTC in EST / UTC-5) and on demand, retrieves
 # AA_API_KEY from 1Password via a service account token, and uploads the
 # rendered Docsify site as a `docs-site` artifact. The site includes the
-# canonical consumer `select.json`, the ranked catalog, an all-models status
-# table, analysis pages, and the Actions step summary.
+# canonical all-plan consumer `select.json`, per-plan aliases, the ranked
+# catalog, an all-models status table, analysis pages, and the Actions step
+# summary.
 #
 # AA cache policy: cache keys use a fixed `aa-benchmarks-v2-` prefix plus
 # run_id/run_attempt (no hashFiles), so source edits cannot invalidate restores.
@@ -38,7 +39,7 @@ on:
   workflow_dispatch:
     inputs:
       plan:
-        description: "OpenCode plan tier"
+        description: "Primary plan for rank/free-matrix and the top-level select fields"
         required: false
         default: "go"
         type: choice
@@ -263,19 +264,21 @@ jobs:
           snapshot_args=(--snapshot out/snapshot.json)
           privacy_args=(--allow-global-region --allow-free-training)
 
-          # The consumer endpoint is the plain select output: Pareto only, top-3.
+          # The consumer endpoint is the all-plan select collection. The primary
+          # plan at the top level follows the snapshot plan, and ``plans`` holds
+          # every plan with the same per-plan schema as ``select --plan``.
           optimizer_status=0
-          uv run opencode-go-model-optimizer select --plan "$OPTIMIZER_PLAN" "${snapshot_args[@]}" \
+          uv run opencode-go-model-optimizer select "${snapshot_args[@]}" \
             --format json --explain --top-n 3 "${privacy_args[@]}" \
             > out/site/select.json 2> out/select.err || optimizer_status=$?
           if [[ "$optimizer_status" -eq 0 ]]; then
-            uv run opencode-go-model-optimizer select --plan "$OPTIMIZER_PLAN" "${snapshot_args[@]}" \
+            uv run opencode-go-model-optimizer select "${snapshot_args[@]}" \
               --format table --explain "${privacy_args[@]}" > out/table.txt 2> out/table.err || optimizer_status=$?
             uv run opencode-go-model-optimizer rank --plan "$OPTIMIZER_PLAN" "${snapshot_args[@]}" \
               --format json "${privacy_args[@]}" > out/rank.json 2> out/rank.err || optimizer_status=$?
+            # Keep the per-plan files as stable aliases derived from the same run.
             for p in go go-plus go-teams; do
-              uv run opencode-go-model-optimizer select --plan "$p" "${snapshot_args[@]}" \
-                --top-n 3 --format json --explain "${privacy_args[@]}" \
+              jq -e --arg p "$p" '.plans[$p]' out/site/select.json \
                 > "out/plans/${p}.json" 2>> out/plans.err || optimizer_status=$?
             done
           fi
@@ -328,12 +331,12 @@ jobs:
               --charts-dir out/charts \
               --analysis-output out/analysis.md \
               --data-output out/data.md \
-              --models-output out/models.json
+              --models-output out/models.json \
+              --readme-output out/site/README.md
 
             cat out/issue.md >> "$GITHUB_STEP_SUMMARY"
 
             cp -a docs/. out/site/
-            cp out/issue.md out/site/README.md
             cp out/analysis.md out/site/analysis.md
             cp out/data.md out/site/data.md
             cp README.md out/site/usage.md

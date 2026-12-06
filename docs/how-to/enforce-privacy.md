@@ -1,7 +1,7 @@
 # Enforce privacy constraints
 
 OpenCode Go privacy defaults are conservative. The optimizer applies them to every tier,
-including `free`, and to pinned models.
+including `free`, and to pinned models. Examples that omit `--plan` select every plan.
 
 ## Know the defaults
 
@@ -56,8 +56,12 @@ data is no longer acceptable.
 Inspect the selected models:
 
 ```bash
-opencode-go-model-optimizer select --explain --format json \
+opencode-go-model-optimizer select --plan go --explain --format json \
   | jq '.explanations | to_entries[] | {tier: .key, privacy: .value.privacy}'
+
+# Or audit every plan in one call
+opencode-go-model-optimizer select --explain --format json \
+  | jq '.plans | to_entries[] | {plan: .key, tiers: (.value.explanations | keys)}'
 ```
 
 Inspect every ranked model:
@@ -71,7 +75,7 @@ Inspect exclusions:
 
 ```bash
 opencode-go-model-optimizer select --explain --format json \
-  | jq '.excluded'
+  | jq '.plans | to_entries[] | {plan: .key, excluded: .value.excluded}'
 ```
 
 The privacy record contains:

@@ -93,6 +93,15 @@ def test_parse_args_select():
     assert args.explain is True
 
 
+def test_parse_args_select_plan_defaults_to_all():
+    assert parse_args(["select"]).plan is None
+    assert parse_args(["select", "--plan", "go"]).plan == "go"
+    # Other commands keep the single-plan default.
+    assert parse_args(["rank"]).plan == "go"
+    assert parse_args(["fetch"]).plan == "go"
+    assert parse_args(["diff", "--old", "old.json"]).plan == "go"
+
+
 def test_parse_args_rank():
     args = parse_args(
         [
@@ -188,7 +197,7 @@ def test_cli_select_env_and_github_output(tmp_path, capsys):
     snap_path = create_temp_snapshot(tmp_path)
 
     # --format env
-    rc = main(["select", "--format", "env", "--snapshot", str(snap_path)])
+    rc = main(["select", "--plan", "go", "--format", "env", "--snapshot", str(snap_path)])
     assert rc == 0
     env_out = capsys.readouterr().out
     assert 'OPENCODE_MODEL_HEAVY="opencode-go/alpha-max"' in env_out
@@ -197,13 +206,67 @@ def test_cli_select_env_and_github_output(tmp_path, capsys):
     assert 'OPENCODE_MODEL_FREE_NAME="Epsilon Free"' in env_out
 
     # --format github-output
-    rc = main(["select", "--format", "github-output", "--snapshot", str(snap_path)])
+    rc = main(["select", "--plan", "go", "--format", "github-output", "--snapshot", str(snap_path)])
     assert rc == 0
     gh_out = capsys.readouterr().out
     assert "heavy=opencode-go/alpha-max" in gh_out
     assert "free=opencode-go/epsilon-free" in gh_out
     assert "heavy_name=Alpha Max" in gh_out
     assert "free_name=Epsilon Free" in gh_out
+
+
+def test_cli_select_all_plans_json_by_default(tmp_path, capsys):
+    snap_path = create_temp_snapshot(tmp_path)
+    rc = main(["select", "--format", "json", "--snapshot", str(snap_path), "--top-n", "2"])
+    assert rc == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["schema_version"] == 1
+    assert data["plan"] == "go"
+    assert list(data["plans"]) == ["go", "go-plus", "go-teams"]
+    for plan, payload in data["plans"].items():
+        assert payload["plan"] == plan
+        assert set(payload["tiers"]) == {"heavy", "balanced", "light", "free"}
+        assert set(payload["fallbacks"]) == {"heavy", "balanced", "light", "free"}
+        assert "explanations" not in payload
+        assert "excluded" not in payload
+    # The top-level block mirrors the primary plan for compatibility.
+    assert data["tiers"] == data["plans"]["go"]["tiers"]
+    assert data["fallbacks"] == data["plans"]["go"]["fallbacks"]
+
+
+def test_cli_select_all_plans_uses_plan_specific_allowances(tmp_path, capsys):
+    snap_path = create_temp_snapshot(tmp_path)
+    rc = main(["select", "--format", "json", "--snapshot", str(snap_path), "--explain"])
+    assert rc == 0
+    data = json.loads(capsys.readouterr().out)
+    allowances = {
+        plan: payload["explanations"]["heavy"]["monthly_allowance"]
+        for plan, payload in data["plans"].items()
+    }
+    assert allowances == {"go": 12.0, "go-plus": 120.0, "go-teams": 24.0}
+
+
+def test_cli_select_all_plans_env_and_github_output(tmp_path, capsys):
+    snap_path = create_temp_snapshot(tmp_path)
+
+    rc = main(["select", "--format", "env", "--snapshot", str(snap_path), "--top-n", "2"])
+    assert rc == 0
+    env_out = capsys.readouterr().out
+    assert 'OPENCODE_MODEL_PLANS="go,go-plus,go-teams"' in env_out
+    assert 'OPENCODE_MODEL_GO_HEAVY="opencode-go/alpha-max"' in env_out
+    assert 'OPENCODE_MODEL_GO_PLUS_HEAVY="opencode-go/alpha-max"' in env_out
+    assert 'OPENCODE_MODEL_GO_TEAMS_HEAVY_NAME="Alpha Max"' in env_out
+    assert "OPENCODE_MODEL_GO_HEAVY_FALLBACKS=" in env_out
+    assert "OPENCODE_MODEL_GO_PLUS_HEAVY_FALLBACKS=" in env_out
+
+    rc = main(["select", "--format", "github-output", "--snapshot", str(snap_path), "--top-n", "2"])
+    assert rc == 0
+    gh_out = capsys.readouterr().out
+    assert "plans=go,go-plus,go-teams" in gh_out
+    assert "go_heavy=opencode-go/alpha-max" in gh_out
+    assert "go_plus_heavy=opencode-go/alpha-max" in gh_out
+    assert "go_teams_heavy_name=Alpha Max" in gh_out
+    assert "go_heavy_fallbacks=" in gh_out
 
 
 def test_cli_select_filters_and_overrides(tmp_path, capsys):
@@ -317,7 +380,7 @@ def test_cli_select_plan_switch(tmp_path):
 
 def test_cli_select_compact(tmp_path, capsys):
     snap_path = create_temp_snapshot(tmp_path)
-    rc = main(["select", "--format", "compact", "--snapshot", str(snap_path)])
+    rc = main(["select", "--plan", "go", "--format", "compact", "--snapshot", str(snap_path)])
     assert rc == 0
     captured = capsys.readouterr()
     lines = captured.out.strip().splitlines()
@@ -325,6 +388,14 @@ def test_cli_select_compact(tmp_path, capsys):
     assert "balanced opencode-go/beta-pro Beta Pro" in lines
     assert "light opencode-go/beta-flash Beta Flash 1101" in lines
     assert "free opencode-go/epsilon-free Epsilon Free" in lines
+
+    # The default (all plans) prefixes each line with its plan.
+    rc = main(["select", "--format", "compact", "--snapshot", str(snap_path)])
+    assert rc == 0
+    lines = capsys.readouterr().out.strip().splitlines()
+    assert "go heavy opencode-go/alpha-max Alpha Max" in lines
+    assert "go-plus heavy opencode-go/alpha-max Alpha Max" in lines
+    assert "go-teams free opencode-go/epsilon-free Epsilon Free" in lines
 
 
 def test_cli_select_profile_and_explain(tmp_path, capsys):
@@ -658,6 +729,8 @@ def test_cli_top_n_and_output_guardrails(tmp_path, capsys):
     rc = main(
         [
             "select",
+            "--plan",
+            "go",
             "--format",
             "json",
             "--snapshot",
@@ -675,6 +748,8 @@ def test_cli_top_n_and_output_guardrails(tmp_path, capsys):
     rc_env = main(
         [
             "select",
+            "--plan",
+            "go",
             "--format",
             "env",
             "--snapshot",
@@ -691,6 +766,8 @@ def test_cli_top_n_and_output_guardrails(tmp_path, capsys):
     rc_gh = main(
         [
             "select",
+            "--plan",
+            "go",
             "--format",
             "github-output",
             "--snapshot",
@@ -1129,16 +1206,21 @@ def test_invalid_cache_ttl_env_warns_once(tmp_path, monkeypatch, capsys):
     assert capsys.readouterr().err.count("invalid OPENCODE_GO_CACHE_TTL") == 1
 
 
-def test_select_evaluates_pareto_once(tmp_path, monkeypatch, capsys):
+def test_select_evaluates_pareto_once_per_plan(tmp_path, monkeypatch, capsys):
     from opencode_go_model_optimizer.engine import tiers
 
     calls = []
     real = tiers.evaluate_pareto
     monkeypatch.setattr(tiers, "evaluate_pareto", lambda *a, **k: calls.append(1) or real(*a, **k))
     snap_path = create_temp_snapshot(tmp_path)
-    assert main(["select", "--snapshot", str(snap_path), "--top-n", "3"]) == 0
+    assert main(["select", "--plan", "go", "--snapshot", str(snap_path), "--top-n", "3"]) == 0
     capsys.readouterr()
     assert len(calls) == 1
+
+    calls.clear()
+    assert main(["select", "--snapshot", str(snap_path), "--top-n", "3"]) == 0
+    capsys.readouterr()
+    assert len(calls) == 3
 
 
 def test_write_output_is_atomic(tmp_path, monkeypatch):
@@ -1215,7 +1297,7 @@ def test_snapshot_source_tracking(tmp_path):
 def test_select_json_snapshot_provenance(tmp_path, capsys):
     snap_path = create_temp_snapshot(tmp_path)
     snap = load_snapshot(snap_path)
-    assert main(["select", "--snapshot", str(snap_path), "--format", "json"]) == 0
+    assert main(["select", "--plan", "go", "--snapshot", str(snap_path), "--format", "json"]) == 0
     data = json.loads(capsys.readouterr().out)
     assert list(data) == [
         "plan",
@@ -1264,7 +1346,7 @@ def test_select_strict_empty_tier(tmp_path, capsys):
     )
     path = tmp_path / "one.json"
     save_snapshot(snap, path)
-    args = ["select", "--snapshot", str(path), "--format", "compact"]
+    args = ["select", "--plan", "go", "--snapshot", str(path), "--format", "compact"]
     assert main(args) == 0
     capsys.readouterr()
     assert main([*args, "--strict"]) == 3
@@ -1272,6 +1354,11 @@ def test_select_strict_empty_tier(tmp_path, capsys):
     assert (
         "opencode-go-model-optimizer: error: no model available for tier(s): free"
     ) in captured.err
+
+    # The default all-plan run names the plan in strict-mode errors.
+    assert main(["select", "--snapshot", str(path), "--format", "compact", "--strict"]) == 3
+    captured = capsys.readouterr()
+    assert "go:free, go-plus:free, go-teams:free" in captured.err
 
 
 def test_parse_at_utc_normalization_and_validation():
