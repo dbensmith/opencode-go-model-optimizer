@@ -332,6 +332,15 @@ def test_workflow_has_pages_and_pr_comment() -> None:
     assert 'cat out/issue.md >> "$GITHUB_STEP_SUMMARY"' in workflow_text
     assert "--readme-output out/site/README.md" in workflow_text
     assert "cp out/issue.md out/site/README.md" not in workflow_text
+    # docs/ is copied first, then the generated tabbed README overwrites its README.md.
+    assert workflow_text.index("cp -a docs/. out/site/") < workflow_text.index(
+        "uv run python scripts/render_optimizer_issue.py"
+    )
+    assert workflow_text.index("--readme-output out/site/README.md") > workflow_text.index(
+        "cp -a docs/. out/site/"
+    )
+    assert "Generated site README is missing per-plan tabs" in workflow_text
+    assert "select.json is missing one or more plans" in workflow_text
     assert "cp CONTRIBUTING.md out/site/CONTRIBUTING.md" in workflow_text
     assert "cp LICENSE out/site/LICENSE.md" in workflow_text
     assert "s|](docs/|](|g" in workflow_text
