@@ -218,6 +218,8 @@ def test_render_issue_accepts_all_plan_collection() -> None:
     assert 'data-plan-tab="go-plus"' in tabbed
     assert 'data-plan-tab="go-teams"' in tabbed
     assert 'id="plan-panel-go-teams"' in tabbed
+    assert 'class="plan-panel-title"' in tabbed
+    assert "<td><code>opencode-go/model-a</code></td>" in tabbed
     assert "Why these picks" in tabbed
     assert "### Update Explanation" not in tabbed
 

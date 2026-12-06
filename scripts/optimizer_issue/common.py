@@ -155,13 +155,24 @@ def _render_select_json_table(
     return render_markdown_table(headers, markdown_rows), saw_aa
 
 
-def render_html_table(headers: list[str], rows: list[list[str]]) -> str:
-    """Render a plain HTML table with escaped cells."""
+def render_html_table(
+    headers: list[str],
+    rows: list[list[str]],
+    *,
+    code_columns: tuple[int, ...] = (),
+) -> str:
+    """Render a plain HTML table with escaped cells and optional <code> columns."""
     head = "".join(f"<th>{escape(str(cell))}</th>" for cell in headers)
-    body = "".join(
-        "<tr>" + "".join(f"<td>{escape(str(cell))}</td>" for cell in row) + "</tr>" for row in rows
-    )
-    return f"<table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>"
+    body_rows: list[str] = []
+    for row in rows:
+        cells: list[str] = []
+        for index, cell in enumerate(row):
+            text = escape(str(cell))
+            cells.append(
+                f"<td><code>{text}</code></td>" if index in code_columns else f"<td>{text}</td>"
+            )
+        body_rows.append("<tr>" + "".join(cells) + "</tr>")
+    return f"<table><thead><tr>{head}</tr></thead><tbody>{''.join(body_rows)}</tbody></table>"
 
 
 def _format_settings_lines(

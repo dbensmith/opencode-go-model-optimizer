@@ -281,6 +281,11 @@ jobs:
               jq -e --arg p "$p" '.plans[$p]' out/site/select.json \
                 > "out/plans/${p}.json" 2>> out/plans.err || optimizer_status=$?
             done
+            if ! jq -e '.plans | has("go") and has("go-plus") and has("go-teams")' \
+              out/site/select.json >/dev/null; then
+              echo "::error::select.json is missing one or more plans."
+              optimizer_status=1
+            fi
           fi
 
           {
@@ -315,6 +320,9 @@ jobs:
           jq . <<< "$free_matrix" > out/free-matrix.json
 
           if [[ "$optimizer_status" -eq 0 ]]; then
+            # Stage the Docsify shell first: the generated tabbed README must
+            # overwrite docs/README.md rather than be overwritten by this copy.
+            cp -a docs/. out/site/
             run_url="${GITHUB_SERVER_URL}/${GH_REPO}/actions/runs/${GITHUB_RUN_ID}"
             uv run python scripts/render_optimizer_issue.py \
               --select-json out/site/select.json \
@@ -334,9 +342,13 @@ jobs:
               --models-output out/models.json \
               --readme-output out/site/README.md
 
+            if ! grep -q 'data-plan-tabs' out/site/README.md; then
+              echo "::error::Generated site README is missing per-plan tabs."
+              optimizer_status=1
+            fi
+
             cat out/issue.md >> "$GITHUB_STEP_SUMMARY"
 
-            cp -a docs/. out/site/
             cp out/analysis.md out/site/analysis.md
             cp out/data.md out/site/data.md
             cp README.md out/site/usage.md
@@ -367,7 +379,7 @@ jobs:
       # (deploy-pages querying the artifact API ~300 ms after upload finalized,
       # run 45897155638) out of this workflow entirely.
       - name: Upload Docsify site artifact
-        if: always() && hashFiles('out/site/README.md') != ''
+        if: always() && steps.optimizer.outputs.optimizer_status == '0' && hashFiles('out/site/README.md') != ''
         uses: actions/upload-artifact@v7
         with:
           name: docs-site

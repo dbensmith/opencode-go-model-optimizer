@@ -15,7 +15,7 @@
   - **Explanation**
     - [How tiers are chosen](/explanation/tier-selection.md)
     - [Data sources & caching](/explanation/data-sources.md)
-    - [Architecture](/explanation/architecture.md)
+    - [Architecture & publishing](/explanation/architecture.md)
   - [Contributing](/CONTRIBUTING.md)
 - **Data outputs (JSON)**
   - [Consumer selection (all plans)](/select.json ':ignore')
