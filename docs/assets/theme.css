@@ -949,6 +949,11 @@ body > .progress {
   padding-top: 1.15rem;
 }
 
+.plan-panel-title {
+  margin: 0 0 0.65rem;
+  font-size: 0.95rem;
+}
+
 /* Progressive enhancement: before JS runs, every panel stays visible. */
 .plan-tabs[data-enhanced="1"] .plan-tab-panel {
   display: none;
@@ -956,6 +961,10 @@ body > .progress {
 
 .plan-tabs[data-enhanced="1"] .plan-tab-panel.is-active {
   display: block;
+}
+
+.plan-tabs[data-enhanced="1"] .plan-panel-title {
+  display: none;
 }
 
 .plan-detail {

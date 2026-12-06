@@ -379,7 +379,7 @@ jobs:
       # (deploy-pages querying the artifact API ~300 ms after upload finalized,
       # run 45897155638) out of this workflow entirely.
       - name: Upload Docsify site artifact
-        if: always() && hashFiles('out/site/README.md') != ''
+        if: always() && steps.optimizer.outputs.optimizer_status == '0' && hashFiles('out/site/README.md') != ''
         uses: actions/upload-artifact@v7
         with:
           name: docs-site

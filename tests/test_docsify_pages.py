@@ -42,6 +42,9 @@ def test_docsify_files_exist() -> None:
     sidebar_content = (docs_dir / "_sidebar.md").read_text(encoding="utf-8")
     data_content = (docs_dir / "data.md").read_text(encoding="utf-8")
     readme_content = (docs_dir / "README.md").read_text(encoding="utf-8")
+    architecture_content = (docs_dir / "explanation" / "architecture.md").read_text(
+        encoding="utf-8"
+    )
     theme_content = (assets_dir / "theme.css").read_text(encoding="utf-8")
     assert "window.$docsify" in index_content
     assert "name: 'OpenCode Go Optimizer'" in index_content
@@ -52,6 +55,9 @@ def test_docsify_files_exist() -> None:
     assert "{{REPO_URL}}" in sidebar_content
     assert not re.search(r"\{\{ISSUES_[A-Z_]+\}\}", index_content + sidebar_content + data_content)
     assert "GitHub Issue" not in readme_content
+    assert "run-optimizer.yml" not in readme_content
+    assert "Publishing pipeline" in architecture_content
+    assert "Scheduled CI (run-optimizer.yml)" in architecture_content
     assert "select.json" in sidebar_content
     assert "loadSidebar: true" in index_content
     assert "relativePath: true" in index_content
@@ -69,11 +75,13 @@ def test_docsify_files_exist() -> None:
     assert 'name="referrer" content="strict-origin-when-cross-origin"' in index_content
     assert 'crossorigin="anonymous"' in index_content
     assert "enhancePlanTabs" in index_content
+    assert "updateTableFades" in index_content
     assert "data-plan-tabs" in index_content
     assert "@media (prefers-color-scheme: dark)" in theme_content
     assert ".table-wrap--wide" in theme_content
     assert ".plan-tab" in theme_content
     assert ".plan-tab-panel" in theme_content
+    assert ".plan-panel-title" in theme_content
 
 
 def test_renovate_custom_manager_matches_cdn_urls_and_setup_uv() -> None:
@@ -344,6 +352,7 @@ def test_workflow_has_pages_and_pr_comment() -> None:
     assert "cp CONTRIBUTING.md out/site/CONTRIBUTING.md" in workflow_text
     assert "cp LICENSE out/site/LICENSE.md" in workflow_text
     assert "s|](docs/|](|g" in workflow_text
+    assert "steps.optimizer.outputs.optimizer_status == '0'" in workflow_text
     assert workflow_text.index("Upload Docsify site artifact") < workflow_text.index(
         "Fail if the optimizer failed"
     )

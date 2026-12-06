@@ -1032,10 +1032,12 @@ def test_prefer_unknown_model_warns(tmp_path, capsys):
     rc = main(["select", "--snapshot", str(snap_path), "--prefer", "heavy=does-not-exist"])
     assert rc == 0
     cap = capsys.readouterr()
-    assert (
+    message = (
         "opencode-go-model-optimizer: warning: preferred model 'does-not-exist' "
         "for tier 'heavy' not found; ignoring"
-    ) in cap.err
+    )
+    assert message in cap.err
+    assert cap.err.count(message) == 1
     json.loads(cap.out)
 
 

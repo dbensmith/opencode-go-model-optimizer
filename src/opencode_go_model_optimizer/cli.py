@@ -275,28 +275,39 @@ def _criteria_from_args(args: argparse.Namespace) -> SelectionCriteria:
     )
 
 
-def _warn_unmatched_preferred(
+def _preferred_issues(
     models: list[NormalizedModel],
     selection: TierSelection,
     criteria: SelectionCriteria,
-) -> None:
-    """Emit stderr warnings for --prefer overrides that did not match an eligible model."""
+) -> list[tuple[str, str, str]]:
+    """Return (tier, model_id, reason) for --prefer overrides that did not match."""
     if not criteria.preferred_tiers:
-        return
+        return []
     candidate_ids = {
         ref for m in selection.models if m.status == "active" for ref in (m.id, m.full_id)
     }
     privacy_excluded = {
         ref for m in models if not passes_privacy(m, criteria) for ref in (m.id, m.full_id)
     }
+    issues: list[tuple[str, str, str]] = []
     for tier, model_id in criteria.preferred_tiers.items():
         if model_id not in candidate_ids:
             reason = "excluded by privacy filters" if model_id in privacy_excluded else "not found"
-            print(
-                f"{_PROG}: warning: preferred model '{model_id}' for tier '{tier}' "
-                f"{reason}; ignoring",
-                file=sys.stderr,
-            )
+            issues.append((tier, model_id, reason))
+    return issues
+
+
+def _warn_unmatched_preferred(
+    models: list[NormalizedModel],
+    selection: TierSelection,
+    criteria: SelectionCriteria,
+) -> None:
+    """Emit stderr warnings for --prefer overrides that did not match an eligible model."""
+    for tier, model_id, reason in _preferred_issues(models, selection, criteria):
+        print(
+            f"{_PROG}: warning: preferred model '{model_id}' for tier '{tier}' {reason}; ignoring",
+            file=sys.stderr,
+        )
 
 
 def _enrich_benchmark_error(
@@ -456,6 +467,7 @@ def _prepare_all_plan_selections(
     snap = loaded.snapshot
     base_criteria = _criteria_from_args(args)
     selections: dict[str, PlanSelection] = {}
+    preferred_issues: dict[tuple[str, str, str], list[str]] = {}
     for requested_plan in PLANS:
         plan = effective_plan(snap.plan, requested_plan, snap.models)
         models = plan_models(snap.models, plan)
@@ -464,7 +476,8 @@ def _prepare_all_plan_selections(
             selection = select_tiers(models, criteria)
         except BenchmarksUnavailableError as exc:
             raise _enrich_benchmark_error(exc, snap.metadata) from exc
-        _warn_unmatched_preferred(models, selection, criteria)
+        for issue in _preferred_issues(models, selection, criteria):
+            preferred_issues.setdefault(issue, []).append(requested_plan)
         selections[requested_plan] = PlanSelection(
             plan,
             selection.models,
@@ -472,6 +485,16 @@ def _prepare_all_plan_selections(
             selection.primary,
             selection.candidates,
             selection.excluded,
+        )
+    for (tier, model_id, reason), plan_names in preferred_issues.items():
+        suffix = ""
+        if len(plan_names) < len(selections):
+            label = "plan" if len(plan_names) == 1 else "plans"
+            suffix = f" for {label} " + ", ".join(f"'{name}'" for name in plan_names)
+        print(
+            f"{_PROG}: warning: preferred model '{model_id}' for tier '{tier}' "
+            f"{reason}{suffix}; ignoring",
+            file=sys.stderr,
         )
     return loaded, selections, base_criteria
 

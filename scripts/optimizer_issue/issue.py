@@ -287,7 +287,8 @@ def _render_plan_tabs(
             f'<section class="plan-tab-panel{active_class}" role="tabpanel" '
             f'id="plan-panel-{slug}" aria-labelledby="plan-tab-{slug}" '
             f'data-plan-panel="{escape(plan)}" tabindex="0">'
-            f"{render_html_table(headers, rows)}"
+            f'<h3 class="plan-panel-title">{escape(label)} plan</h3>'
+            f"{render_html_table(headers, rows, code_columns=(1,))}"
             f"{_render_plan_details_html(payload)}"
             "</section>"
         )
@@ -313,6 +314,10 @@ def _published_artifacts_section(site_base: str) -> list[str]:
         [
             "Live analysis, Pareto frontier & multi-plan fallbacks",
             f"[Open page]({_site_page(site_base, 'analysis')})",
+        ],
+        [
+            "Publishing pipeline & workflow diagrams",
+            f"[Open page]({_site_page(site_base, 'explanation/architecture')})",
         ],
         ["Complete data index & all-models table", f"[Open page]({_site_page(site_base, 'data')})"],
         [

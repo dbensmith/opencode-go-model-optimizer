@@ -30,6 +30,34 @@ flowchart LR
     P --> W["Actions summary and Docsify site"]
 ```
 
+## Publishing pipeline
+
+```mermaid
+flowchart LR
+    CI["Scheduled CI (run-optimizer.yml)"] --> FETCH["Ingest catalogue and AA benchmarks"]
+    FETCH --> SELECT["Select every plan from one snapshot"]
+    SELECT --> RENDER["scripts/render_optimizer_issue.py"]
+    RENDER --> TIERS["README.md: per-plan tabs"]
+    RENDER --> ANALYSIS["analysis.md: Pareto and catalogue"]
+    RENDER --> DATA["data.md: all models"]
+    RENDER --> ARTIFACT["Upload docs-site artifact"]
+    ARTIFACT --> DOWNLOAD["publish-pages.yml: download artifact"]
+    DOWNLOAD --> PAGES["Deploy to Docsify GitHub Pages"]
+    SELECT --> JSON["select.json: all plans"]
+    JSON --> ALIASES["plans/*.json aliases"]
+    JSON --> PAGES
+```
+
+Every `Run Optimizer` run fetches one snapshot, selects `go`, `go-plus` and `go-teams`
+from it, and renders the result once. `select.json` is the all-plan collection; the
+`plans/*.json` files are extracted from the same payload. The generated `README.md` groups
+each plan into a tab on the home page, while the Actions step summary keeps the single-plan
+layout.
+
+`Publish Pages` deploys the uploaded `docs-site` artifact only when `Run Optimizer` succeeds.
+The optimizer also fails the run if `select.json` is missing a plan or the generated README is
+missing its tab markup, so a broken build cannot replace the last good site.
+
 ## Module layout
 
 Code lives in `src/opencode_go_model_optimizer/`, with one package per pipeline stage:

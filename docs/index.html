@@ -399,6 +399,7 @@
             panels.forEach(function (panel) {
               panel.classList.toggle('is-active', panel.dataset.planPanel === plan);
             });
+            updateTableFades();
             try {
               window.sessionStorage.setItem('ocgo-plan-tab', plan);
             } catch (ignore) {
