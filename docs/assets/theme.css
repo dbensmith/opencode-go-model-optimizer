@@ -1000,6 +1000,17 @@ body > .progress {
   line-height: 1.5;
 }
 
+.plan-detail-rule {
+  display: block;
+  color: var(--muted-strong);
+  font-size: 0.82rem;
+}
+
+.plan-detail-links {
+  margin: 0.6rem 0 0;
+  font-size: 0.85rem;
+}
+
 @media (max-width: 600px) {
   .plan-tab-list {
     flex-wrap: nowrap;

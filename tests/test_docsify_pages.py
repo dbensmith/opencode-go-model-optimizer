@@ -65,7 +65,7 @@ def test_docsify_files_exist() -> None:
     assert "alias:" in index_content
     assert "auto2top: true" in index_content
     assert "maxLevel: 4" in index_content
-    assert "subMaxLevel: 3" in index_content
+    assert "subMaxLevel" not in index_content
     assert "search:" in index_content
     assert "copyCode:" in index_content
     assert "pagination:" in index_content
