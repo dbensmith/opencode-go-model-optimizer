@@ -3,10 +3,8 @@
 Pareto-efficient `heavy`, `balanced`, `light` and `free` model picks for every OpenCode Go plan,
 published as stable JSON.
 
-- **Latest picks:** <https://dbensmith.github.io/opencode-go-model-optimizer/>
+- **Docs & latest picks:** <https://dbensmith.github.io/opencode-go-model-optimizer/>
 - **Consumer JSON:** <https://dbensmith.github.io/opencode-go-model-optimizer/select.json>
-- **Documentation:** <https://dbensmith.github.io/opencode-go-model-optimizer/>
-- **Source:** <https://github.com/<owner>/opencode-go-model-optimizer>
 
 ## What it does
 
