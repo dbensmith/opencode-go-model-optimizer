@@ -6,14 +6,7 @@ The optimizer reads the live OpenCode Go catalogue and Artificial Analysis bench
 Pareto frontier of quality against quota burn, and publishes the result as stable JSON. Reading
 the picks needs no account, install or API key.
 
-## Start here
-
-| I want to… | Go to |
-| --- | --- |
-| Read the picks from code | [Consume the published JSON](how-to/consume-published-json.md) |
-| Run the optimizer myself | [Getting started](getting-started.md) |
-| Understand how a model was chosen | [How picks are made](explanation/tier-selection.md) |
-| Audit every model and artifact | [All models & data](data.md) |
+To run it yourself, start with [Getting started](getting-started.md).
 
 ## What is published
 
