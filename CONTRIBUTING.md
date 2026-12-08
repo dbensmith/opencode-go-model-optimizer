@@ -143,7 +143,7 @@ flowchart LR
     CI["Scheduled CI (run-optimizer.yml)"] --> FETCH["Ingest catalogue and AA benchmarks"]
     FETCH --> SELECT["Select every plan from one snapshot"]
     SELECT --> RENDER["scripts/render_optimizer_issue.py"]
-    RENDER --> TIERS["README.md: per-plan tabs"]
+    RENDER --> TIERS["picks.md: per-plan tabs"]
     RENDER --> ANALYSIS["analysis.md: Pareto and catalogue"]
     RENDER --> DATA["data.md: all models"]
     RENDER --> ARTIFACT["Upload docs-site artifact"]
@@ -156,7 +156,7 @@ flowchart LR
 
 Every `Run Optimizer` run fetches one snapshot, selects `go`, `go-plus` and `go-teams` from it,
 and renders the result once. `select.json` is the all-plan collection; the `plans/*.json` files are
-extracted from the same payload. The generated `README.md` groups each plan into a tab on the home
+extracted from the same payload. The generated `picks.md` groups each plan into a tab on the picks
 page, while the Actions step summary keeps the single-plan layout.
 
 `Publish Pages` deploys the uploaded `docs-site` artifact only when `Run Optimizer` succeeds. The
