@@ -10,7 +10,6 @@ the picks needs no account, install or API key.
 
 | I want to… | Go to |
 | --- | --- |
-| See this run's picks | [Latest picks](picks.md) |
 | Read the picks from code | [Consume the published JSON](how-to/consume-published-json.md) |
 | Run the optimizer myself | [Getting started](getting-started.md) |
 | Understand how a model was chosen | [How picks are made](explanation/tier-selection.md) |

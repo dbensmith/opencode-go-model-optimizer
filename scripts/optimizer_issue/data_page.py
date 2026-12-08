@@ -51,8 +51,8 @@ def render_data_markdown(
 
     pages_rows = [
         [
-            "[Latest tier selections](picks.md)",
-            "Final `heavy`, `balanced`, `light` and `free` picks",
+            "[Home](_home.md)",
+            "Latest picks, why each tier won, and this run's settings",
         ],
         [
             "[Live Pareto analysis & plans](analysis.md)",
