@@ -319,9 +319,9 @@ They appear at the top level of `select` and `rank` JSON, in both snapshots in `
 | `fetch-log.txt` | Ingest warnings and provenance messages |
 | `charts/pareto-frontier.svg`, `charts/catalog-ranking.svg`, `charts/multi-plan-comparison.svg` | SVG charts |
 
-The site's generated human pages are `picks.md` (latest picks), `analysis.md` (Pareto analysis and
-catalogue) and `data.md` (all data and models). The hand-written documentation lives under Guides,
-Reference and Concepts, starting from `_home.md`.
+The site's home page (`_home.md`) shows the latest picks and run settings. The other generated
+human pages are `analysis.md` (Pareto analysis and catalogue) and `data.md` (all data and models).
+The hand-written documentation lives under Guides, Reference and Concepts.
 
 ## Contract stability
 

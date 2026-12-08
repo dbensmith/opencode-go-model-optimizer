@@ -349,6 +349,123 @@
         return table;
       }
 
+      function formatMoney(value, digits, suffix) {
+        if (typeof value !== 'number') return '-';
+        return '$' + value.toFixed(digits) + (suffix || '');
+      }
+
+      function buildHomePlanDetails(plan) {
+        var tiers = plan.tiers || {};
+        var explanations = plan.explanations || {};
+        var fallbacks = plan.fallbacks || {};
+        var list = document.createElement('ul');
+        ['heavy', 'balanced', 'light', 'free'].forEach(function (tier) {
+          var ex = explanations[tier] || {};
+          var modelId = ex.model_id || tiers[tier];
+          if (!modelId) return;
+          var item = document.createElement('li');
+          var strong = document.createElement('strong');
+          strong.textContent = tier;
+          var code = document.createElement('code');
+          code.textContent = modelId;
+          item.appendChild(strong);
+          item.appendChild(document.createTextNode(' '));
+          item.appendChild(code);
+          var metrics = [
+            formatMoney(ex.monthly_allowance, 2) + ' allowance',
+            formatMoney(ex.output_cost_per_1m, 2) + '/1M output',
+            formatMoney(ex.turn_cost_usd, 4) + '/turn',
+            formatScore(ex.quota_burn_pct, 2, '%') + ' burn per 1k turns',
+            'IQ ' + formatScore(ex.aa_iq, 1),
+            'Coding ' + formatScore(ex.aa_coding, 1),
+            'BPE ' + formatScore(ex.bpe, 3)
+          ];
+          var next = (fallbacks[tier] || []).slice(1).map(function (id) {
+            return String(id).replace('opencode-go/', '');
+          });
+          if (next.length) metrics.push('next: ' + next.join(', '));
+          var span = document.createElement('span');
+          span.className = 'plan-detail-metrics';
+          span.textContent = metrics.join(' · ');
+          item.appendChild(span);
+          list.appendChild(item);
+        });
+        var box = document.createElement('div');
+        box.className = 'plan-detail';
+        var title = document.createElement('h3');
+        title.textContent = 'Why these picks';
+        box.appendChild(title);
+        box.appendChild(list);
+        return box;
+      }
+
+      function metaLine(parts) {
+        var line = document.createElement('p');
+        line.textContent = parts.join(' | ');
+        return line;
+      }
+
+      function enhanceHomeRunMeta(article, payload) {
+        if (!isHomeRoute() || article.querySelector('.home-run-meta')) return;
+        var settings = payload.settings || {};
+        var snapshot = payload.snapshot || {};
+        var box = document.createElement('section');
+        box.className = 'home-run-meta';
+        var title = document.createElement('h2');
+        title.textContent = 'Run settings & provenance';
+        box.appendChild(title);
+        var stamp = function (value) { return value || 'unavailable'; };
+        var none = function (value, suffix) {
+          if (value === null || value === undefined) return 'none';
+          return value + (suffix || '');
+        };
+
+        box.appendChild(metaLine([
+          'Generated: ' + stamp(payload.generated_at),
+          'OpenCode data: ' + stamp(payload.opencode_fetched_at),
+          'Intelligence data: ' + stamp(payload.intelligence_fetched_at)
+        ]));
+        box.appendChild(metaLine([
+          'Plan: ' + (payload.plan || 'go'),
+          'Snapshot: ' + (snapshot.source || '-'),
+          'Benchmarks: ' + (snapshot.benchmark_source || '-')
+        ]));
+        box.appendChild(metaLine([
+          'Profile: ' + (settings.profile || '-'),
+          'Price basis: ' + (settings.price_basis || '-'),
+          'Burn basis: ' + (settings.burn_basis || '-'),
+          'Top N: ' + (settings.top_n === undefined ? '-' : settings.top_n)
+        ]));
+        box.appendChild(metaLine([
+          'Global regions: ' + (settings.allow_global_region ? 'allowed' : 'blocked'),
+          'Paid training: ' + (settings.allow_paid_training ? 'allowed' : 'blocked'),
+          'Free training: ' + (settings.allow_free_training ? 'allowed' : 'blocked')
+        ]));
+        box.appendChild(metaLine([
+          'Filters: max retention ' + none(settings.max_retention_days),
+          'ZDR required ' + (settings.require_zdr ? 'True' : 'False'),
+          'min context ' + (settings.min_context || 0),
+          'min output ' + (settings.min_output || 0),
+          'max output cost ' + none(settings.max_output_cost),
+          'max burn ' + none(settings.max_burn, '%')
+        ]));
+
+        var links = document.createElement('p');
+        var data = document.createElement('a');
+        data.href = '#/data';
+        data.textContent = 'All data & artifacts';
+        links.appendChild(data);
+        if (repoUrl) {
+          links.appendChild(document.createTextNode(' · '));
+          var runs = document.createElement('a');
+          runs.href = repoUrl + '/actions/workflows/run-optimizer.yml';
+          runs.textContent = 'Workflow runs';
+          links.appendChild(runs);
+        }
+        box.appendChild(links);
+        article.appendChild(box);
+      }
+
       function enhanceHomePicks(article) {
         if (!isHomeRoute() || article.querySelector('.home-picks')) return;
         fetch('select.json', { cache: 'no-cache' })
@@ -394,7 +511,9 @@
               panel.setAttribute('role', 'tabpanel');
               panel.setAttribute('aria-labelledby', button.id);
               panel.hidden = index !== 0;
-              panel.appendChild(buildHomePlanTable(payload.plans[planId] || {}));
+              var plan = payload.plans[planId] || {};
+              panel.appendChild(buildHomePlanTable(plan));
+              panel.appendChild(buildHomePlanDetails(plan));
               box.appendChild(panel);
               panels.push(panel);
 
@@ -419,21 +538,18 @@
 
             var meta = document.createElement('p');
             meta.className = 'home-picks-meta';
-            var all = document.createElement('a');
-            all.href = '#/picks';
-            all.textContent = 'All plans and fallbacks';
-            meta.appendChild(all);
             if (payload.generated_at) {
-              meta.appendChild(document.createTextNode(' · generated '));
+              meta.appendChild(document.createTextNode('generated '));
               var stamp = document.createElement('code');
               stamp.textContent = payload.generated_at;
               meta.appendChild(stamp);
+              box.appendChild(meta);
             }
-            box.appendChild(meta);
 
             var heading = article.querySelector('h1');
             if (heading) heading.insertAdjacentElement('afterend', box); else article.prepend(box);
             enhanceTables(article);
+            enhanceHomeRunMeta(article, payload);
           })
           .catch(function () { /* The picks card is a bonus; the static links still work. */ });
       }

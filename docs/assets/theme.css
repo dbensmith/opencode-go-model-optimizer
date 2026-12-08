@@ -1494,6 +1494,29 @@ img[src$=".svg"] {
   color: var(--muted);
 }
 
+.home-run-meta {
+  margin-top: 2.5rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.home-run-meta h2 {
+  margin: 0 0 0.5rem;
+  font-size: 0.82rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.home-run-meta p {
+  margin: 0.3rem 0;
+}
+
+.home-run-meta code {
+  font-size: 0.8rem;
+}
+
 @media print {
   :root {
     --color-bg: #ffffff;

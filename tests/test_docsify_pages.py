@@ -16,7 +16,7 @@ def test_docsify_files_exist() -> None:
     assert (docs_dir / ".nojekyll").is_file()
     assert (docs_dir / "_sidebar.md").is_file()
     assert (docs_dir / "_404.md").is_file()
-    assert (docs_dir / "picks.md").is_file()
+    assert not (docs_dir / "picks.md").exists()
     assert (docs_dir / "_home.md").is_file()
     assert (docs_dir / "getting-started.md").is_file()
     assert (docs_dir / "analysis.md").is_file()
@@ -42,7 +42,7 @@ def test_docsify_files_exist() -> None:
     index_content = (docs_dir / "index.html").read_text(encoding="utf-8")
     sidebar_content = (docs_dir / "_sidebar.md").read_text(encoding="utf-8")
     data_content = (docs_dir / "data.md").read_text(encoding="utf-8")
-    readme_content = (docs_dir / "picks.md").read_text(encoding="utf-8")
+    home_content = (docs_dir / "_home.md").read_text(encoding="utf-8")
     architecture_content = (_ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")
     theme_content = (assets_dir / "theme.css").read_text(encoding="utf-8")
     assert "window.$docsify" in index_content
@@ -53,8 +53,8 @@ def test_docsify_files_exist() -> None:
     assert "{{REPO_URL}}" in index_content
     assert "{{REPO_URL}}" in sidebar_content
     assert not re.search(r"\{\{ISSUES_[A-Z_]+\}\}", index_content + sidebar_content + data_content)
-    assert "GitHub Issue" not in readme_content
-    assert "run-optimizer.yml" not in readme_content
+    assert "GitHub Issue" not in home_content
+    assert "run-optimizer.yml" not in home_content
     assert "Publishing pipeline" in architecture_content
     assert "Scheduled CI (run-optimizer.yml)" in architecture_content
     assert "select.json" not in sidebar_content
@@ -342,16 +342,11 @@ def test_workflow_has_pages_and_pr_comment() -> None:
     assert "github.ref == 'refs/heads/main'" in workflow_text
     assert "always() && github.ref" in workflow_text
     assert 'cat out/issue.md >> "$GITHUB_STEP_SUMMARY"' in workflow_text
-    assert "--readme-output out/site/picks.md" in workflow_text
-    assert "cp out/issue.md out/site/picks.md" not in workflow_text
-    # docs/ is copied first, then the generated tabbed picks page overwrites its picks.md.
+    assert "--readme-output" not in workflow_text
+    # docs/ is copied before the run report pages are rendered into it.
     assert workflow_text.index("cp -a docs/. out/site/") < workflow_text.index(
         "uv run python scripts/render_optimizer_issue.py"
     )
-    assert workflow_text.index("--readme-output out/site/picks.md") > workflow_text.index(
-        "cp -a docs/. out/site/"
-    )
-    assert "Generated site README is missing per-plan tabs" in workflow_text
     assert "select.json is missing one or more plans" in workflow_text
     assert "cp CONTRIBUTING.md out/site/CONTRIBUTING.md" in workflow_text
     assert "cp LICENSE out/site/LICENSE.md" in workflow_text
@@ -412,7 +407,7 @@ def test_docsify_analysis_page_and_sidebar() -> None:
     assert sidebar_md.is_file()
     sidebar_text = sidebar_md.read_text(encoding="utf-8")
     assert "- [Home](/_home.md)" in sidebar_text
-    assert "- [Latest picks](/picks.md)" in sidebar_text
+    assert "picks.md" not in sidebar_text
     assert "analysis.md" in sidebar_text
     assert "data.md" in sidebar_text
     for artifact in (
@@ -433,7 +428,7 @@ def test_docsify_analysis_page_and_sidebar() -> None:
     assert "reference/outputs.md" in sidebar_text
     assert "explanation/tier-selection.md" in sidebar_text
     assert "CONTRIBUTING.md" in sidebar_text
-    for placeholder in ("picks.md", "data.md"):
+    for placeholder in ("data.md",):
         assert "paired Pareto and Allowance" not in (docs_dir / placeholder).read_text(
             encoding="utf-8"
         )

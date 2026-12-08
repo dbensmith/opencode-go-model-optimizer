@@ -1,5 +1,4 @@
 - [Home](/_home.md)
-- [Latest picks](/picks.md)
 - [Getting started](/getting-started.md)
 
 - **Guides**

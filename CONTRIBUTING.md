@@ -143,7 +143,6 @@ flowchart LR
     CI["Scheduled CI (run-optimizer.yml)"] --> FETCH["Ingest catalogue and AA benchmarks"]
     FETCH --> SELECT["Select every plan from one snapshot"]
     SELECT --> RENDER["scripts/render_optimizer_issue.py"]
-    RENDER --> TIERS["picks.md: per-plan tabs"]
     RENDER --> ANALYSIS["analysis.md: Pareto and catalogue"]
     RENDER --> DATA["data.md: all models"]
     RENDER --> ARTIFACT["Upload docs-site artifact"]
@@ -151,17 +150,18 @@ flowchart LR
     DOWNLOAD --> PAGES["Deploy to Docsify GitHub Pages"]
     SELECT --> JSON["select.json: all plans"]
     JSON --> ALIASES["plans/*.json aliases"]
+    JSON --> HOME["_home.md: picks card and run metadata"]
     JSON --> PAGES
 ```
 
 Every `Run Optimizer` run fetches one snapshot, selects `go`, `go-plus` and `go-teams` from it,
 and renders the result once. `select.json` is the all-plan collection; the `plans/*.json` files are
-extracted from the same payload. The generated `picks.md` groups each plan into a tab on the picks
-page, while the Actions step summary keeps the single-plan layout.
+extracted from the same payload. The home page renders the per-plan picks card and run metadata
+from `select.json` in the browser, while the Actions step summary keeps the single-plan layout.
 
 `Publish Pages` deploys the uploaded `docs-site` artifact only when `Run Optimizer` succeeds. The
-optimizer also fails the run if `select.json` is missing a plan or the generated README is missing
-its tab markup, so a broken build cannot replace the last good site.
+optimizer also fails the run if `select.json` is missing a plan, so a broken build cannot replace
+the last good site.
 
 ### Public contract
 
