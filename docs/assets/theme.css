@@ -1464,27 +1464,28 @@ img[src$=".svg"] {
   text-transform: uppercase;
 }
 
-.home-picks ul {
+.home-picks .plan-tab-list {
+  margin-bottom: 0.35rem;
+}
+
+.home-picks .plan-tab {
+  font-size: 0.82rem;
+  padding: 0.45rem 0.75rem;
+}
+
+.home-plan-panel {
+  padding-top: 0.75rem;
+}
+
+.home-picks table {
   margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.home-picks li {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.35rem 0.75rem;
-  align-items: baseline;
-  padding: 0.3rem 0;
-}
-
-.home-picks .pick-tier {
-  min-width: 5.5rem;
-  font-weight: 600;
+  font-size: 0.86rem;
 }
 
 .home-picks .pick-name {
+  display: block;
   color: var(--muted);
+  font-size: 0.78rem;
 }
 
 .home-picks-meta {

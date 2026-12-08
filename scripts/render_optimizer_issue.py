@@ -59,7 +59,7 @@ _OPTIONAL_FLAGS: tuple[tuple[str, str], ...] = (
     ("--models-output", "Optional path to write the all-models JSON file"),
     (
         "--readme-output",
-        "Optional path to write the Docsify README with one tab per plan",
+        "Optional path to write the Docsify picks page with one tab per plan",
     ),
 )
 

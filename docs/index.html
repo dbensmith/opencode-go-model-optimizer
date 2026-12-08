@@ -272,46 +272,155 @@
         });
       }
 
+      function planLabel(planId) {
+        var labels = { 'go': 'Go', 'go-plus': 'Go Plus', 'go-teams': 'Go Teams' };
+        return labels[planId] || planId.replace(/-/g, ' ');
+      }
+
+      function formatRequestBudget(value) {
+        if (value === null || value === undefined || value === '') return '-';
+        if (typeof value === 'number') return value.toLocaleString('en-US') + ' req';
+        return String(value);
+      }
+
+      function formatMonthlyBudget(ex) {
+        var parts = [];
+        var requests = formatRequestBudget(ex.requests_per_month);
+        if (requests !== '-') parts.push(requests);
+        var allowance = ex.monthly_allowance;
+        if (typeof allowance === 'number') parts.push('$' + allowance.toFixed(2));
+        else if (allowance === 'unlimited') parts.push('unlimited');
+        return parts.length ? parts.join(' · ') : '-';
+      }
+
+      function formatScore(value, digits, suffix) {
+        if (typeof value !== 'number') return '-';
+        return value.toFixed(digits) + (suffix || '');
+      }
+
+      function appendHomeCell(row, text) {
+        var cell = document.createElement('td');
+        cell.textContent = text;
+        row.appendChild(cell);
+      }
+
+      function buildHomePlanTable(plan) {
+        var tiers = plan.tiers || {};
+        var explanations = plan.explanations || {};
+        var names = plan.names || {};
+        var table = document.createElement('table');
+        var thead = document.createElement('thead');
+        var headRow = document.createElement('tr');
+        ['Tier', 'Model', 'Rolling (5h)', 'Monthly', 'AA IQ', 'AA Coding', 'Burn %']
+          .forEach(function (label) {
+            var th = document.createElement('th');
+            th.textContent = label;
+            headRow.appendChild(th);
+          });
+        thead.appendChild(headRow);
+        table.appendChild(thead);
+        var tbody = document.createElement('tbody');
+        ['heavy', 'balanced', 'light', 'free'].forEach(function (tier) {
+          var ex = explanations[tier] || {};
+          var modelId = ex.model_id || tiers[tier];
+          if (!modelId) return;
+          var row = document.createElement('tr');
+          appendHomeCell(row, tier);
+          var modelCell = document.createElement('td');
+          var code = document.createElement('code');
+          code.textContent = modelId;
+          modelCell.appendChild(code);
+          var name = ex.name || names[tier];
+          if (name) {
+            var nameSpan = document.createElement('span');
+            nameSpan.className = 'pick-name';
+            nameSpan.textContent = name;
+            modelCell.appendChild(nameSpan);
+          }
+          row.appendChild(modelCell);
+          appendHomeCell(row, formatRequestBudget(ex.requests_per_5h));
+          appendHomeCell(row, formatMonthlyBudget(ex));
+          appendHomeCell(row, formatScore(ex.aa_iq, 1));
+          appendHomeCell(row, formatScore(ex.aa_coding, 1));
+          appendHomeCell(row, formatScore(ex.quota_burn_pct, 1, '%'));
+          tbody.appendChild(row);
+        });
+        table.appendChild(tbody);
+        return table;
+      }
+
       function enhanceHomePicks(article) {
         if (!isHomeRoute() || article.querySelector('.home-picks')) return;
         fetch('select.json', { cache: 'no-cache' })
           .then(function (response) { return response.ok ? response.json() : null; })
           .then(function (payload) {
             if (!payload || !payload.plans || article.querySelector('.home-picks')) return;
-            var planId = payload.plan || 'go';
-            var plan = payload.plans[planId] || {};
-            var tiers = plan.tiers || payload.tiers || {};
-            var names = plan.names || payload.names || {};
+            var planIds = ['go', 'go-plus', 'go-teams'].filter(function (planId) {
+              return payload.plans[planId];
+            });
+            if (!planIds.length) return;
+
             var box = document.createElement('section');
             box.className = 'home-picks';
             var title = document.createElement('h2');
-            title.textContent = 'This run · ' + planId;
+            title.textContent = 'This run';
             box.appendChild(title);
-            var list = document.createElement('ul');
-            ['heavy', 'balanced', 'light', 'free'].forEach(function (tier) {
-              if (!tiers[tier]) return;
-              var item = document.createElement('li');
-              var label = document.createElement('span');
-              label.className = 'pick-tier';
-              label.textContent = tier;
-              var model = document.createElement('code');
-              model.textContent = tiers[tier];
-              item.appendChild(label);
-              item.appendChild(model);
-              if (names[tier]) {
-                var name = document.createElement('span');
-                name.className = 'pick-name';
-                name.textContent = names[tier];
-                item.appendChild(name);
-              }
-              list.appendChild(item);
+
+            var tabList = document.createElement('div');
+            tabList.className = 'plan-tab-list';
+            tabList.setAttribute('role', 'tablist');
+            tabList.setAttribute('aria-label', 'OpenCode plan');
+            box.appendChild(tabList);
+
+            var buttons = [];
+            var panels = [];
+            planIds.forEach(function (planId, index) {
+              var slug = planId.replace(/[^a-z0-9]+/gi, '-');
+              var button = document.createElement('button');
+              button.type = 'button';
+              button.id = 'home-plan-tab-' + slug;
+              button.className = 'plan-tab' + (index === 0 ? ' is-active' : '');
+              button.setAttribute('role', 'tab');
+              button.setAttribute('aria-selected', index === 0 ? 'true' : 'false');
+              button.setAttribute('aria-controls', 'home-plan-' + slug);
+              button.tabIndex = index === 0 ? 0 : -1;
+              button.textContent = planLabel(planId);
+              tabList.appendChild(button);
+              buttons.push(button);
+
+              var panel = document.createElement('div');
+              panel.className = 'home-plan-panel';
+              panel.id = 'home-plan-' + slug;
+              panel.setAttribute('role', 'tabpanel');
+              panel.setAttribute('aria-labelledby', button.id);
+              panel.hidden = index !== 0;
+              panel.appendChild(buildHomePlanTable(payload.plans[planId] || {}));
+              box.appendChild(panel);
+              panels.push(panel);
+
+              button.addEventListener('click', function () {
+                buttons.forEach(function (candidate, buttonIndex) {
+                  var active = candidate === button;
+                  candidate.classList.toggle('is-active', active);
+                  candidate.setAttribute('aria-selected', active ? 'true' : 'false');
+                  candidate.tabIndex = active ? 0 : -1;
+                  panels[buttonIndex].hidden = !active;
+                });
+              });
+              button.addEventListener('keydown', function (event) {
+                var offset = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+                if (!offset) return;
+                event.preventDefault();
+                var next = buttons[(buttons.indexOf(button) + offset + buttons.length) % buttons.length];
+                next.focus();
+                next.click();
+              });
             });
-            if (!list.children.length) return;
-            box.appendChild(list);
+
             var meta = document.createElement('p');
             meta.className = 'home-picks-meta';
             var all = document.createElement('a');
-            all.href = '#/README';
+            all.href = '#/picks';
             all.textContent = 'All plans and fallbacks';
             meta.appendChild(all);
             if (payload.generated_at) {
@@ -321,10 +430,12 @@
               meta.appendChild(stamp);
             }
             box.appendChild(meta);
+
             var heading = article.querySelector('h1');
             if (heading) heading.insertAdjacentElement('afterend', box); else article.prepend(box);
+            enhanceTables(article);
           })
-          .catch(function () { /* The picks strip is a bonus; the static links still work. */ });
+          .catch(function () { /* The picks card is a bonus; the static links still work. */ });
       }
 
       function enhanceTables(article) {
