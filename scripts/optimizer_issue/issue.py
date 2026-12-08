@@ -317,7 +317,7 @@ def _published_artifacts_section(site_base: str) -> list[str]:
         ],
         [
             "Publishing pipeline & workflow diagrams",
-            f"[Open page]({_site_page(site_base, 'explanation/architecture')})",
+            f"[Open page]({_site_page(site_base, 'CONTRIBUTING')})",
         ],
         ["Complete data index & all-models table", f"[Open page]({_site_page(site_base, 'data')})"],
         [
@@ -367,6 +367,7 @@ def render_issue_markdown(
     snapshot_payload: dict[str, Any] | None = None,
     pareto_status: str | int | None = None,
     plan_tabs: bool = False,
+    compact: bool = False,
 ) -> str:
     """Render the Actions summary and Docsify README for the Pareto-only pipeline."""
     site_base = _normalize_site_url(site_url)
@@ -378,7 +379,11 @@ def render_issue_markdown(
     lines = stale_banner(select_payload, snapshot_payload)
     lines.extend(
         [
-            "## OpenCode Go Model Optimizer — Latest Tier Selections",
+            (
+                "# OpenCode Go Model Optimizer — Latest Tier Selections"
+                if compact
+                else "## OpenCode Go Model Optimizer — Latest Tier Selections"
+            ),
             "",
             f"- {render_provenance_line(stamps, code=True)}",
             f"- **Plan**: `{plan}` | **Snapshot**: `{snap_info['source']}` "
@@ -414,7 +419,7 @@ def render_issue_markdown(
         lines.extend(_render_tier_explanations(ordered, explanations, tiers))
     lines.extend(_format_settings_lines(select_payload))
 
-    if rank_models:
+    if rank_models and not compact:
         lines.extend(
             [
                 "",
@@ -424,12 +429,13 @@ def render_issue_markdown(
             ]
         )
 
-    if site_base:
+    if site_base and not compact:
         lines.extend(_published_artifacts_section(site_base))
 
-    script_details = render_details_block("<code>optimizer</code> full output", script_output)
-    if script_details:
-        lines.extend(["", "### Full Script Output", "", *script_details])
+    if not compact:
+        script_details = render_details_block("<code>optimizer</code> full output", script_output)
+        if script_details:
+            lines.extend(["", "### Full Script Output", "", *script_details])
 
     has_aa_data = benchmark_source in ("aa_live", "aa_cache") or saw_aa
     if has_aa_data:

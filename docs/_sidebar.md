@@ -1,31 +1,26 @@
+- [Home](/_home.md)
 - [Latest picks](/README.md)
-- [Pareto analysis & catalogue](/analysis.md)
-- [All models & data](/data.md)
-- **Documentation**
-  - [Run the optimizer yourself](/usage.md)
-  - **How-to guides**
-    - [Consume published JSON](/how-to/consume-published-json.md)
-    - [Choose models for a workload](/how-to/choose-models-for-a-workload.md)
-    - [Enforce privacy](/how-to/enforce-privacy.md)
-    - [Run offline](/how-to/run-offline.md)
-    - [Automate in CI](/how-to/automate-in-ci.md)
-    - [Diff snapshots](/how-to/diff-snapshots.md)
-  - **Reference**
-    - [Output formats & JSON](/reference/outputs.md)
-  - **Explanation**
-    - [How tiers are chosen](/explanation/tier-selection.md)
-    - [Data sources & caching](/explanation/data-sources.md)
-    - [Architecture & publishing](/explanation/architecture.md)
-  - [Contributing](/CONTRIBUTING.md)
-- **Data outputs (JSON)**
-  - [Consumer selection (all plans)](/select.json ':ignore')
-  - [Ranked catalogue](/rank.json ':ignore')
-  - [Status of every model](/models.json ':ignore')
-  - [Go top-3](/plans/go.json ':ignore')
-  - [Go Plus top-3](/plans/go-plus.json ':ignore')
-  - [Go Teams top-3](/plans/go-teams.json ':ignore')
-- **Run artifacts**
-  - [Free-tier matrix](/free-matrix.json ':ignore')
-  - [Normalized snapshot](/snapshot.json ':ignore')
-  - [Full output](/full-output.txt ':ignore')
-- [Source repository]({{REPO_URL}})
+- [Getting started](/getting-started.md)
+
+- **Guides**
+  - [Consume the published JSON](/how-to/consume-published-json.md)
+  - [Tune picks for a workload](/how-to/choose-models-for-a-workload.md)
+  - [Enforce privacy](/how-to/enforce-privacy.md)
+  - [Snapshots & offline](/how-to/snapshots.md)
+  - [Automate in CI](/how-to/automate-in-ci.md)
+
+- **Reference**
+  - [CLI](/reference/cli.md)
+  - [JSON output](/reference/outputs.md)
+
+- **Concepts**
+  - [How picks are made](/explanation/tier-selection.md)
+  - [Data & freshness](/explanation/data-sources.md)
+
+- **Latest run**
+  - [Pareto analysis](/analysis.md)
+  - [All models & data](/data.md)
+
+- **Project**
+  - [Contributing & architecture](/CONTRIBUTING.md)
+  - [Source repository]({{REPO_URL}})

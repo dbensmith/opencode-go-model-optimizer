@@ -59,8 +59,16 @@ def render_data_markdown(
             "Frontier, quality/value bands, free-tier matrix, multi-plan top-3 fallbacks, and the full ranked catalog",
         ],
         [
-            "[Documentation & CLI usage](usage.md)",
-            "Published picks, CLI reference and deeper guides",
+            "[Getting started](getting-started.md)",
+            "Install the CLI, run a selection and read the tiers",
+        ],
+        [
+            "[CLI reference](reference/cli.md)",
+            "Every command, option, exit code and environment variable",
+        ],
+        [
+            "[JSON output reference](reference/outputs.md)",
+            "Payload fields, privacy records and published artifacts",
         ],
     ]
     artifact_rows = [

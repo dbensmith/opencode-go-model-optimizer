@@ -1,6 +1,7 @@
-# Run offline or from a saved snapshot
+# Snapshots & offline
 
-Use a snapshot when you need a reproducible run, a fast run, or no network access.
+Use a snapshot when you need a reproducible run, a fast run, no network access, or a before/after
+comparison.
 
 ## Save a snapshot
 
@@ -9,14 +10,13 @@ export AA_API_KEY="your-free-artificial-analysis-key"
 opencode-go-model-optimizer fetch --out snapshot.json
 ```
 
-Set `AA_API_KEY` before `fetch` if you want fresh Artificial Analysis benchmarks in the
-snapshot. Without a key, `fetch` can still reuse cached AA data; if no cache exists either, the
-snapshot has no AA data and paid ranking from that snapshot will fail because Pareto requires
-benchmarks.
-
 `fetch` writes a normalized snapshot with the catalogue, docs privacy and allowance data,
-models.dev metadata, console request estimates and any AA benchmarks. Ingest warnings are
-stored in the snapshot's `warnings` list and printed to stderr; they do not fail the fetch.
+models.dev metadata, console request estimates and any AA benchmarks. Ingest warnings are stored
+in the snapshot's `warnings` list and printed to stderr; they do not fail the fetch.
+
+Set `AA_API_KEY` before `fetch` if you want fresh Artificial Analysis benchmarks. Without a key,
+`fetch` can still reuse cached AA data; if no cache exists either, the snapshot has no AA data and
+paid ranking from it will fail because Pareto requires benchmarks.
 
 ## Select or rank from a snapshot
 
@@ -34,8 +34,28 @@ models.dev or Artificial Analysis.
 opencode-go-model-optimizer diff --old before.json --new after.json
 ```
 
-`--old` is required. `--new` can be a saved snapshot; when omitted, it defaults to a live
-fetch and then the local cache. See [Diff two snapshots](diff-snapshots.md).
+`--old` is required. `--new` can be a saved snapshot; when omitted, it defaults to a live fetch and
+then the local cache. The table has a provenance header and one section per kind of change:
+
+| Section | What it shows |
+| --- | --- |
+| Added / removed models | IDs present only in the new or old snapshot |
+| Status changes | Active or deprecated transitions |
+| Pricing / allowance changes | Prices, allowances, multipliers and request estimates |
+| Capability / benchmark changes | Context, max output, AA IQ, AA coding and speed |
+| Privacy / region changes | Training, retention, ZDR, Global-region and limited-region flags |
+| Tier changes | Old and new pick for each tier |
+
+Use `--format json` for a machine-readable report. `--fail-on-change` exits `2` when anything
+changed, which is useful for a scheduled job that should open an issue or notify a maintainer when
+a price, benchmark or pick moves:
+
+```bash
+opencode-go-model-optimizer diff --old before.json --new after.json --fail-on-change
+```
+
+Choose the plan and profile with `--plan` and `--profile`; both are applied to the two snapshots
+consistently.
 
 ## Use the caches
 
@@ -68,8 +88,8 @@ export OPENCODE_GO_AA_CACHE_TTL=inf
 opencode-go-model-optimizer select --aa-cache-ttl 0
 ```
 
-The default AA cache TTL is 24 hours. `--aa-cache-ttl` takes seconds; use the environment
-variable for `inf`.
+The default AA cache TTL is 24 hours. `--aa-cache-ttl` takes seconds; use the environment variable
+for `inf`.
 
 ## Understand the fallbacks
 
@@ -77,14 +97,14 @@ variable for `inf`.
   warning with its fetch time and age, and reports `snapshot.source: "stale-cache"`.
 - If there is no snapshot cache, it fails with an error suggesting `--snapshot` or `fetch`.
 - If an AA fetch fails, the CLI uses cached AA benchmarks of any age and reports
-  `snapshot.benchmark_source: "aa_stale"` with a warning. With no key, a cache within the TTL
-  is reported as `aa_cache`; older cached data is `aa_stale`.
-- If no AA data exists at all, `select`, `rank` and `diff` fail. A transient outage exits `4`;
-  a real failure exits `1`.
+  `snapshot.benchmark_source: "aa_stale"` with a warning. With no key, a cache within the TTL is
+  reported as `aa_cache`; older cached data is `aa_stale`.
+- If no AA data exists at all, `select`, `rank` and `diff` fail. A transient outage exits `4`; a
+  real failure exits `1`.
 
 A persisted 429 cooldown short-circuits repeat AA calls before the reset window with zero HTTP
-requests. Mid-pagination quota checks abort an incomplete page sequence instead of exhausting
-the remaining quota.
+requests. Mid-pagination quota checks abort an incomplete page sequence instead of exhausting the
+remaining quota.
 
 ## Troubleshoot
 
@@ -98,6 +118,6 @@ the remaining quota.
 
 ## See also
 
-- [Diff two snapshots](diff-snapshots.md)
-- [Automate tier selection in CI](automate-in-ci.md)
-- [Data sources, caching and stale data](../explanation/data-sources.md)
+- [Automate in CI](automate-in-ci.md)
+- [Data & freshness](../explanation/data-sources.md)
+- [CLI reference](../reference/cli.md)

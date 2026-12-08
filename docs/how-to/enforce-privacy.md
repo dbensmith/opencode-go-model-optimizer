@@ -78,17 +78,8 @@ opencode-go-model-optimizer select --explain --format json \
   | jq '.plans | to_entries[] | {plan: .key, excluded: .value.excluded}'
 ```
 
-The privacy record contains:
-
-| Field | Meaning |
-| --- | --- |
-| `trains_on_data` | Whether the endpoint trains on request data |
-| `retention_days` | Retention in days; `null` means `Not ZDR` or unknown |
-| `zdr` | `true` only when retention is verified as zero days |
-| `requires_global_region` | Whether the docs require the workspace Global region |
-| `limited_regions` | Advisory regional availability from the Go API |
-| `note` | The raw docs note |
-| `agreement_valid_until` | ISO date from an agreement note, when published |
+The per-model privacy record is documented in the
+[JSON output reference](../reference/outputs.md#privacy-record).
 
 `limited_regions` is not the same as `requires_global_region`. A model can be unavailable in
 some countries without requiring the Global workspace setting. The optimizer reports

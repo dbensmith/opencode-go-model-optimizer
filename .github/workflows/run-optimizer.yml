@@ -351,7 +351,6 @@ jobs:
 
             cp out/analysis.md out/site/analysis.md
             cp out/data.md out/site/data.md
-            cp README.md out/site/usage.md
             cp CONTRIBUTING.md out/site/CONTRIBUTING.md
             cp LICENSE out/site/LICENSE.md
             cp out/rank.json out/site/rank.json
@@ -367,8 +366,6 @@ jobs:
             repo_url="${GITHUB_SERVER_URL}/${GH_REPO}"
             sed -i -e "s|{{REPO_URL}}|${repo_url}|g" \
               out/site/index.html out/site/_sidebar.md out/site/data.md
-            # Docsify serves docs/ at the site root; make README links work in both places.
-            sed -i -e 's|](docs/|](|g' out/site/usage.md
           else
             echo "::error::Optimizer failed (exit $optimizer_status); no site was rendered."
           fi

@@ -153,6 +153,20 @@ plan. Keyed by tier. Each entry includes:
 | `privacy` | Privacy record, when available |
 | `price_multiplier`, `next_price_change` | Effective multiplier and upcoming change, when present |
 
+#### Privacy record
+
+The `privacy` object attached to an explanation contains:
+
+| Field | Meaning |
+| --- | --- |
+| `trains_on_data` | Whether the endpoint trains on request data |
+| `retention_days` | Retention in days; `null` means `Not ZDR` or unknown |
+| `zdr` | `true` only when retention is verified as zero days |
+| `requires_global_region` | Whether the docs require the workspace Global region |
+| `limited_regions` | Advisory regional availability from the Go API |
+| `note` | The raw docs note |
+| `agreement_valid_until` | ISO date from an agreement note, when published |
+
 #### `excluded`
 
 Present per plan (at `plans.<plan>.excluded`) and copied to the top level for the primary plan.
@@ -305,8 +319,9 @@ They appear at the top level of `select` and `rank` JSON, in both snapshots in `
 | `fetch-log.txt` | Ingest warnings and provenance messages |
 | `charts/pareto-frontier.svg`, `charts/catalog-ranking.svg`, `charts/multi-plan-comparison.svg` | SVG charts |
 
-The site's human pages are `README.md` (latest picks), `analysis.md` (Pareto analysis and
-catalogue), `data.md` (all data and models) and `usage.md` (the README and CLI usage guide).
+The site's generated human pages are `README.md` (latest picks), `analysis.md` (Pareto analysis and
+catalogue) and `data.md` (all data and models). The hand-written documentation lives under Guides,
+Reference and Concepts, starting from `_home.md`.
 
 ## Contract stability
 
