@@ -191,7 +191,7 @@ def render_analysis_markdown(
     lines = stale_banner(select_payload, snapshot_payload)
     lines.extend(
         _render_report_header(
-            "## OpenCode Go Model Optimizer — Live Pareto Analysis & Catalog",
+            "# OpenCode Go Model Optimizer — Live Pareto Analysis & Catalog",
             select_payload,
             run_url=run_url,
             site_base=site_base,

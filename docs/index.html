@@ -35,13 +35,13 @@
       }
 
       function currentRoute() {
-        return (window.location.hash.replace(/^#\/?/, '').split('?')[0] || 'README')
+        return (window.location.hash.replace(/^#\/?/, '').split('?')[0] || '_home')
           .replace(/\.md$/, '');
       }
 
       function isHomeRoute() {
         var route = currentRoute();
-        return route === '' || route === 'README';
+        return route === '' || route === '_home';
       }
 
       function sidebarTagline() {
@@ -61,7 +61,9 @@
             .replace(/^\//, '')
             .split('?')[0]
             .replace(/\.md$/, '');
-          var active = (isHomeRoute() && (target === '' || target === 'README')) || target === route;
+          var active = isHomeRoute()
+            ? (target === '' || target === '_home')
+            : target === route;
           link.parentElement.classList.toggle('active', active);
           if (active) {
             link.setAttribute('aria-current', 'page');
@@ -69,18 +71,6 @@
             link.removeAttribute('aria-current');
           }
         });
-      }
-
-      function promoteFirstHeading(article) {
-        if (article.querySelector('h1')) return;
-        var h2 = article.querySelector('h2');
-        if (!h2) return;
-        var h1 = document.createElement('h1');
-        Array.prototype.forEach.call(h2.attributes, function (attr) {
-          h1.setAttribute(attr.name, attr.value);
-        });
-        h1.innerHTML = h2.innerHTML;
-        h2.replaceWith(h1);
       }
 
       function enhanceChrome() {
@@ -282,42 +272,59 @@
         });
       }
 
-      function enhanceHome(article) {
-        if (!isHomeRoute() || article.querySelector('.hero')) return;
-        var runHeading = article.querySelector('h2');
-        if (runHeading && runHeading.textContent.indexOf('Latest Tier Selections') !== -1) {
-          runHeading.textContent = 'Latest picks for this run';
-        }
-        var hero = document.createElement('header');
-        hero.className = 'hero';
-        hero.innerHTML =
-          '<div class="hero-copy">' +
-            '<h1>OpenCode Go model tiers, picked by Pareto efficiency.</h1>' +
-            '<p class="hero-lede">See this run&rsquo;s heavy, balanced, light and free picks, ranked by benchmark quality against quota burn. Refreshed by CI every run.</p>' +
-            '<div class="hero-actions">' +
-              '<a class="hero-cta" href="#/README?id=tier-selections">See this run&rsquo;s picks</a>' +
-              '<a class="hero-link" href="#/analysis">Pareto analysis</a>' +
-              '<a class="hero-link" href="#/data">All data &amp; JSON</a>' +
-            '</div>' +
-          '</div>' +
-          '<figure class="hero-plot" aria-hidden="true">' +
-            '<svg viewBox="0 0 320 240" role="presentation">' +
-              '<path class="hero-plot-axis" d="M28 14v196h276"/>' +
-              '<path class="hero-plot-axis" d="M28 210l-5-8m5 8l5-8M304 210l-8-5m8 5l-8 5"/>' +
-              '<path class="hero-plot-fill" d="M36 196l52-16v-30l48-34v-28l44-30h28l44-26v178H36z"/>' +
-              '<path class="hero-plot-frontier" d="M36 196l52-16v-30l48-34v-28l44-30h28l44-26"/>' +
-              '<circle class="hero-plot-dot" cx="88" cy="180" r="3.5"/>' +
-              '<circle class="hero-plot-dot" cx="136" cy="150" r="3.5"/>' +
-              '<circle class="hero-plot-dot" cx="180" cy="88" r="3.5"/>' +
-              '<circle class="hero-plot-dot" cx="224" cy="58" r="3.5"/>' +
-              '<circle class="hero-plot-ring" cx="252" cy="32" r="11"/>' +
-              '<circle class="hero-plot-dot hero-plot-dot--selected" cx="252" cy="32" r="5"/>' +
-              '<text class="hero-plot-label" x="30" y="232">quota burn</text>' +
-              '<text class="hero-plot-label" x="0" y="0" transform="translate(14 124) rotate(-90)">quality</text>' +
-              '<text class="hero-plot-label hero-plot-label--strong" x="272" y="28">heavy</text>' +
-            '</svg>' +
-          '</figure>';
-        article.prepend(hero);
+      function enhanceHomePicks(article) {
+        if (!isHomeRoute() || article.querySelector('.home-picks')) return;
+        fetch('select.json', { cache: 'no-cache' })
+          .then(function (response) { return response.ok ? response.json() : null; })
+          .then(function (payload) {
+            if (!payload || !payload.plans || article.querySelector('.home-picks')) return;
+            var planId = payload.plan || 'go';
+            var plan = payload.plans[planId] || {};
+            var tiers = plan.tiers || payload.tiers || {};
+            var names = plan.names || payload.names || {};
+            var box = document.createElement('section');
+            box.className = 'home-picks';
+            var title = document.createElement('h2');
+            title.textContent = 'This run · ' + planId;
+            box.appendChild(title);
+            var list = document.createElement('ul');
+            ['heavy', 'balanced', 'light', 'free'].forEach(function (tier) {
+              if (!tiers[tier]) return;
+              var item = document.createElement('li');
+              var label = document.createElement('span');
+              label.className = 'pick-tier';
+              label.textContent = tier;
+              var model = document.createElement('code');
+              model.textContent = tiers[tier];
+              item.appendChild(label);
+              item.appendChild(model);
+              if (names[tier]) {
+                var name = document.createElement('span');
+                name.className = 'pick-name';
+                name.textContent = names[tier];
+                item.appendChild(name);
+              }
+              list.appendChild(item);
+            });
+            if (!list.children.length) return;
+            box.appendChild(list);
+            var meta = document.createElement('p');
+            meta.className = 'home-picks-meta';
+            var all = document.createElement('a');
+            all.href = '#/README';
+            all.textContent = 'All plans and fallbacks';
+            meta.appendChild(all);
+            if (payload.generated_at) {
+              meta.appendChild(document.createTextNode(' · generated '));
+              var stamp = document.createElement('code');
+              stamp.textContent = payload.generated_at;
+              meta.appendChild(stamp);
+            }
+            box.appendChild(meta);
+            var heading = article.querySelector('h1');
+            if (heading) heading.insertAdjacentElement('afterend', box); else article.prepend(box);
+          })
+          .catch(function () { /* The picks strip is a bonus; the static links still work. */ });
       }
 
       function enhanceTables(article) {
@@ -453,6 +460,7 @@
         repo: repoUrl,
         loadSidebar: true,
         relativePath: true,
+        homepage: '_home.md',
         alias: {
           '/.*/_sidebar.md': '/_sidebar.md'
         },
@@ -484,8 +492,7 @@
             hook.doneEach(function () {
               var article = document.querySelector('.markdown-section');
               if (article) {
-                enhanceHome(article);
-                promoteFirstHeading(article);
+                enhanceHomePicks(article);
                 enhanceMetadataLinks(article);
                 enhanceTables(article);
                 enhancePlanTabs(article);

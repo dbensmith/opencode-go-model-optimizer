@@ -17,6 +17,8 @@ def test_docsify_files_exist() -> None:
     assert (docs_dir / "_sidebar.md").is_file()
     assert (docs_dir / "_404.md").is_file()
     assert (docs_dir / "README.md").is_file()
+    assert (docs_dir / "_home.md").is_file()
+    assert (docs_dir / "getting-started.md").is_file()
     assert (docs_dir / "analysis.md").is_file()
     assert (docs_dir / "data.md").is_file()
     assert (docs_dir / "index.html").is_file()
@@ -24,13 +26,12 @@ def test_docsify_files_exist() -> None:
         "how-to/consume-published-json.md",
         "how-to/choose-models-for-a-workload.md",
         "how-to/enforce-privacy.md",
-        "how-to/run-offline.md",
+        "how-to/snapshots.md",
         "how-to/automate-in-ci.md",
-        "how-to/diff-snapshots.md",
+        "reference/cli.md",
         "reference/outputs.md",
         "explanation/tier-selection.md",
         "explanation/data-sources.md",
-        "explanation/architecture.md",
     ):
         assert (docs_dir / page).is_file()
     assert (_ROOT / "CONTRIBUTING.md").is_file()
@@ -42,9 +43,7 @@ def test_docsify_files_exist() -> None:
     sidebar_content = (docs_dir / "_sidebar.md").read_text(encoding="utf-8")
     data_content = (docs_dir / "data.md").read_text(encoding="utf-8")
     readme_content = (docs_dir / "README.md").read_text(encoding="utf-8")
-    architecture_content = (docs_dir / "explanation" / "architecture.md").read_text(
-        encoding="utf-8"
-    )
+    architecture_content = (_ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")
     theme_content = (assets_dir / "theme.css").read_text(encoding="utf-8")
     assert "window.$docsify" in index_content
     assert "name: 'OpenCode Go Optimizer'" in index_content
@@ -58,7 +57,9 @@ def test_docsify_files_exist() -> None:
     assert "run-optimizer.yml" not in readme_content
     assert "Publishing pipeline" in architecture_content
     assert "Scheduled CI (run-optimizer.yml)" in architecture_content
-    assert "select.json" in sidebar_content
+    assert "select.json" not in sidebar_content
+    assert "/data.md" in sidebar_content
+    assert "homepage: '_home.md'" in index_content
     assert "loadSidebar: true" in index_content
     assert "relativePath: true" in index_content
     assert "alias:" in index_content
@@ -75,6 +76,8 @@ def test_docsify_files_exist() -> None:
     assert 'name="referrer" content="strict-origin-when-cross-origin"' in index_content
     assert 'crossorigin="anonymous"' in index_content
     assert "enhancePlanTabs" in index_content
+    assert "enhanceHomePicks" in index_content
+    assert "select.json" in index_content
     assert "updateTableFades" in index_content
     assert "data-plan-tabs" in index_content
     assert "@media (prefers-color-scheme: dark)" in theme_content
@@ -82,6 +85,7 @@ def test_docsify_files_exist() -> None:
     assert ".plan-tab" in theme_content
     assert ".plan-tab-panel" in theme_content
     assert ".plan-panel-title" in theme_content
+    assert ".home-picks" in theme_content
 
 
 def test_renovate_custom_manager_matches_cdn_urls_and_setup_uv() -> None:
@@ -351,7 +355,8 @@ def test_workflow_has_pages_and_pr_comment() -> None:
     assert "select.json is missing one or more plans" in workflow_text
     assert "cp CONTRIBUTING.md out/site/CONTRIBUTING.md" in workflow_text
     assert "cp LICENSE out/site/LICENSE.md" in workflow_text
-    assert "s|](docs/|](|g" in workflow_text
+    assert "out/site/usage.md" not in workflow_text
+    assert "cp README.md out/site" not in workflow_text
     assert "steps.optimizer.outputs.optimizer_status == '0'" in workflow_text
     assert workflow_text.index("Upload Docsify site artifact") < workflow_text.index(
         "Fail if the optimizer failed"
@@ -406,18 +411,25 @@ def test_docsify_analysis_page_and_sidebar() -> None:
     sidebar_md = docs_dir / "_sidebar.md"
     assert sidebar_md.is_file()
     sidebar_text = sidebar_md.read_text(encoding="utf-8")
+    assert "- [Home](/_home.md)" in sidebar_text
     assert "- [Latest picks](/README.md)" in sidebar_text
     assert "analysis.md" in sidebar_text
     assert "data.md" in sidebar_text
-    assert "select.json" in sidebar_text
-    assert "rank.json" in sidebar_text
-    assert "models.json" in sidebar_text
-    assert "plans/go.json" in sidebar_text
+    for artifact in (
+        "select.json",
+        "rank.json",
+        "models.json",
+        "plans/go.json",
+        "snapshot.json",
+        "free-matrix.json",
+    ):
+        assert artifact not in sidebar_text
     assert "pareto/" not in sidebar_text
     assert "allowance/" not in sidebar_text
-    assert "snapshot.json" in sidebar_text
-    assert "free-matrix.json" in sidebar_text
+    assert "getting-started.md" in sidebar_text
     assert "how-to/consume-published-json.md" in sidebar_text
+    assert "how-to/snapshots.md" in sidebar_text
+    assert "reference/cli.md" in sidebar_text
     assert "reference/outputs.md" in sidebar_text
     assert "explanation/tier-selection.md" in sidebar_text
     assert "CONTRIBUTING.md" in sidebar_text
@@ -433,8 +445,9 @@ def test_docs_clean_hardcoded_examples() -> None:
     assert "Gemini 4 Argon" not in readme_text
     assert "Worked example (live" not in readme_text
     assert "analysis.md" not in readme_text
-    assert "## Options" in readme_text
-    assert "## Exit codes" in readme_text
+    assert "## Options" not in readme_text
+    assert "## Exit codes" not in readme_text
+    assert "reference/cli" in readme_text
     assert "```mermaid" in readme_text
     assert "flowchart LR" in readme_text
 

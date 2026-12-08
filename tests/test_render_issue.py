@@ -223,6 +223,19 @@ def test_render_issue_accepts_all_plan_collection() -> None:
     assert "Why these picks" in tabbed
     assert "### Update Explanation" not in tabbed
 
+    compact = _MOD.render_issue_markdown(
+        payload,
+        _rank_models(),
+        plan_tabs=True,
+        compact=True,
+        site_url="https://example.github.io/repo/",
+    )
+    assert compact.startswith("# OpenCode Go Model Optimizer")
+    assert "data-plan-tabs" in compact
+    assert "Full Comparison Catalog" not in compact
+    assert "Other Choices & Published Data" not in compact
+    assert "Full Script Output" not in compact
+
 
 def test_render_cli_writes_plan_tab_readme(tmp_path: Path) -> None:
     primary = _select_payload()

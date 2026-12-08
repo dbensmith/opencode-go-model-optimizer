@@ -60,15 +60,16 @@ missing pick should block a deployment instead of silently shipping an empty slo
 
 ## Fail when the catalogue changes
 
+`diff --fail-on-change` exits `2` when the catalogue, pricing, status, capability, privacy or tier
+assignments changed. That is useful for a scheduled "tell me when something moved" job:
+
 ```bash
 opencode-go-model-optimizer fetch --out before.json
 opencode-go-model-optimizer fetch --out after.json
 opencode-go-model-optimizer diff --old before.json --new after.json --fail-on-change
 ```
 
-`diff --fail-on-change` exits `2` when the catalogue, pricing, status, capability, privacy or
-tier assignments changed. That is useful for a scheduled "tell me when something moved" job.
-See [Diff two snapshots](diff-snapshots.md).
+See [Snapshots & offline](snapshots.md) for the full diff report and JSON fields.
 
 ## Treat AA outages as neutral
 
@@ -150,6 +151,6 @@ jobs:
 
 ## See also
 
-- [Run offline or from a saved snapshot](run-offline.md)
-- [Diff two snapshots](diff-snapshots.md)
-- [Output formats and JSON contract](../reference/outputs.md)
+- [Snapshots & offline](snapshots.md)
+- [CLI reference](../reference/cli.md)
+- [JSON output reference](../reference/outputs.md)

@@ -202,6 +202,7 @@ def _write_site_pages(args: argparse.Namespace, inputs: dict[str, Any]) -> None:
             snapshot_payload=inputs["snapshot_payload"],
             pareto_status=args.select_status,
             plan_tabs=True,
+            compact=True,
         )
         _write_text(args.readme_output, readme_md)
 
