@@ -926,7 +926,7 @@ def test_cli_custom_tokens_weights_and_max_burn(tmp_path, capsys):
     assert rc_rank_empty == 1
     err = capsys.readouterr().err
     assert "BenchmarksUnavailableError" in err
-    assert "no eligible paid models have benchmark data" in err
+    assert "no eligible models have benchmark data" in err
 
 
 def test_cli_diff_table_json_and_exit_codes(tmp_path, capsys):
@@ -1395,7 +1395,7 @@ def test_cli_missing_aa_benchmarks_fail_with_reason(tmp_path, capsys):
         captured = capsys.readouterr()
         assert captured.out == ""
         assert "BenchmarksUnavailableError" in captured.err
-        assert "no eligible paid models have benchmark data" in captured.err
+        assert "no eligible models have benchmark data" in captured.err
         assert "Artificial Analysis returned HTTP 429" in captured.err
 
 

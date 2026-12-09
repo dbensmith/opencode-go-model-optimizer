@@ -483,21 +483,29 @@ def test_effective_quality():
 
 
 def test_evaluate_pareto_edge_cases():
-    # No benchmarked models: all preview, deprecated, zero-cost, or without aa_iq
+    # No benchmarked models: deprecated or without aa_iq
     unbenchmarked = [
-        make_model("m-preview", is_preview=True, aa_iq=80.0),
         make_model("m-paid", output=1.0, aa_iq=80.0, status="deprecated"),
-        make_model("m-zero", aa_iq=80.0),
         make_model("m-deprecated", status="deprecated", aa_iq=80.0),
         NormalizedModel(id="m-no-iq", aa_iq=None),
     ]
     res = evaluate_pareto(unbenchmarked)
     assert [m.id for m in res] == [m.id for m in unbenchmarked]
-    assert [m.effective_quality for m in res] == [80.0, 80.0, 80.0, 80.0, 0.0]
+    assert [m.effective_quality for m in res] == [80.0, 80.0, 0.0]
     assert all(m.bpe is None for m in res)
 
+    # Zero-cost models with AA data are benchmarked too: the higher quality wins at burn 0
+    free_models = [
+        make_model("m-preview", is_preview=True, aa_iq=80.0),
+        make_model("m-zero", aa_iq=70.0),
+    ]
+    r_preview, r_zero = evaluate_pareto(free_models)
+    assert r_preview.bpe is not None and r_zero.bpe is not None
+    assert r_preview.is_pareto is True
+    assert r_zero.is_pareto is False
+
     # Models with zero burn, extreme burn, and NaN guards
-    # mA has is_zero_cost manually set to False, so it is evaluated in benchmarked, but turn_cost is 0.0 -> burn is 0.0
+    # mA forces the priced path (is_zero_cost False) despite zero token prices, so burn is inf
     mA = NormalizedModel(
         id="mA",
         aa_iq=60.0,
@@ -1478,16 +1486,24 @@ def test_tier_ranking_and_catalog_tie_breaking():
 
 
 @pytest.mark.parametrize("allocator", [select_tiers, rank_catalog], ids=["select", "rank"])
-def test_missing_paid_aa_is_a_hard_failure(allocator):
+def test_missing_aa_is_a_hard_failure(allocator):
     models = [
         make_model("unbenchmarked-paid", monthly_allowance=50.0, output=1.0),
-        make_model("free-with-aa", aa_iq=99.0),
+        make_model("unbenchmarked-free"),
     ]
 
-    with pytest.raises(
-        BenchmarksUnavailableError, match="no eligible paid models have benchmark data"
-    ):
+    with pytest.raises(BenchmarksUnavailableError, match="no eligible models have benchmark data"):
         allocator(models, SelectionCriteria(top_n=2))
+
+
+def test_free_model_with_aa_can_win_a_paid_tier():
+    free = make_model("free-quality", aa_iq=90.0)
+    paid = make_model("paid-mid", aa_iq=40.0, output=1.0, monthly_allowance=50.0)
+
+    selection = select_tiers([free, paid], SelectionCriteria())
+
+    assert selection.primary["free"] == "opencode-go/free-quality"
+    assert selection.primary["heavy"] == "opencode-go/free-quality"
 
 
 @pytest.mark.parametrize("allocator", [select_tiers, rank_catalog], ids=["select", "rank"])
@@ -1514,7 +1530,7 @@ def test_ineligible_paid_aa_is_a_hard_failure(allocator, scenario):
     else:
         overrides["model_type"] = "embedding"
 
-    with pytest.raises(BenchmarksUnavailableError, match="no eligible paid models"):
+    with pytest.raises(BenchmarksUnavailableError, match="no eligible models"):
         allocator([make_model("benchmarked", **overrides)], criteria)
 
 

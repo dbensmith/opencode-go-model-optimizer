@@ -29,7 +29,7 @@ BALANCED_QUALITY_RATIO = 0.6
 
 
 class BenchmarksUnavailableError(ValueError):
-    """Pareto ranking has no eligible paid model with Artificial Analysis data.
+    """Pareto ranking has no eligible model with Artificial Analysis data.
 
     ``transient`` marks a rate limit/cooldown, 5xx, or network failure so the CLI can
     report it neutrally (exit 4) instead of treating it as a real failure (exit 1).
@@ -166,7 +166,7 @@ def _rank_paid_tiers(
     benchmarked = filter_benchmarked_models(evaluated, c.skip_models)
     if not benchmarked:
         raise BenchmarksUnavailableError(
-            "Pareto ranking requires Artificial Analysis benchmarks, but no eligible paid "
+            "Pareto ranking requires Artificial Analysis benchmarks, but no eligible "
             "models have benchmark data; AA data is missing or failed"
         )
 
