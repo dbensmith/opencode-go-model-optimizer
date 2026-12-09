@@ -76,9 +76,10 @@ def test_warning_for_missing_privacy_row():
     assert any("no docs privacy row: x" in w for w in warnings)
 
 
-def test_missing_privacy_warning_only_covers_active_chat_models():
+def test_missing_privacy_warning_only_covers_available_chat_models():
     models = [
         make_model("active-chat"),
+        make_model("beta-chat", status="beta"),
         make_model("active-embedding", model_type="embedding"),
         make_model("old-chat", status="deprecated"),
     ]
@@ -87,7 +88,8 @@ def test_missing_privacy_warning_only_covers_active_chat_models():
     merge_privacy(models, {}, warnings)
 
     assert warnings == [
-        "1 active model(s) have no docs privacy row: active-chat (and no Go privacy flags)"
+        "2 available model(s) have no docs privacy row: active-chat, beta-chat "
+        "(and no Go privacy flags)"
     ]
 
 

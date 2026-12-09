@@ -55,6 +55,7 @@ from opencode_go_model_optimizer.ingest.models import (
     Snapshot,
     SnapshotMetadata,
     effective_plan,
+    is_model_available,
 )
 from opencode_go_model_optimizer.ingest.snapshot import (
     fetch_and_build_snapshot,
@@ -284,7 +285,7 @@ def _preferred_issues(
     if not criteria.preferred_tiers:
         return []
     candidate_ids = {
-        ref for m in selection.models if m.status == "active" for ref in (m.id, m.full_id)
+        ref for m in selection.models if is_model_available(m) for ref in (m.id, m.full_id)
     }
     privacy_excluded = {
         ref for m in models if not passes_privacy(m, criteria) for ref in (m.id, m.full_id)

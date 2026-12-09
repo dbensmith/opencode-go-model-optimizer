@@ -10,7 +10,7 @@ opencode-go-model-optimizer --version
 | Command | Purpose |
 | --- | --- |
 | `select` | Pick one model per tier for every plan. Default format: `json` |
-| `rank` | Rank every active model by Pareto metrics. Default format: `table` |
+| `rank` | Rank every available model by Pareto metrics. Default format: `table` |
 | `diff` | Compare two snapshots. Default format: `table` |
 | `fetch` | Capture a normalized, timestamped snapshot to a file |
 
@@ -45,7 +45,7 @@ See [JSON output](outputs.md) for the full payload contract.
 
 ## `rank`
 
-Ranks every active model by Pareto metrics.
+Ranks every available model by Pareto metrics.
 
 ```bash
 opencode-go-model-optimizer rank

@@ -430,7 +430,7 @@ def test_cli_select_profile_and_explain(tmp_path, capsys):
         },
         {
             "model_id": "opencode-go/deprecated-old-model",
-            "reasons": ["status is 'deprecated' (not active)"],
+            "reasons": ["status is 'deprecated' (unavailable)"],
         },
         {
             "model_id": "opencode-go/kappa-free",

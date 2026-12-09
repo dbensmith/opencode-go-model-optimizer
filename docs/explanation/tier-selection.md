@@ -21,7 +21,9 @@ flowchart TD
 
 ## 1. Classify from published data
 
-Only active text models are considered. Classification uses published prices and allowances,
+Only available text models are considered. A model is unavailable only in a terminal
+catalogue status (`deprecated`, `retired`, `disabled`); newer lifecycle labels such as `beta`
+or `preview` do not hide it. Classification uses published prices and allowances,
 never an ID or name suffix:
 
 | Published state | Result |
@@ -149,7 +151,7 @@ BPE, quality, burn and speed. The primary pick is always first.
 
 ## 7. Pick the free tier
 
-The free pool uses the same filtered models as the paid tiers. Eligible models are active chat
+The free pool uses the same filtered models as the paid tiers. Eligible models are available chat
 models whose published prices are all zero and which publish no monthly allowance. They are
 ranked by:
 

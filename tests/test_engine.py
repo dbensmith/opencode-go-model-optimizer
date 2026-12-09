@@ -156,6 +156,31 @@ def test_published_data_classification_rules():
     ] == ["no published allowance for plan go"]
 
 
+def test_lifecycle_statuses_are_available_unless_terminal():
+    """Beta and preview models stay selectable; only terminal statuses are dropped."""
+    beta_free = make_model("beta-free", status="beta", release_date="2026-12-06")
+    preview_free = make_model("preview-free", status="preview", release_date="2026-11-01")
+    deprecated_free = make_model("old-free", status="deprecated")
+
+    assert classify_catalog_model(beta_free, "go")[0] == "free"
+    assert classify_catalog_model(preview_free, "go")[0] == "free"
+    assert classify_catalog_model(deprecated_free, "go") == (
+        "dropped",
+        "status is 'deprecated' (unavailable)",
+    )
+
+    assert [m.id for m in rank_free_models([beta_free, preview_free, deprecated_free])] == [
+        "beta-free",
+        "preview-free",
+    ]
+
+    beta_paid = make_model(
+        "beta-paid", output=1.0, plan_allowances={"go": 15.0}, aa_iq=90.0, status="beta"
+    )
+    selection = select_tiers([beta_paid], SelectionCriteria())
+    assert selection.primary["heavy"] == "opencode-go/beta-paid"
+
+
 def test_selection_reports_excluded_models_with_reasons():
     models = [
         make_model("eligible", output=1.0, monthly_allowance=5.0, aa_iq=80.0),
@@ -194,7 +219,7 @@ def test_selection_reports_excluded_models_with_reasons():
     assert reasons["opencode-go/incomplete"] == [
         "catalogue inconsistency: zero price with a published allowance"
     ]
-    assert reasons["opencode-go/old"] == ["status is 'deprecated' (not active)"]
+    assert reasons["opencode-go/old"] == ["status is 'deprecated' (unavailable)"]
     assert "paid model trains" in reasons["opencode-go/train"][0]
 
 
