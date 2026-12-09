@@ -134,7 +134,8 @@ Let `best` be the highest quality on the frontier. The tier rankings are:
 | `light` | Lowest burn among frontier models with quality at least 40% of `best`, then highest quality, BPE and speed |
 
 The quality bands are inclusive. If a band is empty, that tier's pool falls back to the full
-frontier.
+frontier. Value is `quality / burn`; a zero-burn model with quality has infinite value, so it
+outranks paid models in the `heavy` and `balanced` bands rather than trailing them.
 
 `light` has a quality floor as well as `heavy` and `balanced`: a zero-burn model is always the
 lowest-burn frontier member, so without it a much weaker free model would win `light` over a

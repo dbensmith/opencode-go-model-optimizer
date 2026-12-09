@@ -1023,6 +1023,17 @@ def test_light_quality_floor_rejects_weak_zero_burn_model():
     assert _tiers([weak_free])["light"] == "opencode-go/weak-free"
 
 
+def test_zero_burn_model_wins_value_tiers_by_quality():
+    free = make_model("free-strong", aa_iq=60.0)
+    paid = make_model("paid-good", aa_iq=90.0, output=1.0, monthly_allowance=100.0)
+
+    tiers = _tiers([free, paid])
+
+    assert tiers["heavy"] == "opencode-go/paid-good"
+    # Free has infinite value at zero burn, so it beats the higher-quality paid model here.
+    assert tiers["balanced"] == "opencode-go/free-strong"
+
+
 def test_free_tier_promotes_runner_up_when_pick_wins_a_paid_tier():
     # The newest free model is also the strongest, so it wins light; the runner-up takes free.
     best_free = make_model("best-free", aa_iq=90.0, release_date="2026-12-09")
