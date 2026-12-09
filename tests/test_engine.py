@@ -31,12 +31,6 @@ from opencode_go_model_optimizer.engine.tiers import (
     select_tiers,
 )
 from opencode_go_model_optimizer.formatters.rank import format_rank_json
-from opencode_go_model_optimizer.ingest.artificial_analysis import norm_name
-from opencode_go_model_optimizer.ingest.catalogue import (
-    apply_request_estimates,
-    parse_catalogue_http,
-)
-from opencode_go_model_optimizer.ingest.console import RequestProfiles
 from opencode_go_model_optimizer.ingest.models import (
     ModelLimit,
     NormalizedModel,
@@ -45,8 +39,8 @@ from opencode_go_model_optimizer.ingest.models import (
     TokenCost,
     classify_catalog_model,
 )
-from opencode_go_model_optimizer.ingest.snapshot import apply_plan
-from tests.conftest import CATALOGUE_HTTP_DATA, SYNTHETIC_AA_BENCHMARKS
+from opencode_go_model_optimizer.ingest.snapshot import apply_plan, load_snapshot
+from tests.conftest import FIXTURES_DIR
 from tests.factories import make_model
 
 
@@ -69,23 +63,18 @@ def _rank(models, **kw):
 
 
 def _get_fixture_models() -> list[NormalizedModel]:
-    models = parse_catalogue_http(CATALOGUE_HTTP_DATA)
-    for model in models:
-        benchmark = SYNTHETIC_AA_BENCHMARKS.get(norm_name(model.name))
-        if benchmark is not None:
-            model.aa_iq = benchmark["iq"]
-            model.aa_coding = benchmark["coding"]
-    # Console-profile estimates reproduce the old general mix as the burn basis.
-    apply_request_estimates(models, RequestProfiles(default=(750, 60000, 250), by_model={}))
-    return apply_plan(models, "go")
+    # Renamed live snapshot (see scripts/refresh_test_fixtures.py): real
+    # prices, AA scores and estimates under fictional model names.
+    snap = load_snapshot(FIXTURES_DIR / "live_snapshot.json")
+    return apply_plan([m.model_copy(deep=True) for m in snap.models], "go")
 
 
 def test_free_ranking():
     models = _get_fixture_models()
     ranked = rank_free_models(models)
 
-    # Newest release first: delta (2026-10-01), epsilon (2026-09-20), kappa (2026-08-25)
-    assert [m.id for m in ranked] == ["delta-contributor", "epsilon-free", "kappa-free"]
+    # Newest release first: tango (2026-12-09), sierra (2026-12-06), romeo (2026-12-01), kilo (2026-10-24)
+    assert [m.id for m in ranked] == ["tango-free", "sierra-free", "romeo-contributor", "kilo-free"]
 
 
 def test_classification_uses_only_published_prices_and_allowances():
@@ -353,8 +342,8 @@ def test_turn_cost_and_burn():
 
 def test_pareto_evaluation():
     models = _get_fixture_models()
-    alpha = next(m for m in models if m.id == "alpha-max")
-    beta = next(m for m in models if m.id == "beta-flash")
+    alpha = next(m for m in models if m.id == "india-4")
+    beta = next(m for m in models if m.id == "alpha-flash")
     alpha.aa_iq = 45.0
     beta.aa_iq = 45.0
     evaluated = evaluate_pareto(models)
@@ -362,11 +351,11 @@ def test_pareto_evaluation():
 
     by_id = {m.id: m for m in evaluated}
     assert all(m.effective_quality is not None for m in evaluated)
-    assert by_id["alpha-max"].effective_quality == effective_quality(alpha)
-    assert by_id["beta-flash"].effective_quality == effective_quality(beta)
-    assert by_id["alpha-max"].composite_burn_pct is not None
-    assert by_id["beta-flash"].composite_burn_pct is not None
-    assert by_id["beta-flash"].bpe is not None
+    assert by_id["india-4"].effective_quality == effective_quality(alpha)
+    assert by_id["alpha-flash"].effective_quality == effective_quality(beta)
+    assert by_id["india-4"].composite_burn_pct is not None
+    assert by_id["alpha-flash"].composite_burn_pct is not None
+    assert by_id["alpha-flash"].bpe is not None
     # Inputs are never mutated
     assert alpha.composite_burn_pct is None and beta.bpe is None
     assert alpha.effective_quality is None and beta.effective_quality is None
@@ -377,23 +366,23 @@ def test_allocate_tiers():
     tiers = _tiers(models)
 
     assert set(tiers.keys()) == {"heavy", "balanced", "light", "free"}
-    assert tiers["heavy"] == "opencode-go/alpha-max"
-    assert tiers["balanced"] == "opencode-go/beta-pro"
-    assert tiers["light"] == "opencode-go/beta-flash"
-    assert tiers["free"] == "opencode-go/epsilon-free"
+    assert tiers["heavy"] == "opencode-go/india-4"
+    assert tiers["balanced"] == "opencode-go/tango-free"
+    assert tiers["light"] == "opencode-go/tango-free"
+    assert tiers["free"] == "opencode-go/sierra-free"
 
 
 def test_allocate_tiers_with_preferences_and_skips():
     models = _get_fixture_models()
     # Pin preferred model for light
-    prefs = {"light": "opencode-go/alpha-max"}
+    prefs = {"light": "opencode-go/india-4"}
     tiers = _tiers(models, preferred_tiers=prefs)
-    assert tiers["light"] == "opencode-go/alpha-max"
+    assert tiers["light"] == "opencode-go/india-4"
 
-    # Skip beta
-    skips = {"beta-flash"}
+    # Skip alpha-flash
+    skips = {"alpha-flash"}
     tiers_skipped = _tiers(models, skip_models=skips)
-    assert "opencode-go/beta-flash" not in tiers_skipped.values()
+    assert "opencode-go/alpha-flash" not in tiers_skipped.values()
 
 
 def test_rank_catalog():
@@ -564,8 +553,8 @@ def test_allocate_tiers_pareto_comprehensive():
     models = _get_fixture_models()
     for idx, m in enumerate(models):
         m.aa_iq = 50.0 - idx
-    tiers_pref = _tiers(models, preferred_tiers={"heavy": "opencode-go/beta-flash"})
-    assert tiers_pref["heavy"] == "opencode-go/beta-flash"
+    tiers_pref = _tiers(models, preferred_tiers={"heavy": "opencode-go/alpha-flash"})
+    assert tiers_pref["heavy"] == "opencode-go/alpha-flash"
 
     # 2. Multiple frontier models exercise the heavy and balanced quality bands.
     m1 = make_model("f-heavy", aa_iq=90.0, monthly_allowance=100.0, output=10.0)
@@ -686,15 +675,15 @@ def test_rank_catalog_annotates_tiers_and_skips():
     assert set(selection) == {"heavy", "balanced", "light", "free"}
     assert all(selection.values())
 
-    ranked_skipped = _rank(models, skip_models={"alpha-max"})
-    assert all(m.id != "alpha-max" for m in ranked_skipped)
+    ranked_skipped = _rank(models, skip_models={"india-4"})
+    assert all(m.id != "india-4" for m in ranked_skipped)
     assert all(m.rank is not None for m in ranked_skipped)
     assert [m.rank for m in ranked_skipped] == list(range(1, len(ranked_skipped) + 1))
     skipped_tiers = {m.tier for m in ranked_skipped if m.tier is not None}
     assert "free" in skipped_tiers
     assert any(m.tier is None for m in ranked_skipped)
-    # Remaining active models, including previews, stay in the Pareto ranking.
-    assert any(m.id == "omega-preview" for m in ranked_skipped)
+    # Remaining active models stay in the Pareto ranking.
+    assert any(m.id == "lima-argon" for m in ranked_skipped)
 
 
 def test_rank_json_includes_effective_quality():

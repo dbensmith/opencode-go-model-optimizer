@@ -170,14 +170,14 @@ def test_cli_select_json(tmp_path, capsys):
     data = json.loads(captured.out)
     assert "tiers" in data
     assert data["plan"] == "go"
-    assert data["tiers"]["heavy"] == "opencode-go/alpha-max"
-    assert data["tiers"]["balanced"] == "opencode-go/alpha-max"
-    assert data["tiers"]["light"] == "opencode-go/alpha-max"
-    assert data["tiers"]["free"] == "opencode-go/epsilon-free"
-    assert data["names"]["heavy"] == "Alpha Max"
-    assert data["names"]["balanced"] == "Alpha Max"
-    assert data["names"]["light"] == "Alpha Max"
-    assert data["names"]["free"] == "Epsilon Free"
+    assert data["tiers"]["heavy"] == "opencode-go/india-4"
+    assert data["tiers"]["balanced"] == "opencode-go/tango-free"
+    assert data["tiers"]["light"] == "opencode-go/tango-free"
+    assert data["tiers"]["free"] == "opencode-go/sierra-free"
+    assert data["names"]["heavy"] == "India 4"
+    assert data["names"]["balanced"] == "Tango Free"
+    assert data["names"]["light"] == "Tango Free"
+    assert data["names"]["free"] == "Sierra Free"
     assert "excluded" not in data
     assert "profiles" not in data["plans"]["go"]
 
@@ -244,8 +244,8 @@ def test_cli_select_table(tmp_path, capsys):
     assert "Tier" in captured.out
     assert "Model Name" in captured.out
     assert "heavy" in captured.out
-    assert "opencode-go/alpha-max" in captured.out
-    assert "Alpha Max" in captured.out
+    assert "opencode-go/india-4" in captured.out
+    assert "India 4" in captured.out
 
 
 def test_cli_select_env_and_github_output(tmp_path, capsys):
@@ -255,19 +255,19 @@ def test_cli_select_env_and_github_output(tmp_path, capsys):
     rc = main(["select", "--plan", "go", "--format", "env", "--snapshot", str(snap_path)])
     assert rc == 0
     env_out = capsys.readouterr().out
-    assert 'OPENCODE_MODEL_HEAVY="opencode-go/alpha-max"' in env_out
-    assert 'OPENCODE_MODEL_FREE="opencode-go/epsilon-free"' in env_out
-    assert 'OPENCODE_MODEL_HEAVY_NAME="Alpha Max"' in env_out
-    assert 'OPENCODE_MODEL_FREE_NAME="Epsilon Free"' in env_out
+    assert 'OPENCODE_MODEL_HEAVY="opencode-go/india-4"' in env_out
+    assert 'OPENCODE_MODEL_FREE="opencode-go/sierra-free"' in env_out
+    assert 'OPENCODE_MODEL_HEAVY_NAME="India 4"' in env_out
+    assert 'OPENCODE_MODEL_FREE_NAME="Sierra Free"' in env_out
 
     # --format github-output
     rc = main(["select", "--plan", "go", "--format", "github-output", "--snapshot", str(snap_path)])
     assert rc == 0
     gh_out = capsys.readouterr().out
-    assert "heavy=opencode-go/alpha-max" in gh_out
-    assert "free=opencode-go/epsilon-free" in gh_out
-    assert "heavy_name=Alpha Max" in gh_out
-    assert "free_name=Epsilon Free" in gh_out
+    assert "heavy=opencode-go/india-4" in gh_out
+    assert "free=opencode-go/sierra-free" in gh_out
+    assert "heavy_name=India 4" in gh_out
+    assert "free_name=Sierra Free" in gh_out
 
 
 def test_cli_select_all_plans_json_by_default(tmp_path, capsys):
@@ -298,7 +298,7 @@ def test_cli_select_all_plans_uses_plan_specific_allowances(tmp_path, capsys):
         plan: payload["explanations"]["heavy"]["monthly_allowance"]
         for plan, payload in data["plans"].items()
     }
-    assert allowances == {"go": 12.0, "go-plus": 120.0, "go-teams": 24.0}
+    assert allowances == {"go": 15.0, "go-plus": 60.0, "go-teams": 20.0}
 
 
 def test_cli_select_all_plans_env_and_github_output(tmp_path, capsys):
@@ -308,9 +308,9 @@ def test_cli_select_all_plans_env_and_github_output(tmp_path, capsys):
     assert rc == 0
     env_out = capsys.readouterr().out
     assert 'OPENCODE_MODEL_PLANS="go,go-plus,go-teams"' in env_out
-    assert 'OPENCODE_MODEL_GO_HEAVY="opencode-go/alpha-max"' in env_out
-    assert 'OPENCODE_MODEL_GO_PLUS_HEAVY="opencode-go/alpha-max"' in env_out
-    assert 'OPENCODE_MODEL_GO_TEAMS_HEAVY_NAME="Alpha Max"' in env_out
+    assert 'OPENCODE_MODEL_GO_HEAVY="opencode-go/india-4"' in env_out
+    assert 'OPENCODE_MODEL_GO_PLUS_HEAVY="opencode-go/india-4"' in env_out
+    assert 'OPENCODE_MODEL_GO_TEAMS_HEAVY_NAME="India 4"' in env_out
     assert "OPENCODE_MODEL_GO_HEAVY_FALLBACKS=" in env_out
     assert "OPENCODE_MODEL_GO_PLUS_HEAVY_FALLBACKS=" in env_out
 
@@ -318,9 +318,9 @@ def test_cli_select_all_plans_env_and_github_output(tmp_path, capsys):
     assert rc == 0
     gh_out = capsys.readouterr().out
     assert "plans=go,go-plus,go-teams" in gh_out
-    assert "go_heavy=opencode-go/alpha-max" in gh_out
-    assert "go_plus_heavy=opencode-go/alpha-max" in gh_out
-    assert "go_teams_heavy_name=Alpha Max" in gh_out
+    assert "go_heavy=opencode-go/india-4" in gh_out
+    assert "go_plus_heavy=opencode-go/india-4" in gh_out
+    assert "go_teams_heavy_name=India 4" in gh_out
     assert "go_heavy_fallbacks=" in gh_out
 
 
@@ -336,18 +336,18 @@ def test_cli_select_filters_and_overrides(tmp_path, capsys):
             "--snapshot",
             str(snap_path),
             "--skip",
-            "opencode-go/alpha-max",
+            "opencode-go/india-4",
             "--prefer",
-            "heavy=opencode-go/gamma-flash",
+            "heavy=opencode-go/lima-argon",
             "--min-context",
             "100000",
         ]
     )
     assert rc == 0
     data = json.loads(capsys.readouterr().out)
-    assert data["tiers"]["heavy"] == "opencode-go/gamma-flash"
-    assert data["names"]["heavy"] == "Gamma-Flash"
-    assert data["tiers"]["free"] == "opencode-go/epsilon-free"
+    assert data["tiers"]["heavy"] == "opencode-go/lima-argon"
+    assert data["names"]["heavy"] == "Lima Argon"
+    assert data["tiers"]["free"] == "opencode-go/sierra-free"
 
 
 def test_select_json_includes_settings(tmp_path, capsys):
@@ -390,18 +390,18 @@ def test_cli_rank_filters(tmp_path, capsys):
             "--snapshot",
             str(snap_path),
             "--skip",
-            "alpha-max",
+            "india-4",
             "--min-context",
             "120000",
         ]
     )
     assert rc == 0
     models = json.loads(capsys.readouterr().out)["models"]
-    assert all(m["id"] != "alpha-max" for m in models)
+    assert all(m["id"] != "india-4" for m in models)
     assert all(m["limit"]["context"] >= 120000 for m in models)
     free_models = [m for m in models if m.get("tier") == "free"]
     assert len(free_models) == 1
-    assert free_models[0]["id"] == "epsilon-free"
+    assert free_models[0]["id"] == "sierra-free"
 
 
 def test_cli_select_plan_switch(tmp_path):
@@ -439,18 +439,18 @@ def test_cli_select_compact(tmp_path, capsys):
     assert rc == 0
     captured = capsys.readouterr()
     lines = captured.out.strip().splitlines()
-    assert "heavy opencode-go/alpha-max Alpha Max" in lines
-    assert "balanced opencode-go/alpha-max Alpha Max" in lines
-    assert "light opencode-go/alpha-max Alpha Max" in lines
-    assert "free opencode-go/epsilon-free Epsilon Free" in lines
+    assert "heavy opencode-go/india-4 India 4" in lines
+    assert "balanced opencode-go/tango-free Tango Free" in lines
+    assert "light opencode-go/tango-free Tango Free" in lines
+    assert "free opencode-go/sierra-free Sierra Free" in lines
 
     # The default (all plans) prefixes each line with its plan.
     rc = main(["select", "--format", "compact", "--snapshot", str(snap_path)])
     assert rc == 0
     lines = capsys.readouterr().out.strip().splitlines()
-    assert "go heavy opencode-go/alpha-max Alpha Max" in lines
-    assert "go-plus heavy opencode-go/alpha-max Alpha Max" in lines
-    assert "go-teams free opencode-go/epsilon-free Epsilon Free" in lines
+    assert "go heavy opencode-go/india-4 India 4" in lines
+    assert "go-plus heavy opencode-go/india-4 India 4" in lines
+    assert "go-teams free opencode-go/sierra-free Sierra Free" in lines
 
 
 def test_cli_select_profile_and_explain(tmp_path, capsys):
@@ -475,25 +475,61 @@ def test_cli_select_profile_and_explain(tmp_path, capsys):
     assert "profile" not in data
     assert "explanations" in data
     assert "heavy" in data["explanations"]
-    assert data["explanations"]["heavy"]["model_id"] == "opencode-go/alpha-max"
-    assert data["explanations"]["heavy"]["name"] == "Alpha Max"
+    assert data["explanations"]["heavy"]["model_id"] == "opencode-go/tango-free"
+    assert data["explanations"]["heavy"]["name"] == "Tango Free"
     assert "turn_cost_usd" in data["explanations"]["heavy"]
     assert data["excluded"] == [
         {
             "model_id": "opencode-go/delta-contributor",
+            "reasons": ["paid model trains on request data (enable --allow-paid-training)"],
+        },
+        {
+            "model_id": "opencode-go/delta-plus-contributor",
+            "reasons": ["paid model trains on request data (enable --allow-paid-training)"],
+        },
+        {
+            "model_id": "opencode-go/echo-decision",
+            "reasons": ["not a text model (type 'decision')"],
+        },
+        {
+            "model_id": "opencode-go/golf-3",
+            "reasons": ["no Artificial Analysis benchmark for Pareto paid tiers"],
+        },
+        {
+            "model_id": "opencode-go/juliet-3.7-plus",
+            "reasons": ["no Artificial Analysis benchmark for Pareto paid tiers"],
+        },
+        {
+            "model_id": "opencode-go/juliet-embedding",
+            "reasons": ["not a text model (type 'embedding')"],
+        },
+        {
+            "model_id": "opencode-go/kilo-free",
             "reasons": ["free model trains on request data (enable --allow-free-training)"],
         },
         {
-            "model_id": "opencode-go/deprecated-old-model",
-            "reasons": ["status is 'deprecated' (unavailable)"],
+            "model_id": "opencode-go/lima-decision",
+            "reasons": ["not a text model (type 'decision')"],
         },
         {
-            "model_id": "opencode-go/kappa-free",
+            "model_id": "opencode-go/lima-embedding",
+            "reasons": ["not a text model (type 'embedding')"],
+        },
+        {
+            "model_id": "opencode-go/november-2.5",
             "reasons": ["requires Global workspace region (enable --allow-global-region)"],
         },
         {
-            "model_id": "opencode-go/lambda-contributor",
-            "reasons": ["paid model trains on request data (enable --allow-paid-training)"],
+            "model_id": "opencode-go/papa-1.14",
+            "reasons": ["not a text model (type 'decision')"],
+        },
+        {
+            "model_id": "opencode-go/quebec-embedding",
+            "reasons": ["not a text model (type 'embedding')"],
+        },
+        {
+            "model_id": "opencode-go/romeo-contributor",
+            "reasons": ["free model trains on request data (enable --allow-free-training)"],
         },
     ]
 
@@ -511,7 +547,7 @@ def test_cli_select_profile_and_explain(tmp_path, capsys):
     assert rc == 0
     tbl_out = capsys.readouterr().out
     assert "Model Name" in tbl_out
-    assert "Alpha Max" in tbl_out
+    assert "Tango Free" in tbl_out
     assert "IQ" in tbl_out
     assert "Turn Cost" in tbl_out
     assert "Burn %" in tbl_out
@@ -522,9 +558,9 @@ def test_cli_multiplan_offline_snapshot(tmp_path, capsys):
     snap_path = create_temp_snapshot(tmp_path)
     snap = Snapshot.model_validate_json(snap_path.read_text(encoding="utf-8"))
 
-    # Add plan_allowances to Gamma
+    # Add plan_allowances to India 4
     for m in snap.models:
-        if m.id == "gamma-flash":
+        if m.id == "india-4":
             m.plan_allowances = {"go": 60.0, "go-plus": 250.0}
     save_snapshot(snap, snap_path)
 
@@ -539,7 +575,7 @@ def test_cli_multiplan_offline_snapshot(tmp_path, capsys):
             "--plan",
             "go-plus",
             "--prefer",
-            "heavy=opencode-go/gamma-flash",
+            "heavy=opencode-go/india-4",
         ]
     )
     assert rc == 0
@@ -616,7 +652,7 @@ def test_cli_rank_table(tmp_path, capsys):
     assert rc == 0
     captured = capsys.readouterr()
     assert "Rank" in captured.out
-    assert "beta-flash" in captured.out
+    assert "alpha-flash" in captured.out
 
 
 def test_cli_rank_json(tmp_path, capsys):
@@ -954,10 +990,10 @@ def test_cli_custom_weights_and_max_burn(tmp_path, capsys):
             "0",
         ]
     )
-    assert rc_rank_empty == 1
-    err = capsys.readouterr().err
-    assert "BenchmarksUnavailableError" in err
-    assert "no eligible models have benchmark data" in err
+    # --max-burn 0 keeps only zero-burn (free) models, which are benchmarked here.
+    assert rc_rank_empty == 0
+    out = capsys.readouterr().out
+    assert "tango-free" in out
 
 
 def test_cli_diff_table_json_and_exit_codes(tmp_path, capsys):
@@ -980,7 +1016,7 @@ def test_cli_diff_table_json_and_exit_codes(tmp_path, capsys):
     rc_json = main(["diff", "--old", str(old_path), "--new", str(new_path), "--format", "json"])
     assert rc_json == 0
     diff_data = json.loads(capsys.readouterr().out)
-    assert diff_data["status_changes"]["alpha-max"] == {
+    assert diff_data["status_changes"]["alpha-flash"] == {
         "old": "active",
         "new": "deprecated",
     }
@@ -1080,22 +1116,22 @@ def test_prefer_full_id_is_honored_without_warning(tmp_path, capsys):
             "--snapshot",
             str(snap_path),
             "--prefer",
-            "heavy=opencode-go/beta-flash",
+            "heavy=opencode-go/alpha-flash",
         ]
     )
     assert rc == 0
     cap = capsys.readouterr()
     assert "warning" not in cap.err
-    assert json.loads(cap.out)["tiers"]["heavy"] == "opencode-go/beta-flash"
+    assert json.loads(cap.out)["tiers"]["heavy"] == "opencode-go/alpha-flash"
 
 
 def test_prefer_bare_id_is_honored_without_warning(tmp_path, capsys):
     snap_path = create_temp_snapshot(tmp_path)
-    rc = main(["select", "--snapshot", str(snap_path), "--prefer", "heavy=beta-flash"])
+    rc = main(["select", "--snapshot", str(snap_path), "--prefer", "heavy=alpha-flash"])
     assert rc == 0
     cap = capsys.readouterr()
     assert "warning" not in cap.err
-    assert json.loads(cap.out)["tiers"]["heavy"] == "opencode-go/beta-flash"
+    assert json.loads(cap.out)["tiers"]["heavy"] == "opencode-go/alpha-flash"
 
 
 def test_prefer_full_id_unknown_or_skipped_warns(tmp_path, capsys):
@@ -1106,9 +1142,9 @@ def test_prefer_full_id_unknown_or_skipped_warns(tmp_path, capsys):
             "--snapshot",
             str(snap_path),
             "--skip",
-            "opencode-go/beta-flash",
+            "opencode-go/alpha-flash",
             "--prefer",
-            "heavy=opencode-go/beta-flash",
+            "heavy=opencode-go/alpha-flash",
             "--prefer",
             "light=opencode-go/does-not-exist",
         ]
@@ -1116,9 +1152,9 @@ def test_prefer_full_id_unknown_or_skipped_warns(tmp_path, capsys):
     assert rc == 0
     cap = capsys.readouterr()
     err = cap.err
-    assert "preferred model 'opencode-go/beta-flash' for tier 'heavy'" in err
+    assert "preferred model 'opencode-go/alpha-flash' for tier 'heavy'" in err
     assert "preferred model 'opencode-go/does-not-exist' for tier 'light'" in err
-    assert json.loads(cap.out)["tiers"]["heavy"] != "opencode-go/beta-flash"
+    assert json.loads(cap.out)["tiers"]["heavy"] != "opencode-go/alpha-flash"
 
 
 def test_prefer_pin_excluded_by_cost_or_deprecated_warns(tmp_path, capsys):
@@ -1131,19 +1167,19 @@ def test_prefer_pin_excluded_by_cost_or_deprecated_warns(tmp_path, capsys):
             "--max-output-cost",
             "5.0",
             "--prefer",
-            "heavy=alpha-max",
+            "heavy=golf-pro",
             "--prefer",
-            "balanced=deprecated-old-model",
+            "balanced=lima-embedding",
         ]
     )
     assert rc == 0
     cap = capsys.readouterr()
     err = cap.err
-    assert "preferred model 'alpha-max' for tier 'heavy' not found; ignoring" in err
-    assert "preferred model 'deprecated-old-model' for tier 'balanced' not found; ignoring" in err
+    assert "preferred model 'golf-pro' for tier 'heavy' not found; ignoring" in err
+    assert "preferred model 'lima-embedding' for tier 'balanced' not found; ignoring" in err
     out = json.loads(cap.out)["tiers"]
-    assert out["heavy"] != "opencode-go/alpha-max"
-    assert out["balanced"] != "opencode-go/deprecated-old-model"
+    assert out["heavy"] != "opencode-go/golf-pro"
+    assert out["balanced"] != "opencode-go/lima-embedding"
 
 
 def test_cache_ttl_env_invalid(monkeypatch, capsys):
@@ -1410,6 +1446,7 @@ def test_cli_missing_aa_benchmarks_fail_with_reason(tmp_path, capsys):
     for model in snap.models:
         model.aa_iq = None
         model.aa_coding = None
+        model.aa_categories = {}
     snap.metadata.benchmark_source = "none"
     snap.metadata.benchmark_error = "Artificial Analysis returned HTTP 429"
     snap.metadata.benchmark_error_transient = True
@@ -1442,7 +1479,7 @@ def test_cli_select_uses_stale_aa_data_and_reports_error(tmp_path, capsys):
     data = json.loads(capsys.readouterr().out)
     assert data["snapshot"]["benchmark_source"] == "aa_stale"
     assert data["snapshot"]["benchmark_error"] == "Artificial Analysis returned HTTP 429"
-    assert data["tiers"]["heavy"] == "opencode-go/alpha-max"
+    assert data["tiers"]["heavy"] == "opencode-go/india-4"
 
     assert main(["rank", "--snapshot", str(path), "--format", "json"]) == 0
     assert len(json.loads(capsys.readouterr().out)["models"]) > 0
@@ -1463,6 +1500,7 @@ def _snapshot_with_aa_error(tmp_path, message: str, *, transient: bool):
     for model in snap.models:
         model.aa_iq = None
         model.aa_coding = None
+        model.aa_categories = {}
     snap.metadata.benchmark_source = "none"
     snap.metadata.benchmark_error = message
     snap.metadata.benchmark_error_transient = transient
@@ -1500,6 +1538,7 @@ def test_cli_real_aa_error_exits_one(tmp_path, capsys):
     for model in snap.models:
         model.aa_iq = None
         model.aa_coding = None
+        model.aa_categories = {}
     no_bench_path = tmp_path / "no_bench.json"
     save_snapshot(snap, no_bench_path)
     assert main(["select", "--snapshot", str(no_bench_path)]) == 1
