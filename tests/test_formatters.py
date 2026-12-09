@@ -140,6 +140,41 @@ def test_format_select_all_json_collection():
     assert {key: data[key] for key in stamps} == stamps
 
 
+def test_format_select_all_json_nests_profiles():
+    stamps = {
+        "generated_at": "2026-11-10T00:00:02Z",
+        "opencode_fetched_at": "2026-11-10T00:00:00Z",
+        "intelligence_fetched_at": "2026-11-09T23:00:00Z",
+    }
+
+    def payload(plan: str, profile: str) -> dict[str, object]:
+        return select_json_payload(
+            {"heavy": f"opencode-go/{plan}-{profile}-heavy"},
+            plan=plan,
+            provenance=stamps,
+            names={"heavy": f"{plan} {profile} heavy"},
+            snapshot_info={"source": "file"},
+            settings={"profile": profile},
+        )
+
+    profiles = {
+        profile: {plan: payload(plan, profile) for plan in ("go", "go-plus")}
+        for profile in ("general", "coding")
+    }
+    data = json.loads(
+        format_select_all_json(profiles["general"], primary_plan="go", profiles=profiles)
+    )
+    assert data["tiers"] == {"heavy": "opencode-go/go-general-heavy"}
+    assert data["plans"]["go"]["profiles"]["coding"]["tiers"] == {
+        "heavy": "opencode-go/go-coding-heavy"
+    }
+    assert data["plans"]["go-plus"]["profiles"]["general"]["settings"] == {"profile": "general"}
+    # Top level mirrors the primary plan, profiles included.
+    assert data["profiles"] == data["plans"]["go"]["profiles"]
+    # Profile payloads do not nest further profiles.
+    assert "profiles" not in data["profiles"]["coding"]
+
+
 def test_format_select_all_compact_and_env():
     tiers = {
         "go": {"heavy": "opencode-go/alpha", "balanced": "", "free": "opencode-go/free"},

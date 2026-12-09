@@ -14,6 +14,7 @@ The default. With no `--plan`, the payload is one versioned collection containin
 | --- | --- | --- | --- |
 | `schema_version` | integer | always | Version of the all-plan collection envelope (`1`) |
 | `plans` | object | always | Plan ID (`go`, `go-plus`, `go-teams`) to a full single-plan payload |
+| `profiles` | object | with `--all-profiles` | Workload profile ID (`general`, `coding`, `reasoning`, `fast`) to a full single-plan payload for this plan; also nested inside every `plans.<id>` entry |
 | `plan` | string | always | Primary plan, copied to the top level for compatibility |
 | `tiers` | object | always | Primary plan's tier name to full model ID; a tier can be an empty string |
 | `names` | object | always | Primary plan's tier name to display name, or an empty string |
@@ -30,6 +31,12 @@ Each `plans.<id>` value is exactly the payload that `select --plan <id>` returns
 own `plan`, `tiers`, `names`, `fallbacks`, `snapshot`, `settings`, provenance timestamps,
 `explanations` and `excluded`. The primary plan is the snapshot's plan (`go` unless the
 snapshot was fetched for another plan).
+
+With `--all-profiles`, every plan entry also carries a `profiles` map from workload profile
+ID to that plan's full single-plan payload under the profile, and the entry itself (and the
+top level for the primary plan) remains the `--profile` payload for backward compatibility.
+Profile payloads do not nest further profiles. The published `select.json` is produced with
+`--all-profiles`, so it contains picks for every plan under every profile.
 
 Example all-plan shape (abridged):
 
@@ -53,7 +60,7 @@ Example all-plan shape (abridged):
 ```
 
 An explicit `--plan <id>` returns the original single-plan payload with no `schema_version` or
-`plans` wrapper.
+`plans` wrapper; with `--all-profiles` it also carries the `profiles` map.
 
 Example single-plan payload:
 
@@ -308,7 +315,7 @@ They appear at the top level of `select` and `rank` JSON, in both snapshots in `
 
 | Artifact | Contents |
 | --- | --- |
-| `select.json` | All-plan consumer payload from `select --format json --explain --top-n 3` |
+| `select.json` | All-plan, all-profile consumer payload from `select --format json --explain --top-n 3 --all-profiles` |
 | `rank.json` | Every available model ranked by Pareto metrics |
 | `models.json` | Status and AA-ranking flag of every catalogue model |
 | `plans/go.json`, `plans/go-plus.json`, `plans/go-teams.json` | Per-plan aliases derived from `select.json`, with top-3 choices per tier |
