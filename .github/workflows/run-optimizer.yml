@@ -34,8 +34,8 @@ on:
   push:
     branches: [main]
   schedule:
-    # 02:00, 10:00, 18:00 EST (UTC-5) — GitHub Actions cron evaluates in UTC.
-    - cron: "0 7,15,23 * * *"
+    # Every 2 hours — GitHub Actions cron evaluates in UTC.
+    - cron: "0 */2 * * *"
   workflow_dispatch:
     inputs:
       plan:
