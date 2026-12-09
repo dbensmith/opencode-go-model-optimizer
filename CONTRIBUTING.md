@@ -14,8 +14,10 @@ A few rules shape most changes:
   parsed by downstream consumers. Additive fields are safe. Removing or renaming a key needs
   owner sign-off. `select.json` is an all-plan map keyed by plan ID; `plans/*.json` are derived
   aliases, so keep both generated from the same run.
-- **No upstream data in the repository.** Do not commit model catalogues, docs, pricing or
-  benchmark snapshots. Tests use synthetic fixtures with fictional models.
+- **Live data enters tests only as a renamed fixture.** `tests/fixtures/live_snapshot.json`
+  is a renamed copy of a published snapshot (real prices, allowances, AA scores and request
+  estimates under fictional model names; regenerate with `scripts/refresh_test_fixtures.py`).
+  Other fixtures are synthetic. Do not commit raw catalogues, docs or benchmark snapshots.
 - **Privacy defaults stay conservative.** Global-region models and training endpoints are
   blocked by default. ZDR and retention filters fail closed.
 - **Stale intelligence is explicit.** Never present cached AA data as fresh. Keep the
@@ -178,7 +180,8 @@ not part of the contract.
 
 - No consumer-specific profile generation or installation logic. Consumers read the published
   JSON.
-- No committed upstream data. Fetch it live or pass a snapshot.
+- No committed upstream data beyond the renamed live test fixture
+  (`tests/fixtures/live_snapshot.json`). Fetch live data or pass a snapshot.
 - No alternative ranking method when AA data is unavailable. The output is marked stale or the
   command fails.
 - No hidden fallback that weakens privacy filters. Unknown retention fails closed when ZDR or a

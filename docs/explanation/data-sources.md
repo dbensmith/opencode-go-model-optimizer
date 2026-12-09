@@ -66,8 +66,11 @@ requests. During pagination, the client checks remaining quota and aborts before
 
 ## Data policy
 
-- **No upstream data is stored in this repository.** No catalogue, docs, pricing or benchmark
-  snapshots are committed. Tests use synthetic fixtures with fictional models.
+- **Live data enters tests only as a renamed fixture.** `tests/fixtures/live_snapshot.json`
+  is a renamed copy of a published snapshot (real prices, allowances, AA scores and request
+  estimates under fictional model names; regenerate with
+  `scripts/refresh_test_fixtures.py`). Other fixtures are synthetic; docs, pricing pages and
+  raw benchmark snapshots are not committed.
 - **Caches are consumer-maintained.** The CLI writes only to the local cache directory. Nothing is
   bundled or pre-populated.
 - **Use `fetch --out` to keep your own snapshot.** A snapshot is portable and can be replayed with

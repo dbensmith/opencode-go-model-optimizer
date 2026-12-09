@@ -7,11 +7,9 @@ from pathlib import Path
 import pytest
 
 from opencode_go_model_optimizer.ingest.artificial_analysis import norm_name
-from opencode_go_model_optimizer.ingest.catalogue import parse_catalogue_http
 from opencode_go_model_optimizer.ingest.console import RequestProfiles
-from opencode_go_model_optimizer.ingest.docs import parse_privacy
 from opencode_go_model_optimizer.ingest.snapshot import (
-    create_snapshot,
+    load_snapshot,
     save_snapshot,
 )
 
@@ -58,14 +56,13 @@ def isolated_env(**values: str) -> dict[str, str]:
 
 
 def create_temp_snapshot(tmp_path: Path) -> Path:
-    """Create a temporary snapshot file from local fixtures."""
-    models = parse_catalogue_http(CATALOGUE_HTTP_DATA)
-    snap = create_snapshot(
-        models,
-        privacy=parse_privacy(MDX_TEXT),
-        aa_benchmarks=SYNTHETIC_AA_BENCHMARKS,
-        intelligence_fetched_at="2026-11-27T21:00:00Z",
-    )
+    """Create a temporary snapshot file from the renamed live fixture.
+
+    The fixture is a renamed copy of a published live snapshot (see
+    ``scripts/refresh_test_fixtures.py``): real prices, allowances, AA scores
+    and request estimates under fictional model names.
+    """
+    snap = load_snapshot(FIXTURES_DIR / "live_snapshot.json")
     snap_path = tmp_path / "snapshot.json"
     save_snapshot(snap, snap_path)
     return snap_path

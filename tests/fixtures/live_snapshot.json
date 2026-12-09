@@ -1,0 +1,2577 @@
+{
+  "schema_version": 3,
+  "opencode_fetched_at": "2026-12-09T12:24:59Z",
+  "intelligence_fetched_at": "2026-12-09T12:24:59Z",
+  "plan": "go",
+  "models": [
+    {
+      "id": "alpha-flash",
+      "provider_id": "opencode-go",
+      "full_id": "opencode-go/alpha-flash",
+      "canonical_id": "",
+      "name": "Alpha Flash",
+      "model_type": "chat",
+      "status": "active",
+      "release_date": "2026-10-17",
+      "cost": {
+        "input": 0.15,
+        "output": 0.6,
+        "cache_read": 0.003,
+        "cache_write": null
+      },
+      "limit": {
+        "context": 1000000,
+        "output": 384000
+      },
+      "monthly_allowance": 100.0,
+      "plan_allowances": {
+        "go": 100.0,
+        "go-plus": 200.0,
+        "go-teams": 105.0
+      },
+      "multipliers": [
+        {
+          "factor": 2.0,
+          "when": {
+            "utc_days": {
+              "in": [
+                "mon",
+                "tue",
+                "wed",
+                "thu",
+                "fri"
+              ]
+            },
+            "any": [
+              {
+                "all": [
+                  {
+                    "utc_hours": {
+                      "gte": "01:00"
+                    }
+                  },
+                  {
+                    "utc_hours": {
+                      "lt": "04:00"
+                    }
+                  }
+                ]
+              },
+              {
+                "all": [
+                  {
+                    "utc_hours": {
+                      "gte": "06:00"
+                    }
+                  },
+                  {
+                    "utc_hours": {
+                      "lt": "10:00"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "privacy": {
+        "trains_on_data": false,
+        "retention_days": 0,
+        "zdr": true,
+        "requires_global_region": false,
+        "limited_regions": false,
+        "note": null,
+        "agreement_valid_until": "2026-12-31"
+      },
+      "request_estimates": {
+        "go": {
+          "per_5h": 43300.0,
+          "per_week": 108000.0,
+          "per_month": 217000.0
+        },
+        "go-plus": {
+          "per_5h": 86700.0,
+          "per_week": 217000.0,
+          "per_month": 433000.0
+        },
+        "go-teams": {
+          "per_5h": 45500.0,
+          "per_week": 114000.0,
+          "per_month": 228000.0
+        }
+      },
+      "aa_iq": 32.0,
+      "aa_coding": 37.0,
+      "aa_categories": {
+        "finance_and_accounting": 42.0,
+        "strategy_and_ops": 49.0,
+        "legal": 38.0,
+        "healthcare_and_medical": 41.0,
+        "economics": 38.0
+      },
+      "speed_tps": 217.0,
+      "is_preview": false,
+      "is_zero_cost": false,
+      "tier": null,
+      "rank": null,
+      "bpe": null,
+      "is_pareto": null,
+      "composite_burn_pct": null,
+      "effective_quality": null
+    },
+    {
+      "id": "alpha-pro",
+      "provider_id": "opencode-go",
+      "full_id": "opencode-go/alpha-pro",
+      "canonical_id": "",
+      "name": "Alpha Pro",
+      "model_type": "chat",
+      "status": "active",
+      "release_date": "2026-04-24",
+      "cost": {
+        "input": 0.66,
+        "output": 1.98,
+        "cache_read": 0.022,
+        "cache_write": null
+      },
+      "limit": {
+        "context": 1000000,
+        "output": 384000
+      },
+      "monthly_allowance": 15.0,
+      "plan_allowances": {
+        "go": 15.0,
+        "go-plus": 60.0,
+        "go-teams": 20.0
+      },
+      "multipliers": [
+        {
+          "factor": 2.0,
+          "when": {
+            "utc_days": {
+              "in": [
+                "mon",
+                "tue",
+                "wed",
+                "thu",
+                "fri"
+              ]
+            },
+            "any": [
+              {
+                "all": [
+                  {
+                    "utc_hours": {
+                      "gte": "01:00"
+                    }
+                  },
+                  {
+                    "utc_hours": {
+                      "lt": "04:00"
+                    }
+                  }
+                ]
+              },
+              {
+                "all": [
+                  {
+                    "utc_hours": {
+                      "gte": "06:00"
+                    }
+                  },
+                  {
+                    "utc_hours": {
+                      "lt": "10:00"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "privacy": {
+        "trains_on_data": false,
+        "retention_days": 0,
+        "zdr": true,
+        "requires_global_region": false,
+        "limited_regions": false,
+        "note": null,
+        "agreement_valid_until": "2026-12-31"
+      },
+      "request_estimates": {
+        "go": {
+          "per_5h": 1040.0,
+          "per_week": 2610.0,
+          "per_month": 5220.0
+        },
+        "go-plus": {
+          "per_5h": 4180.0,
+          "per_week": 10400.0,
+          "per_month": 20900.0
+        },
+        "go-teams": {
+          "per_5h": 1390.0,
+          "per_week": 3480.0,
+          "per_month": 6960.0
+        }
+      },
+      "aa_iq": 23.0,
+      "aa_coding": 30.0,
+      "aa_categories": {
+        "finance_and_accounting": 30.0,
+        "strategy_and_ops": 41.0,
+        "legal": 28.0,
+        "economics": 29.0
+      },
+      "speed_tps": 102.0,
+      "is_preview": false,
+      "is_zero_cost": false,
+      "tier": null,
+      "rank": null,
+      "bpe": null,
+      "is_pareto": null,
+      "composite_burn_pct": null,
+      "effective_quality": null
+    },
+    {
+      "id": "bravo-5.3",
+      "provider_id": "opencode-go",
+      "full_id": "opencode-go/bravo-5.3",
+      "canonical_id": "",
+      "name": "Bravo 5.3",
+      "model_type": "chat",
+      "status": "active",
+      "release_date": "2026-08-14",
+      "cost": {
+        "input": 1.4,
+        "output": 4.4,
+        "cache_read": 0.26,
+        "cache_write": null
+      },
+      "limit": {
+        "context": 1000000,
+        "output": 131072
+      },
+      "monthly_allowance": 200.0,
+      "plan_allowances": {
+        "go": 200.0,
+        "go-plus": 400.0,
+        "go-teams": 205.0
+      },
+      "multipliers": [],
+      "privacy": {
+        "trains_on_data": false,
+        "retention_days": 0,
+        "zdr": true,
+        "requires_global_region": false,
+        "limited_regions": false,
+        "note": null,
+        "agreement_valid_until": null
+      },
+      "request_estimates": {
+        "go": {
+          "per_5h": 2640.0,
+          "per_week": 6600.0,
+          "per_month": 13200.0
+        },
+        "go-plus": {
+          "per_5h": 5280.0,
+          "per_week": 13200.0,
+          "per_month": 26400.0
+        },
+        "go-teams": {
+          "per_5h": 2700.0,
+          "per_week": 6760.0,
+          "per_month": 13500.0
+        }
+      },
+      "aa_iq": 32.0,
+      "aa_coding": 38.0,
+      "aa_categories": {
+        "finance_and_accounting": 42.0,
+        "strategy_and_ops": 47.0,
+        "legal": 36.0,
+        "healthcare_and_medical": 39.0,
+        "economics": 37.0
+      },
+      "speed_tps": 84.0,
+      "is_preview": false,
+      "is_zero_cost": false,
+      "tier": null,
+      "rank": null,
+      "bpe": null,
+      "is_pareto": null,
+      "composite_burn_pct": null,
+      "effective_quality": null
+    },
+    {
+      "id": "charlie-4.7",
+      "provider_id": "opencode-go",
+      "full_id": "opencode-go/charlie-4.7",
+      "canonical_id": "",
+      "name": "Charlie 4.7",
+      "model_type": "chat",
+      "status": "active",
+      "release_date": "2026-09-21",
+      "cost": {
+        "input": 2.0,
+        "output": 6.0,
+        "cache_read": 0.5,
+        "cache_write": null
+      },
+      "limit": {
+        "context": 500000,
+        "output": 500000
+      },
+      "monthly_allowance": 15.0,
+      "plan_allowances": {
+        "go": 15.0,
+        "go-plus": 60.0,
+        "go-teams": 20.0
+      },
+      "multipliers": [],
+      "privacy": {
+        "trains_on_data": false,
+        "retention_days": 30,
+        "zdr": false,
+        "requires_global_region": false,
+        "limited_regions": false,
+        "note": null,
+        "agreement_valid_until": null
+      },
+      "request_estimates": {
+        "go": {
+          "per_5h": 169.0,
+          "per_week": 423.0,
+          "per_month": 845.0
+        },
+        "go-plus": {
+          "per_5h": 676.0,
+          "per_week": 1690.0,
+          "per_month": 3380.0
+        },
+        "go-teams": {
+          "per_5h": 225.0,
+          "per_week": 563.0,
+          "per_month": 1130.0
+        }
+      },
+      "aa_iq": 35.0,
+      "aa_coding": 42.0,
+      "aa_categories": {
+        "finance_and_accounting": 52.0,
+        "strategy_and_ops": 55.0,
+        "legal": 47.0,
+        "healthcare_and_medical": 47.0,
+        "economics": 46.0
+      },
+      "speed_tps": 92.0,
+      "is_preview": false,
+      "is_zero_cost": false,
+      "tier": null,
+      "rank": null,
+      "bpe": null,
+      "is_pareto": null,
+      "composite_burn_pct": null,
+      "effective_quality": null
+    },
+    {
+      "id": "delta-contributor",
+      "provider_id": "opencode-go",
+      "full_id": "opencode-go/delta-contributor",
+      "canonical_id": "",
+      "name": "Delta Contributor",
+      "model_type": "chat",
+      "status": "active",
+      "release_date": "2026-08-05",
+      "cost": {
+        "input": 0.1,
+        "output": 0.2,
+        "cache_read": 0.002,
+        "cache_write": null
+      },
+      "limit": {
+        "context": 1048576,
+        "output": 131072
+      },
+      "monthly_allowance": 60.0,
+      "plan_allowances": {
+        "go": 60.0,
+        "go-plus": 120.0,
+        "go-teams": 65.0
+      },
+      "multipliers": [],
+      "privacy": {
+        "trains_on_data": true,
+        "retention_days": null,
+        "zdr": false,
+        "requires_global_region": false,
+        "limited_regions": true,
+        "note": null,
+        "agreement_valid_until": null
+      },
+      "request_estimates": {
+        "go": {
+          "per_5h": 45300.0,
+          "per_week": 113000.0,
+          "per_month": 227000.0
+        },
+        "go-plus": {
+          "per_5h": 90600.0,
+          "per_week": 227000.0,
+          "per_month": 453000.0
+        },
+        "go-teams": {
+          "per_5h": 49100.0,
+          "per_week": 123000.0,
+          "per_month": 245000.0
+        }
+      },
+      "aa_iq": null,
+      "aa_coding": null,
+      "aa_categories": {},
+      "speed_tps": 262.0,
+      "is_preview": false,
+      "is_zero_cost": false,
+      "tier": null,
+      "rank": null,
+      "bpe": null,
+      "is_pareto": null,
+      "composite_burn_pct": null,
+      "effective_quality": null
+    },
+    {
+      "id": "delta-plus-contributor",
+      "provider_id": "opencode-go",
+      "full_id": "opencode-go/delta-plus-contributor",
+      "canonical_id": "",
+      "name": "Delta Plus Contributor",
+      "model_type": "chat",
+      "status": "active",
+      "release_date": "2026-09-02",
+      "cost": {
+        "input": 0.1,
+        "output": 0.2,
+        "cache_read": 0.002,
+        "cache_write": null
+      },
+      "limit": {
+        "context": 1048576,
+        "output": 131072
+      },
+      "monthly_allowance": 60.0,
+      "plan_allowances": {
+        "go": 60.0,
+        "go-plus": 120.0,
+        "go-teams": 65.0
+      },
+      "multipliers": [],
+      "privacy": {
+        "trains_on_data": true,
+        "retention_days": null,
+        "zdr": false,
+        "requires_global_region": false,
+        "limited_regions": true,
+        "note": null,
+        "agreement_valid_until": null
+      },
+      "request_estimates": {
+        "go": {
+          "per_5h": 45300.0,
+          "per_week": 113000.0,
+          "per_month": 227000.0
+        },
+        "go-plus": {
+          "per_5h": 90600.0,
+          "per_week": 227000.0,
+          "per_month": 453000.0
+        },
+        "go-teams": {
+          "per_5h": 49100.0,
+          "per_week": 123000.0,
+          "per_month": 245000.0
+        }
+      },
+      "aa_iq": 37.0,
+      "aa_coding": 44.0,
+      "aa_categories": {
+        "finance_and_accounting": 49.0,
+        "strategy_and_ops": 50.0,
+        "legal": 45.0,
+        "healthcare_and_medical": 44.0,
+        "economics": 47.0
+      },
+      "speed_tps": 110.0,
+      "is_preview": false,
+      "is_zero_cost": false,
+      "tier": null,
+      "rank": null,
+      "bpe": null,
+      "is_pareto": null,
+      "composite_burn_pct": null,
+      "effective_quality": null
+    },
+    {
+      "id": "bravo-flash",
+      "provider_id": "opencode-go",
+      "full_id": "opencode-go/bravo-flash",
+      "canonical_id": "",
+      "name": "Bravo Flash",
+      "model_type": "chat",
+      "status": "active",
+      "release_date": "2026-08-26",
+      "cost": {
+        "input": 0.15,
+        "output": 0.5,
+        "cache_read": 0.03,
+        "cache_write": null
+      },
+      "limit": {
+        "context": 1000000,
+        "output": 131072
+      },
+      "monthly_allowance": 60.0,
+      "plan_allowances": {
+        "go": 60.0,
+        "go-plus": 180.0,
+        "go-teams": 65.0
+      },
+      "multipliers": [],
+      "privacy": {
+        "trains_on_data": false,
+        "retention_days": 0,
+        "zdr": true,
+        "requires_global_region": false,
+        "limited_regions": false,
+        "note": null,
+        "agreement_valid_until": null
+      },
+      "request_estimates": {
+        "go": {
+          "per_5h": 6320.0,
+          "per_week": 15800.0,
+          "per_month": 31600.0
+        },
+        "go-plus": {
+          "per_5h": 18900.0,
+          "per_week": 47400.0,
+          "per_month": 94700.0
+        },
+        "go-teams": {
+          "per_5h": 6840.0,
+          "per_week": 17100.0,
+          "per_month": 34200.0
+        }
+      },
+      "aa_iq": 28.0,
+      "aa_coding": 34.0,
+      "aa_categories": {
+        "finance_and_accounting": 39.0,
+        "strategy_and_ops": 45.0,
+        "legal": 35.0,
+        "healthcare_and_medical": 37.0,
+        "economics": 35.0
+      },
+      "speed_tps": 59.0,
+      "is_preview": false,
+      "is_zero_cost": false,
+      "tier": null,
+      "rank": null,
+      "bpe": null,
+      "is_pareto": null,
+      "composite_burn_pct": null,
+      "effective_quality": null
+    },
+    {
+      "id": "echo-5.6-luna",
+      "provider_id": "opencode-go",
+      "full_id": "opencode-go/echo-5.6-luna",
+      "canonical_id": "",
+      "name": "Echo 5.6 Luna",
+      "model_type": "chat",
+      "status": "active",
+      "release_date": "2026-07-09",
+      "cost": {
+        "input": 0.2,
+        "output": 1.2,
+        "cache_read": 0.02,
+        "cache_write": null
+      },
+      "limit": {
+        "context": 1050000,
+        "output": 128000
+      },
+      "monthly_allowance": 15.0,
+      "plan_allowances": {
+        "go": 15.0,
+        "go-plus": 60.0,
+        "go-teams": 20.0
+      },
+      "multipliers": [],
+      "privacy": {
+        "trains_on_data": false,
+        "retention_days": 30,
+        "zdr": false,
+        "requires_global_region": false,
+        "limited_regions": false,
+        "note": null,
+        "agreement_valid_until": null
+      },
+      "request_estimates": {
+        "go": {
+          "per_5h": 2050.0,
+          "per_week": 5120.0,
+          "per_month": 10200.0
+        },
+        "go-plus": {
+          "per_5h": 8200.0,
+          "per_week": 20500.0,
+          "per_month": 41000.0
+        },
+        "go-teams": {
+          "per_5h": 2730.0,
+          "per_week": 6830.0,
+          "per_month": 13700.0
+        }
+      },
+      "aa_iq": 24.0,
+      "aa_coding": 29.0,
+      "aa_categories": {
+        "finance_and_accounting": 32.0,
+        "strategy_and_ops": 41.0,
+        "legal": 28.0,
+        "healthcare_and_medical": 32.0,
+        "economics": 33.0
+      },
+      "speed_tps": 109.0,
+      "is_preview": false,
+      "is_zero_cost": false,
+      "tier": null,
+      "rank": null,
+      "bpe": null,
+      "is_pareto": null,
+      "composite_burn_pct": null,
+      "effective_quality": null
+    },
+    {
+      "id": "echo-6-luna",
+      "provider_id": "opencode-go",
+      "full_id": "opencode-go/echo-6-luna",
+      "canonical_id": "",
+      "name": "Echo 6 Luna",
+      "model_type": "chat",
+      "status": "active",
+      "release_date": "2026-09-22",
+      "cost": {
+        "input": 0.1,
+        "output": 0.5,
+        "cache_read": 0.01,
+        "cache_write": null
+      },
+      "limit": {
+        "context": 1050000,
+        "output": 128000
+      },
+      "monthly_allowance": 15.0,
+      "plan_allowances": {
+        "go": 15.0,
+        "go-plus": 60.0,
+        "go-teams": 20.0
+      },
+      "multipliers": [],
+      "privacy": {
+        "trains_on_data": false,
+        "retention_days": 30,
+        "zdr": false,
+        "requires_global_region": false,
+        "limited_regions": false,
+        "note": null,
+        "agreement_valid_until": null
+      },
+      "request_estimates": {
+        "go": {
+          "per_5h": 4230.0,
+          "per_week": 10600.0,
+          "per_month": 21100.0
+        },
+        "go-plus": {
+          "per_5h": 16900.0,
+          "per_week": 42300.0,
+          "per_month": 84500.0
+        },
+        "go-teams": {
+          "per_5h": 5630.0,
+          "per_week": 14100.0,
+          "per_month": 28200.0
+        }
+      },
+      "aa_iq": 28.0,
+      "aa_coding": 33.0,
+      "aa_categories": {
+        "finance_and_accounting": 34.0,
+        "strategy_and_ops": 43.0,
+        "legal": 32.0,
+        "healthcare_and_medical": 35.0,
+        "economics": 35.0
+      },
+      "speed_tps": 157.0,
+      "is_preview": false,
+      "is_zero_cost": false,
+      "tier": null,
+      "rank": null,
+      "bpe": null,
+      "is_pareto": null,
+      "composite_burn_pct": null,
+      "effective_quality": null
+    },
+    {
+      "id": "foxtrot-5.5",
+      "provider_id": "opencode-go",
+      "full_id": "opencode-go/foxtrot-5.5",
+      "canonical_id": "",
+      "name": "Foxtrot 5.5",
+      "model_type": "chat",
+      "status": "active",
+      "release_date": "2026-10-07",
+      "cost": {
+        "input": 0.1,
+        "output": 0.5,
+        "cache_read": 0.01,
+        "cache_write": 0.125
+      },
+      "limit": {
+        "context": 1000000,
+        "output": 128000
+      },
+      "monthly_allowance": 15.0,
+      "plan_allowances": {
+        "go": 15.0,
+        "go-plus": 60.0,
+        "go-teams": 20.0
+      },
+      "multipliers": [],
+      "privacy": {
+        "trains_on_data": false,
+        "retention_days": 30,
+        "zdr": false,
+        "requires_global_region": false,
+        "limited_regions": false,
+        "note": null,
+        "agreement_valid_until": null
+      },
+      "request_estimates": {
+        "go": {
+          "per_5h": 3850.0,
+          "per_week": 9620.0,
+          "per_month": 19200.0
+        },
+        "go-plus": {
+          "per_5h": 15400.0,
+          "per_week": 38500.0,
+          "per_month": 76900.0
+        },
+        "go-teams": {
+          "per_5h": 5130.0,
+          "per_week": 12800.0,
+          "per_month": 25600.0
+        }
+      },
+      "aa_iq": 37.0,
+      "aa_coding": 43.0,
+      "aa_categories": {
+        "finance_and_accounting": 44.0,
+        "strategy_and_ops": 39.0,
+        "legal": 39.0,
+        "healthcare_and_medical": 37.0,
+        "economics": 43.0
+      },
+      "speed_tps": 257.0,
+      "is_preview": false,
+      "is_zero_cost": false,
+      "tier": null,
+      "rank": null,
+      "bpe": null,
+      "is_pareto": null,
+      "composite_burn_pct": null,
+      "effective_quality": null
+    },
+    {
+      "id": "golf-3",
+      "provider_id": "opencode-go",
+      "full_id": "opencode-go/golf-3",
+      "canonical_id": "",
+      "name": "Golf 3",
+      "model_type": "chat",
+      "status": "active",
+      "release_date": "2026-07-16",
+      "cost": {
+        "input": 3.0,
+        "output": 15.0,
+        "cache_read": 0.3,
+        "cache_write": 3.0
+      },
+      "limit": {
+        "context": 1048576,
+        "output": 1048576
+      },
+      "monthly_allowance": 15.0,
+      "plan_allowances": {
+        "go": 15.0,
+        "go-plus": 60.0,
+        "go-teams": 20.0
+      },
+      "multipliers": [],
+      "privacy": {
+        "trains_on_data": false,
+        "retention_days": 0,
+        "zdr": true,
+        "requires_global_region": false,
+        "limited_regions": false,
+        "note": null,
+        "agreement_valid_until": null
+      },
+      "request_estimates": {
+        "go": {
+          "per_5h": 98.0,
+          "per_week": 245.0,
+          "per_month": 490.0
+        },
+        "go-plus": {
+          "per_5h": 392.0,
+          "per_week": 980.0,
+          "per_month": 1960.0
+        },
+        "go-teams": {
+          "per_5h": 131.0,
+          "per_week": 327.0,
+          "per_month": 654.0
+        }
+      },
+      "aa_iq": null,
+      "aa_coding": null,
+      "aa_categories": {},
+      "speed_tps": 41.0,
+      "is_preview": false,
+      "is_zero_cost": false,
+      "tier": null,
+      "rank": null,
+      "bpe": null,
+      "is_pareto": null,
+      "composite_burn_pct": null,
+      "effective_quality": null
+    },
+    {
+      "id": "hotel-flash",
+      "provider_id": "opencode-go",
+      "full_id": "opencode-go/hotel-flash",
+      "canonical_id": "",
+      "name": "Hotel Flash",
+      "model_type": "chat",
+      "status": "active",
+      "release_date": "2026-09-22",
+      "cost": {
+        "input": 0.14,
+        "output": 0.28,
+        "cache_read": 0.0028,
+        "cache_write": null
+      },
+      "limit": {
+        "context": 1048576,
+        "output": 131072
+      },
+      "monthly_allowance": 60.0,
+      "plan_allowances": {
+        "go": 60.0,
+        "go-plus": 120.0,
+        "go-teams": 65.0
+      },
+      "multipliers": [],
+      "privacy": {
+        "trains_on_data": false,
+        "retention_days": 0,
+        "zdr": true,
+        "requires_global_region": false,
+        "limited_regions": false,
+        "note": null,
+        "agreement_valid_until": null
+      },
+      "request_estimates": {
+        "go": {
+          "per_5h": 30100.0,
+          "per_week": 75200.0,
+          "per_month": 150000.0
+        },
+        "go-plus": {
+          "per_5h": 60200.0,
+          "per_week": 150000.0,
+          "per_month": 301000.0
+        },
+        "go-teams": {
+          "per_5h": 32600.0,
+          "per_week": 81500.0,
+          "per_month": 163000.0
+        }
+      },
+      "aa_iq": 27.0,
+      "aa_coding": 31.0,
+      "aa_categories": {
+        "finance_and_accounting": 37.0,
+        "strategy_and_ops": 46.0,
+        "legal": 34.0,
+        "healthcare_and_medical": 35.0,
+        "economics": 32.0
+      },
+      "speed_tps": 37.0,
+      "is_preview": false,
+      "is_zero_cost": false,
+      "tier": null,
+      "rank": null,
+      "bpe": null,
+      "is_pareto": null,
+      "composite_burn_pct": null,
+      "effective_quality": null
+    },
+    {
+      "id": "hotel-pro",
+      "provider_id": "opencode-go",
+      "full_id": "opencode-go/hotel-pro",
+      "canonical_id": "",
+      "name": "Hotel Pro",
+      "model_type": "chat",
+      "status": "active",
+      "release_date": "2026-09-22",
+      "cost": {
+        "input": 0.435,
+        "output": 0.87,
+        "cache_read": 0.003625,
+        "cache_write": null
+      },
+      "limit": {
+        "context": 1048576,
+        "output": 131072
+      },
+      "monthly_allowance": 15.0,
+      "plan_allowances": {
+        "go": 15.0,
+        "go-plus": 60.0,
+        "go-teams": 20.0
+      },
+      "multipliers": [],
+      "privacy": {
+        "trains_on_data": false,
+        "retention_days": 0,
+        "zdr": true,
+        "requires_global_region": false,
+        "limited_regions": false,
+        "note": null,
+        "agreement_valid_until": null
+      },
+      "request_estimates": {
+        "go": {
+          "per_5h": 3260.0,
+          "per_week": 8150.0,
+          "per_month": 16300.0
+        },
+        "go-plus": {
+          "per_5h": 13000.0,
+          "per_week": 32600.0,
+          "per_month": 65200.0
+        },
+        "go-teams": {
+          "per_5h": 4340.0,
+          "per_week": 10900.0,
+          "per_month": 21700.0
+        }
+      },
+      "aa_iq": 30.0,
+      "aa_coding": 34.0,
+      "aa_categories": {
+        "finance_and_accounting": 39.0,
+        "strategy_and_ops": 47.0,
+        "legal": 35.0,
+        "healthcare_and_medical": 36.0,
+        "economics": 36.0
+      },
+      "speed_tps": 53.0,
+      "is_preview": false,
+      "is_zero_cost": false,
+      "tier": null,
+      "rank": null,
+      "bpe": null,
+      "is_pareto": null,
+      "composite_burn_pct": null,
+      "effective_quality": null
+    },
+    {
+      "id": "india-3",
+      "provider_id": "opencode-go",
+      "full_id": "opencode-go/india-3",
+      "canonical_id": "",
+      "name": "India 3",
+      "model_type": "chat",
+      "status": "active",
+      "release_date": "2026-06-01",
+      "cost": {
+        "input": 0.3,
+        "output": 1.2,
+        "cache_read": 0.06,
+        "cache_write": null
+      },
+      "limit": {
+        "context": 1000000,
+        "output": 131072
+      },
+      "monthly_allowance": 60.0,
+      "plan_allowances": {
+        "go": 60.0,
+        "go-plus": 180.0,
+        "go-teams": 65.0
+      },
+      "multipliers": [],
+      "privacy": {
+        "trains_on_data": false,
+        "retention_days": 0,
+        "zdr": true,
+        "requires_global_region": false,
+        "limited_regions": false,
+        "note": null,
+        "agreement_valid_until": null
+      },
+      "request_estimates": {
+        "go": {
+          "per_5h": 3210.0,
+          "per_week": 8020.0,
+          "per_month": 16000.0
+        },
+        "go-plus": {
+          "per_5h": 9620.0,
+          "per_week": 24100.0,
+          "per_month": 48100.0
+        },
+        "go-teams": {
+          "per_5h": 3480.0,
+          "per_week": 8690.0,
+          "per_month": 17400.0
+        }
+      },
+      "aa_iq": 19.0,
+      "aa_coding": 26.0,
+      "aa_categories": {
+        "finance_and_accounting": 25.0,
+        "strategy_and_ops": 28.0,
+        "legal": 24.0,
+        "healthcare_and_medical": 22.0,
+        "economics": 27.0
+      },
+      "speed_tps": 106.0,
+      "is_preview": false,
+      "is_zero_cost": false,
+      "tier": null,
+      "rank": null,
+      "bpe": null,
+      "is_pareto": null,
+      "composite_burn_pct": null,
+      "effective_quality": null
+    },
+    {
+      "id": "india-3.1-flash",
+      "provider_id": "opencode-go",
+      "full_id": "opencode-go/india-3.1-flash",
+      "canonical_id": "",
+      "name": "India 3.1 Flash",
+      "model_type": "chat",
+      "status": "active",
+      "release_date": "2026-10-19",
+      "cost": {
+        "input": 0.15,
+        "output": 0.6,
+        "cache_read": 0.015,
+        "cache_write": null
+      },
+      "limit": {
+        "context": 1000000,
+        "output": 524288
+      },
+      "monthly_allowance": 20.0,
+      "plan_allowances": {
+        "go": 20.0,
+        "go-plus": 80.0,
+        "go-teams": 25.0
+      },
+      "multipliers": [],
+      "privacy": {
+        "trains_on_data": false,
+        "retention_days": 0,
+        "zdr": true,
+        "requires_global_region": false,
+        "limited_regions": false,
+        "note": null,
+        "agreement_valid_until": null
+      },
+      "request_estimates": {
+        "go": {
+          "per_5h": 3880.0,
+          "per_week": 9690.0,
+          "per_month": 19400.0
+        },
+        "go-plus": {
+          "per_5h": 15500.0,
+          "per_week": 38800.0,
+          "per_month": 77500.0
+        },
+        "go-teams": {
+          "per_5h": 4840.0,
+          "per_week": 12100.0,
+          "per_month": 24200.0
+        }
+      },
+      "aa_iq": 29.0,
+      "aa_coding": 34.0,
+      "aa_categories": {
+        "finance_and_accounting": 39.0,
+        "strategy_and_ops": 51.0,
+        "legal": 33.0,
+        "healthcare_and_medical": 37.0,
+        "economics": 37.0
+      },
+      "speed_tps": 135.0,
+      "is_preview": false,
+      "is_zero_cost": false,
+      "tier": null,
+      "rank": null,
+      "bpe": null,
+      "is_pareto": null,
+      "composite_burn_pct": null,
+      "effective_quality": null
+    },
+    {
+      "id": "juliet-3.8-max",
+      "provider_id": "opencode-go",
+      "full_id": "opencode-go/juliet-3.8-max",
+      "canonical_id": "",
+      "name": "Juliet 3.8 Max",
+      "model_type": "chat",
+      "status": "active",
+      "release_date": "2026-08-03",
+      "cost": {
+        "input": 2.0,
+        "output": 6.0,
+        "cache_read": 0.25,
+        "cache_write": 2.5
+      },
+      "limit": {
+        "context": 1000000,
+        "output": 131072
+      },
+      "monthly_allowance": 15.0,
+      "plan_allowances": {
+        "go": 15.0,
+        "go-plus": 60.0,
+        "go-teams": 20.0
+      },
+      "multipliers": [],
+      "privacy": {
+        "trains_on_data": false,
+        "retention_days": 0,
+        "zdr": true,
+        "requires_global_region": false,
+        "limited_regions": false,
+        "note": null,
+        "agreement_valid_until": null
+      },
+      "request_estimates": {
+        "go": {
+          "per_5h": 162.0,
+          "per_week": 405.0,
+          "per_month": 809.0
+        },
+        "go-plus": {
+          "per_5h": 647.0,
+          "per_week": 1620.0,
+          "per_month": 3240.0
+        },
+        "go-teams": {
+          "per_5h": 216.0,
+          "per_week": 539.0,
+          "per_month": 1080.0
+        }
+      },
+      "aa_iq": 34.0,
+      "aa_coding": 39.0,
+      "aa_categories": {
+        "finance_and_accounting": 45.0,
+        "strategy_and_ops": 47.0,
+        "legal": 41.0,
+        "healthcare_and_medical": 41.0,
+        "economics": 43.0
+      },
+      "speed_tps": 62.0,
+      "is_preview": false,
+      "is_zero_cost": false,
+      "tier": null,
+      "rank": null,
+      "bpe": null,
+      "is_pareto": null,
+      "composite_burn_pct": null,
+      "effective_quality": null
+    },
+    {
+      "id": "juliet-3.8-flash",
+      "provider_id": "opencode-go",
+      "full_id": "opencode-go/juliet-3.8-flash",
+      "canonical_id": "",
+      "name": "Juliet 3.8 Flash",
+      "model_type": "chat",
+      "status": "active",
+      "release_date": "2026-08-26",
+      "cost": {
+        "input": 0.15,
+        "output": 0.47,
+        "cache_read": 0.016,
+        "cache_write": 0.2
+      },
+      "limit": {
+        "context": 1000000,
+        "output": 131072
+      },
+      "monthly_allowance": 30.0,
+      "plan_allowances": {
+        "go": 30.0,
+        "go-plus": 90.0,
+        "go-teams": 35.0
+      },
+      "multipliers": [],
+      "privacy": {
+        "trains_on_data": false,
+        "retention_days": 0,
+        "zdr": true,
+        "requires_global_region": false,
+        "limited_regions": false,
+        "note": null,
+        "agreement_valid_until": null
+      },
+      "request_estimates": {
+        "go": {
+          "per_5h": 5400.0,
+          "per_week": 13500.0,
+          "per_month": 27000.0
+        },
+        "go-plus": {
+          "per_5h": 16200.0,
+          "per_week": 40500.0,
+          "per_month": 80900.0
+        },
+        "go-teams": {
+          "per_5h": 6290.0,
+          "per_week": 15700.0,
+          "per_month": 31500.0
+        }
+      },
+      "aa_iq": 28.0,
+      "aa_coding": 33.0,
+      "aa_categories": {
+        "finance_and_accounting": 39.0,
+        "strategy_and_ops": 44.0,
+        "legal": 35.0,
+        "healthcare_and_medical": 36.0,
+        "economics": 36.0
+      },
+      "speed_tps": 98.0,
+      "is_preview": false,
+      "is_zero_cost": false,
+      "tier": null,
+      "rank": null,
+      "bpe": null,
+      "is_pareto": null,
+      "composite_burn_pct": null,
+      "effective_quality": null
+    },
+    {
+      "id": "juliet-3.7-plus",
+      "provider_id": "opencode-go",
+      "full_id": "opencode-go/juliet-3.7-plus",
+      "canonical_id": "",
+      "name": "Juliet 3.7 Plus",
+      "model_type": "chat",
+      "status": "active",
+      "release_date": "2026-06-02",
+      "cost": {
+        "input": 0.4,
+        "output": 1.6,
+        "cache_read": 0.04,
+        "cache_write": 0.5
+      },
+      "limit": {
+        "context": 1000000,
+        "output": 65536
+      },
+      "monthly_allowance": 60.0,
+      "plan_allowances": {
+        "go": 60.0,
+        "go-plus": 180.0,
+        "go-teams": 65.0
+      },
+      "multipliers": [],
+      "privacy": {
+        "trains_on_data": false,
+        "retention_days": 0,
+        "zdr": true,
+        "requires_global_region": false,
+        "limited_regions": false,
+        "note": null,
+        "agreement_valid_until": null
+      },
+      "request_estimates": {
+        "go": {
+          "per_5h": 4310.0,
+          "per_week": 10800.0,
+          "per_month": 21600.0
+        },
+        "go-plus": {
+          "per_5h": 12900.0,
+          "per_week": 32300.0,
+          "per_month": 64700.0
+        },
+        "go-teams": {
+          "per_5h": 4670.0,
+          "per_week": 11700.0,
+          "per_month": 23300.0
+        }
+      },
+      "aa_iq": null,
+      "aa_coding": null,
+      "aa_categories": {},
+      "speed_tps": 56.0,
+      "is_preview": false,
+      "is_zero_cost": false,
+      "tier": null,
+      "rank": null,
+      "bpe": null,
+      "is_pareto": null,
+      "composite_burn_pct": null,
+      "effective_quality": null
+    },
+    {
+      "id": "golf-pro",
+      "provider_id": "opencode-go",
+      "full_id": "opencode-go/golf-pro",
+      "canonical_id": "",
+      "name": "Golf Pro",
+      "model_type": "chat",
+      "status": "active",
+      "release_date": "2026-10-23",
+      "cost": {
+        "input": 2.0,
+        "output": 10.0,
+        "cache_read": 0.2,
+        "cache_write": 2.0
+      },
+      "limit": {
+        "context": 1048576,
+        "output": 1048576
+      },
+      "monthly_allowance": 60.0,
+      "plan_allowances": {
+        "go": 60.0,
+        "go-plus": 120.0,
+        "go-teams": 65.0
+      },
+      "multipliers": [],
+      "privacy": {
+        "trains_on_data": false,
+        "retention_days": 0,
+        "zdr": true,
+        "requires_global_region": false,
+        "limited_regions": false,
+        "note": null,
+        "agreement_valid_until": null
+      },
+      "request_estimates": {
+        "go": {
+          "per_5h": 588.0,
+          "per_week": 1470.0,
+          "per_month": 2940.0
+        },
+        "go-plus": {
+          "per_5h": 1180.0,
+          "per_week": 2940.0,
+          "per_month": 5880.0
+        },
+        "go-teams": {
+          "per_5h": 637.0,
+          "per_week": 1590.0,
+          "per_month": 3190.0
+        }
+      },
+      "aa_iq": 47.0,
+      "aa_coding": 51.0,
+      "aa_categories": {
+        "finance_and_accounting": 53.0,
+        "strategy_and_ops": 58.0,
+        "legal": 49.0,
+        "healthcare_and_medical": 52.0,
+        "economics": 50.0
+      },
+      "speed_tps": 34.0,
+      "is_preview": false,
+      "is_zero_cost": false,
+      "tier": null,
+      "rank": null,
+      "bpe": null,
+      "is_pareto": null,
+      "composite_burn_pct": null,
+      "effective_quality": null
+    },
+    {
+      "id": "kilo-free",
+      "provider_id": "opencode-go",
+      "full_id": "opencode-go/kilo-free",
+      "canonical_id": "",
+      "name": "Kilo Free",
+      "model_type": "chat",
+      "status": "active",
+      "release_date": "2026-10-24",
+      "cost": {
+        "input": 0.0,
+        "output": 0.0,
+        "cache_read": 0.0,
+        "cache_write": null
+      },
+      "limit": {
+        "context": 262144,
+        "output": 131072
+      },
+      "monthly_allowance": null,
+      "plan_allowances": {},
+      "multipliers": [],
+      "privacy": {
+        "trains_on_data": true,
+        "retention_days": null,
+        "zdr": false,
+        "requires_global_region": false,
+        "limited_regions": false,
+        "note": null,
+        "agreement_valid_until": null
+      },
+      "request_estimates": {
+        "go": {
+          "per_5h": "unlimited",
+          "per_week": "unlimited",
+          "per_month": "unlimited"
+        },
+        "go-plus": {
+          "per_5h": "unlimited",
+          "per_week": "unlimited",
+          "per_month": "unlimited"
+        },
+        "go-teams": {
+          "per_5h": "unlimited",
+          "per_week": "unlimited",
+          "per_month": "unlimited"
+        }
+      },
+      "aa_iq": null,
+      "aa_coding": null,
+      "aa_categories": {},
+      "speed_tps": null,
+      "is_preview": false,
+      "is_zero_cost": true,
+      "tier": null,
+      "rank": null,
+      "bpe": null,
+      "is_pareto": null,
+      "composite_burn_pct": null,
+      "effective_quality": null
+    },
+    {
+      "id": "lima-argon",
+      "provider_id": "opencode-go",
+      "full_id": "opencode-go/lima-argon",
+      "canonical_id": "",
+      "name": "Lima Argon",
+      "model_type": "chat",
+      "status": "active",
+      "release_date": "2026-10-13",
+      "cost": {
+        "input": 4.0,
+        "output": 20.0,
+        "cache_read": 0.2,
+        "cache_write": null
+      },
+      "limit": {
+        "context": 1048576,
+        "output": 65536
+      },
+      "monthly_allowance": 15.0,
+      "plan_allowances": {
+        "go": 15.0,
+        "go-plus": 60.0,
+        "go-teams": 20.0
+      },
+      "multipliers": [],
+      "privacy": {
+        "trains_on_data": false,
+        "retention_days": 55,
+        "zdr": false,
+        "requires_global_region": false,
+        "limited_regions": false,
+        "note": null,
+        "agreement_valid_until": null
+      },
+      "request_estimates": {
+        "go": {
+          "per_5h": 142.0,
+          "per_week": 354.0,
+          "per_month": 708.0
+        },
+        "go-plus": {
+          "per_5h": 566.0,
+          "per_week": 1420.0,
+          "per_month": 2830.0
+        },
+        "go-teams": {
+          "per_5h": 189.0,
+          "per_week": 472.0,
+          "per_month": 943.0
+        }
+      },
+      "aa_iq": 51.0,
+      "aa_coding": 57.0,
+      "aa_categories": {
+        "finance_and_accounting": 56.0,
+        "strategy_and_ops": 57.0,
+        "legal": 55.0,
+        "healthcare_and_medical": 51.0,
+        "economics": 53.0
+      },
+      "speed_tps": 60.0,
+      "is_preview": false,
+      "is_zero_cost": false,
+      "tier": null,
+      "rank": null,
+      "bpe": null,
+      "is_pareto": null,
+      "composite_burn_pct": null,
+      "effective_quality": null
+    },
+    {
+      "id": "mike-4",
+      "provider_id": "opencode-go",
+      "full_id": "opencode-go/mike-4",
+      "canonical_id": "",
+      "name": "Mike 4",
+      "model_type": "chat",
+      "status": "active",
+      "release_date": "2026-11-04",
+      "cost": {
+        "input": 0.834,
+        "output": 2.501,
+        "cache_read": 0.042,
+        "cache_write": null
+      },
+      "limit": {
+        "context": 1048576,
+        "output": 65536
+      },
+      "monthly_allowance": 60.0,
+      "plan_allowances": {
+        "go": 60.0,
+        "go-plus": 240.0,
+        "go-teams": 65.0
+      },
+      "multipliers": [],
+      "privacy": {
+        "trains_on_data": false,
+        "retention_days": 0,
+        "zdr": true,
+        "requires_global_region": false,
+        "limited_regions": false,
+        "note": null,
+        "agreement_valid_until": null
+      },
+      "request_estimates": {
+        "go": {
+          "per_5h": 2710.0,
+          "per_week": 6770.0,
+          "per_month": 13500.0
+        },
+        "go-plus": {
+          "per_5h": 10800.0,
+          "per_week": 27100.0,
+          "per_month": 54100.0
+        },
+        "go-teams": {
+          "per_5h": 2930.0,
+          "per_week": 7330.0,
+          "per_month": 14700.0
+        }
+      },
+      "aa_iq": 35.0,
+      "aa_coding": 41.0,
+      "aa_categories": {
+        "finance_and_accounting": 38.0,
+        "strategy_and_ops": 49.0,
+        "legal": 35.0,
+        "healthcare_and_medical": 43.0,
+        "economics": 38.0
+      },
+      "speed_tps": 96.0,
+      "is_preview": false,
+      "is_zero_cost": false,
+      "tier": null,
+      "rank": null,
+      "bpe": null,
+      "is_pareto": null,
+      "composite_burn_pct": null,
+      "effective_quality": null
+    },
+    {
+      "id": "juliet-4-max",
+      "provider_id": "opencode-go",
+      "full_id": "opencode-go/juliet-4-max",
+      "canonical_id": "",
+      "name": "Juliet 4 Max",
+      "model_type": "chat",
+      "status": "active",
+      "release_date": "2026-11-16",
+      "cost": {
+        "input": 1.5,
+        "output": 4.5,
+        "cache_read": 0.075,
+        "cache_write": null
+      },
+      "limit": {
+        "context": 1000000,
+        "output": 262144
+      },
+      "monthly_allowance": 15.0,
+      "plan_allowances": {
+        "go": 15.0,
+        "go-plus": 60.0,
+        "go-teams": 20.0
+      },
+      "multipliers": [],
+      "privacy": {
+        "trains_on_data": false,
+        "retention_days": 0,
+        "zdr": true,
+        "requires_global_region": false,
+        "limited_regions": false,
+        "note": null,
+        "agreement_valid_until": null
+      },
+      "request_estimates": {
+        "go": {
+          "per_5h": 463.0,
+          "per_week": 1160.0,
+          "per_month": 2310.0
+        },
+        "go-plus": {
+          "per_5h": 1850.0,
+          "per_week": 4630.0,
+          "per_month": 9260.0
+        },
+        "go-teams": {
+          "per_5h": 617.0,
+          "per_week": 1540.0,
+          "per_month": 3090.0
+        }
+      },
+      "aa_iq": 43.0,
+      "aa_coding": 50.0,
+      "aa_categories": {
+        "finance_and_accounting": 54.0,
+        "strategy_and_ops": 57.0,
+        "legal": 50.0,
+        "healthcare_and_medical": 48.0,
+        "economics": 51.0
+      },
+      "speed_tps": 90.0,
+      "is_preview": false,
+      "is_zero_cost": false,
+      "tier": null,
+      "rank": null,
+      "bpe": null,
+      "is_pareto": null,
+      "composite_burn_pct": null,
+      "effective_quality": null
+    },
+    {
+      "id": "november-2.5",
+      "provider_id": "opencode-go",
+      "full_id": "opencode-go/november-2.5",
+      "canonical_id": "",
+      "name": "November 2.5",
+      "model_type": "chat",
+      "status": "active",
+      "release_date": "2026-11-02",
+      "cost": {
+        "input": 0.3,
+        "output": 1.2,
+        "cache_read": 0.006,
+        "cache_write": 0.0
+      },
+      "limit": {
+        "context": 1000000,
+        "output": 262144
+      },
+      "monthly_allowance": 60.0,
+      "plan_allowances": {
+        "go": 60.0,
+        "go-plus": 240.0,
+        "go-teams": 65.0
+      },
+      "multipliers": [],
+      "privacy": {
+        "trains_on_data": false,
+        "retention_days": 0,
+        "zdr": true,
+        "requires_global_region": true,
+        "limited_regions": false,
+        "note": null,
+        "agreement_valid_until": null
+      },
+      "request_estimates": {
+        "go": {
+          "per_5h": 11400.0,
+          "per_week": 28600.0,
+          "per_month": 57200.0
+        },
+        "go-plus": {
+          "per_5h": 45700.0,
+          "per_week": 114000.0,
+          "per_month": 229000.0
+        },
+        "go-teams": {
+          "per_5h": 12400.0,
+          "per_week": 31000.0,
+          "per_month": 61900.0
+        }
+      },
+      "aa_iq": null,
+      "aa_coding": null,
+      "aa_categories": {},
+      "speed_tps": null,
+      "is_preview": false,
+      "is_zero_cost": false,
+      "tier": null,
+      "rank": null,
+      "bpe": null,
+      "is_pareto": null,
+      "composite_burn_pct": null,
+      "effective_quality": null
+    },
+    {
+      "id": "oscar-5",
+      "provider_id": "opencode-go",
+      "full_id": "opencode-go/oscar-5",
+      "canonical_id": "",
+      "name": "Oscar 5",
+      "model_type": "chat",
+      "status": "active",
+      "release_date": "2026-11-30",
+      "cost": {
+        "input": 1.0,
+        "output": 2.7,
+        "cache_read": 0.1,
+        "cache_write": null
+      },
+      "limit": {
+        "context": 1000000,
+        "output": 65536
+      },
+      "monthly_allowance": 60.0,
+      "plan_allowances": {
+        "go": 60.0,
+        "go-plus": 180.0,
+        "go-teams": 65.0
+      },
+      "multipliers": [],
+      "privacy": {
+        "trains_on_data": false,
+        "retention_days": 0,
+        "zdr": true,
+        "requires_global_region": false,
+        "limited_regions": false,
+        "note": null,
+        "agreement_valid_until": null
+      },
+      "request_estimates": {
+        "go": {
+          "per_5h": 1700.0,
+          "per_week": 4260.0,
+          "per_month": 8520.0
+        },
+        "go-plus": {
+          "per_5h": 5110.0,
+          "per_week": 12800.0,
+          "per_month": 25600.0
+        },
+        "go-teams": {
+          "per_5h": 1850.0,
+          "per_week": 4620.0,
+          "per_month": 9230.0
+        }
+      },
+      "aa_iq": 40.0,
+      "aa_coding": 48.0,
+      "aa_categories": {
+        "finance_and_accounting": 52.0,
+        "strategy_and_ops": 53.0,
+        "legal": 47.0,
+        "healthcare_and_medical": 47.0,
+        "economics": 48.0
+      },
+      "speed_tps": 118.0,
+      "is_preview": false,
+      "is_zero_cost": false,
+      "tier": null,
+      "rank": null,
+      "bpe": null,
+      "is_pareto": null,
+      "composite_burn_pct": null,
+      "effective_quality": null
+    },
+    {
+      "id": "papa-1.14",
+      "provider_id": "opencode-go",
+      "full_id": "opencode-go/papa-1.14",
+      "canonical_id": "",
+      "name": "Papa 1.14",
+      "model_type": "decision",
+      "status": "active",
+      "release_date": "2026-10-14",
+      "cost": {
+        "input": 0.042,
+        "output": 0.0,
+        "cache_read": null,
+        "cache_write": null
+      },
+      "limit": {
+        "context": 64000,
+        "output": 0
+      },
+      "monthly_allowance": 10.0,
+      "plan_allowances": {
+        "go": 10.0,
+        "go-plus": 40.0,
+        "go-teams": 15.0
+      },
+      "multipliers": [],
+      "privacy": {
+        "trains_on_data": false,
+        "retention_days": null,
+        "zdr": true,
+        "requires_global_region": false,
+        "limited_regions": true,
+        "note": null,
+        "agreement_valid_until": null
+      },
+      "request_estimates": {},
+      "aa_iq": null,
+      "aa_coding": null,
+      "aa_categories": {},
+      "speed_tps": null,
+      "is_preview": false,
+      "is_zero_cost": false,
+      "tier": null,
+      "rank": null,
+      "bpe": null,
+      "is_pareto": null,
+      "composite_burn_pct": null,
+      "effective_quality": null
+    },
+    {
+      "id": "lima-decision",
+      "provider_id": "opencode-go",
+      "full_id": "opencode-go/lima-decision",
+      "canonical_id": "",
+      "name": "Lima Decision",
+      "model_type": "decision",
+      "status": "active",
+      "release_date": "2026-11-11",
+      "cost": {
+        "input": 0.1,
+        "output": 0.0,
+        "cache_read": null,
+        "cache_write": null
+      },
+      "limit": {
+        "context": 262144,
+        "output": 0
+      },
+      "monthly_allowance": 10.0,
+      "plan_allowances": {
+        "go": 10.0,
+        "go-plus": 40.0,
+        "go-teams": 15.0
+      },
+      "multipliers": [],
+      "privacy": {
+        "trains_on_data": false,
+        "retention_days": null,
+        "zdr": false,
+        "requires_global_region": false,
+        "limited_regions": false,
+        "note": null,
+        "agreement_valid_until": null
+      },
+      "request_estimates": {},
+      "aa_iq": null,
+      "aa_coding": null,
+      "aa_categories": {},
+      "speed_tps": null,
+      "is_preview": false,
+      "is_zero_cost": false,
+      "tier": null,
+      "rank": null,
+      "bpe": null,
+      "is_pareto": null,
+      "composite_burn_pct": null,
+      "effective_quality": null
+    },
+    {
+      "id": "echo-decision",
+      "provider_id": "opencode-go",
+      "full_id": "opencode-go/echo-decision",
+      "canonical_id": "",
+      "name": "Echo Decision",
+      "model_type": "decision",
+      "status": "active",
+      "release_date": "2026-09-22",
+      "cost": {
+        "input": 0.1,
+        "output": 0.0,
+        "cache_read": 0.01,
+        "cache_write": null
+      },
+      "limit": {
+        "context": 1050000,
+        "output": 128000
+      },
+      "monthly_allowance": 10.0,
+      "plan_allowances": {
+        "go": 10.0,
+        "go-plus": 40.0,
+        "go-teams": 15.0
+      },
+      "multipliers": [],
+      "privacy": {
+        "trains_on_data": false,
+        "retention_days": null,
+        "zdr": false,
+        "requires_global_region": false,
+        "limited_regions": false,
+        "note": null,
+        "agreement_valid_until": null
+      },
+      "request_estimates": {
+        "go": {
+          "per_5h": 2740.0,
+          "per_week": 6850.0,
+          "per_month": 13700.0
+        },
+        "go-plus": {
+          "per_5h": 11000.0,
+          "per_week": 27400.0,
+          "per_month": 54800.0
+        },
+        "go-teams": {
+          "per_5h": 4110.0,
+          "per_week": 10300.0,
+          "per_month": 20500.0
+        }
+      },
+      "aa_iq": 28.0,
+      "aa_coding": 33.0,
+      "aa_categories": {
+        "finance_and_accounting": 34.0,
+        "strategy_and_ops": 43.0,
+        "legal": 32.0,
+        "healthcare_and_medical": 35.0,
+        "economics": 35.0
+      },
+      "speed_tps": 157.0,
+      "is_preview": false,
+      "is_zero_cost": false,
+      "tier": null,
+      "rank": null,
+      "bpe": null,
+      "is_pareto": null,
+      "composite_burn_pct": null,
+      "effective_quality": null
+    },
+    {
+      "id": "quebec-embedding",
+      "provider_id": "opencode-go",
+      "full_id": "opencode-go/quebec-embedding",
+      "canonical_id": "",
+      "name": "Quebec Embedding",
+      "model_type": "embedding",
+      "status": "active",
+      "release_date": "2024-01-25",
+      "cost": {
+        "input": 0.02,
+        "output": 0.0,
+        "cache_read": null,
+        "cache_write": null
+      },
+      "limit": {
+        "context": 8192,
+        "output": 0
+      },
+      "monthly_allowance": 10.0,
+      "plan_allowances": {
+        "go": 10.0,
+        "go-plus": 40.0,
+        "go-teams": 15.0
+      },
+      "multipliers": [],
+      "privacy": {
+        "trains_on_data": false,
+        "retention_days": null,
+        "zdr": false,
+        "requires_global_region": false,
+        "limited_regions": false,
+        "note": null,
+        "agreement_valid_until": null
+      },
+      "request_estimates": {},
+      "aa_iq": null,
+      "aa_coding": null,
+      "aa_categories": {},
+      "speed_tps": null,
+      "is_preview": false,
+      "is_zero_cost": false,
+      "tier": null,
+      "rank": null,
+      "bpe": null,
+      "is_pareto": null,
+      "composite_burn_pct": null,
+      "effective_quality": null
+    },
+    {
+      "id": "juliet-embedding",
+      "provider_id": "opencode-go",
+      "full_id": "opencode-go/juliet-embedding",
+      "canonical_id": "",
+      "name": "Juliet Embedding",
+      "model_type": "embedding",
+      "status": "active",
+      "release_date": "2025-06-05",
+      "cost": {
+        "input": 0.01,
+        "output": 0.0,
+        "cache_read": null,
+        "cache_write": null
+      },
+      "limit": {
+        "context": 32768,
+        "output": 0
+      },
+      "monthly_allowance": 10.0,
+      "plan_allowances": {
+        "go": 10.0,
+        "go-plus": 40.0,
+        "go-teams": 15.0
+      },
+      "multipliers": [],
+      "privacy": {
+        "trains_on_data": false,
+        "retention_days": null,
+        "zdr": false,
+        "requires_global_region": false,
+        "limited_regions": false,
+        "note": null,
+        "agreement_valid_until": null
+      },
+      "request_estimates": {},
+      "aa_iq": null,
+      "aa_coding": null,
+      "aa_categories": {},
+      "speed_tps": null,
+      "is_preview": false,
+      "is_zero_cost": false,
+      "tier": null,
+      "rank": null,
+      "bpe": null,
+      "is_pareto": null,
+      "composite_burn_pct": null,
+      "effective_quality": null
+    },
+    {
+      "id": "lima-embedding",
+      "provider_id": "opencode-go",
+      "full_id": "opencode-go/lima-embedding",
+      "canonical_id": "",
+      "name": "Lima Embedding",
+      "model_type": "embedding",
+      "status": "active",
+      "release_date": "2026-04-22",
+      "cost": {
+        "input": 0.2,
+        "output": 0.0,
+        "cache_read": null,
+        "cache_write": null
+      },
+      "limit": {
+        "context": 8192,
+        "output": 3072
+      },
+      "monthly_allowance": 10.0,
+      "plan_allowances": {
+        "go": 10.0,
+        "go-plus": 40.0,
+        "go-teams": 15.0
+      },
+      "multipliers": [],
+      "privacy": {
+        "trains_on_data": false,
+        "retention_days": null,
+        "zdr": false,
+        "requires_global_region": false,
+        "limited_regions": false,
+        "note": null,
+        "agreement_valid_until": null
+      },
+      "request_estimates": {},
+      "aa_iq": null,
+      "aa_coding": null,
+      "aa_categories": {},
+      "speed_tps": null,
+      "is_preview": false,
+      "is_zero_cost": false,
+      "tier": null,
+      "rank": null,
+      "bpe": null,
+      "is_pareto": null,
+      "composite_burn_pct": null,
+      "effective_quality": null
+    },
+    {
+      "id": "mike-flash",
+      "provider_id": "opencode-go",
+      "full_id": "opencode-go/mike-flash",
+      "canonical_id": "",
+      "name": "Mike Flash",
+      "model_type": "chat",
+      "status": "active",
+      "release_date": "2026-11-30",
+      "cost": {
+        "input": 0.07,
+        "output": 0.281,
+        "cache_read": 0.003,
+        "cache_write": null
+      },
+      "limit": {
+        "context": 1048576,
+        "output": 65536
+      },
+      "monthly_allowance": 100.0,
+      "plan_allowances": {
+        "go": 100.0,
+        "go-plus": 200.0,
+        "go-teams": 105.0
+      },
+      "multipliers": [],
+      "privacy": {
+        "trains_on_data": false,
+        "retention_days": 0,
+        "zdr": true,
+        "requires_global_region": false,
+        "limited_regions": false,
+        "note": null,
+        "agreement_valid_until": null
+      },
+      "request_estimates": {
+        "go": {
+          "per_5h": 60700.0,
+          "per_week": 152000.0,
+          "per_month": 303000.0
+        },
+        "go-plus": {
+          "per_5h": 121000.0,
+          "per_week": 303000.0,
+          "per_month": 607000.0
+        },
+        "go-teams": {
+          "per_5h": 63700.0,
+          "per_week": 159000.0,
+          "per_month": 318000.0
+        }
+      },
+      "aa_iq": 24.0,
+      "aa_coding": 30.0,
+      "aa_categories": {
+        "finance_and_accounting": 30.0,
+        "strategy_and_ops": 42.0,
+        "legal": 25.0,
+        "economics": 29.0
+      },
+      "speed_tps": 148.0,
+      "is_preview": false,
+      "is_zero_cost": false,
+      "tier": null,
+      "rank": null,
+      "bpe": null,
+      "is_pareto": null,
+      "composite_burn_pct": null,
+      "effective_quality": null
+    },
+    {
+      "id": "romeo-contributor",
+      "provider_id": "opencode-go",
+      "full_id": "opencode-go/romeo-contributor",
+      "canonical_id": "",
+      "name": "Romeo Contributor",
+      "model_type": "chat",
+      "status": "active",
+      "release_date": "2026-12-01",
+      "cost": {
+        "input": 0.0,
+        "output": 0.0,
+        "cache_read": 0.0,
+        "cache_write": null
+      },
+      "limit": {
+        "context": 1048576,
+        "output": 131072
+      },
+      "monthly_allowance": null,
+      "plan_allowances": {},
+      "multipliers": [],
+      "privacy": {
+        "trains_on_data": true,
+        "retention_days": 30,
+        "zdr": false,
+        "requires_global_region": false,
+        "limited_regions": true,
+        "note": null,
+        "agreement_valid_until": null
+      },
+      "request_estimates": {
+        "go": {
+          "per_5h": "unlimited",
+          "per_week": "unlimited",
+          "per_month": "unlimited"
+        },
+        "go-plus": {
+          "per_5h": "unlimited",
+          "per_week": "unlimited",
+          "per_month": "unlimited"
+        },
+        "go-teams": {
+          "per_5h": "unlimited",
+          "per_week": "unlimited",
+          "per_month": "unlimited"
+        }
+      },
+      "aa_iq": 18.0,
+      "aa_coding": 25.0,
+      "aa_categories": {
+        "finance_and_accounting": 30.0,
+        "strategy_and_ops": 34.0,
+        "legal": 28.0,
+        "healthcare_and_medical": 31.0,
+        "economics": 27.0
+      },
+      "speed_tps": 389.0,
+      "is_preview": false,
+      "is_zero_cost": true,
+      "tier": null,
+      "rank": null,
+      "bpe": null,
+      "is_pareto": null,
+      "composite_burn_pct": null,
+      "effective_quality": null
+    },
+    {
+      "id": "bravo-5.4",
+      "provider_id": "opencode-go",
+      "full_id": "opencode-go/bravo-5.4",
+      "canonical_id": "",
+      "name": "Bravo 5.4",
+      "model_type": "chat",
+      "status": "active",
+      "release_date": "2026-12-03",
+      "cost": {
+        "input": 1.4,
+        "output": 4.4,
+        "cache_read": 0.26,
+        "cache_write": null
+      },
+      "limit": {
+        "context": 1000000,
+        "output": 131072
+      },
+      "monthly_allowance": 15.0,
+      "plan_allowances": {
+        "go": 15.0,
+        "go-plus": 60.0,
+        "go-teams": 20.0
+      },
+      "multipliers": [],
+      "privacy": {
+        "trains_on_data": false,
+        "retention_days": 0,
+        "zdr": true,
+        "requires_global_region": false,
+        "limited_regions": false,
+        "note": null,
+        "agreement_valid_until": null
+      },
+      "request_estimates": {
+        "go": {
+          "per_5h": 198.0,
+          "per_week": 495.0,
+          "per_month": 989.0
+        },
+        "go-plus": {
+          "per_5h": 792.0,
+          "per_week": 1980.0,
+          "per_month": 3960.0
+        },
+        "go-teams": {
+          "per_5h": 264.0,
+          "per_week": 660.0,
+          "per_month": 1320.0
+        }
+      },
+      "aa_iq": 42.0,
+      "aa_coding": 48.0,
+      "aa_categories": {
+        "finance_and_accounting": 51.0,
+        "strategy_and_ops": 52.0,
+        "legal": 43.0,
+        "healthcare_and_medical": 44.0,
+        "economics": 47.0
+      },
+      "speed_tps": 97.0,
+      "is_preview": false,
+      "is_zero_cost": false,
+      "tier": null,
+      "rank": null,
+      "bpe": null,
+      "is_pareto": null,
+      "composite_burn_pct": null,
+      "effective_quality": null
+    },
+    {
+      "id": "india-4",
+      "provider_id": "opencode-go",
+      "full_id": "opencode-go/india-4",
+      "canonical_id": "",
+      "name": "India 4",
+      "model_type": "chat",
+      "status": "active",
+      "release_date": "2026-12-03",
+      "cost": {
+        "input": 0.8,
+        "output": 3.1,
+        "cache_read": 0.05,
+        "cache_write": null
+      },
+      "limit": {
+        "context": 1000000,
+        "output": 262144
+      },
+      "monthly_allowance": 15.0,
+      "plan_allowances": {
+        "go": 15.0,
+        "go-plus": 60.0,
+        "go-teams": 20.0
+      },
+      "multipliers": [],
+      "privacy": {
+        "trains_on_data": false,
+        "retention_days": 0,
+        "zdr": true,
+        "requires_global_region": false,
+        "limited_regions": false,
+        "note": null,
+        "agreement_valid_until": null
+      },
+      "request_estimates": {
+        "go": {
+          "per_5h": 790.0,
+          "per_week": 1980.0,
+          "per_month": 3950.0
+        },
+        "go-plus": {
+          "per_5h": 3160.0,
+          "per_week": 7900.0,
+          "per_month": 15800.0
+        },
+        "go-teams": {
+          "per_5h": 1050.0,
+          "per_week": 2630.0,
+          "per_month": 5270.0
+        }
+      },
+      "aa_iq": 47.0,
+      "aa_coding": 51.0,
+      "aa_categories": {
+        "finance_and_accounting": 53.0,
+        "strategy_and_ops": 55.0,
+        "legal": 46.0,
+        "healthcare_and_medical": 47.0,
+        "economics": 50.0
+      },
+      "speed_tps": 115.0,
+      "is_preview": false,
+      "is_zero_cost": false,
+      "tier": null,
+      "rank": null,
+      "bpe": null,
+      "is_pareto": null,
+      "composite_burn_pct": null,
+      "effective_quality": null
+    },
+    {
+      "id": "sierra-free",
+      "provider_id": "opencode-go",
+      "full_id": "opencode-go/sierra-free",
+      "canonical_id": "",
+      "name": "Sierra Free",
+      "model_type": "chat",
+      "status": "beta",
+      "release_date": "2026-12-06",
+      "cost": {
+        "input": 0.0,
+        "output": 0.0,
+        "cache_read": 0.0,
+        "cache_write": null
+      },
+      "limit": {
+        "context": 4194304,
+        "output": 4194304
+      },
+      "monthly_allowance": null,
+      "plan_allowances": {},
+      "multipliers": [],
+      "privacy": {
+        "trains_on_data": false,
+        "retention_days": null,
+        "zdr": false,
+        "requires_global_region": false,
+        "limited_regions": true,
+        "note": null,
+        "agreement_valid_until": null
+      },
+      "request_estimates": {
+        "go": {
+          "per_5h": "unlimited",
+          "per_week": "unlimited",
+          "per_month": "unlimited"
+        },
+        "go-plus": {
+          "per_5h": "unlimited",
+          "per_week": "unlimited",
+          "per_month": "unlimited"
+        },
+        "go-teams": {
+          "per_5h": "unlimited",
+          "per_week": "unlimited",
+          "per_month": "unlimited"
+        }
+      },
+      "aa_iq": null,
+      "aa_coding": null,
+      "aa_categories": {},
+      "speed_tps": null,
+      "is_preview": false,
+      "is_zero_cost": true,
+      "tier": null,
+      "rank": null,
+      "bpe": null,
+      "is_pareto": null,
+      "composite_burn_pct": null,
+      "effective_quality": null
+    },
+    {
+      "id": "tango-free",
+      "provider_id": "opencode-go",
+      "full_id": "opencode-go/tango-free",
+      "canonical_id": "",
+      "name": "Tango Free",
+      "model_type": "chat",
+      "status": "active",
+      "release_date": "2026-12-09",
+      "cost": {
+        "input": 0.0,
+        "output": 0.0,
+        "cache_read": 0.0,
+        "cache_write": null
+      },
+      "limit": {
+        "context": 1048576,
+        "output": 270000
+      },
+      "monthly_allowance": null,
+      "plan_allowances": {},
+      "multipliers": [],
+      "privacy": {
+        "trains_on_data": false,
+        "retention_days": 30,
+        "zdr": false,
+        "requires_global_region": false,
+        "limited_regions": true,
+        "note": null,
+        "agreement_valid_until": null
+      },
+      "request_estimates": {
+        "go": {
+          "per_5h": "unlimited",
+          "per_week": "unlimited",
+          "per_month": "unlimited"
+        },
+        "go-plus": {
+          "per_5h": "unlimited",
+          "per_week": "unlimited",
+          "per_month": "unlimited"
+        },
+        "go-teams": {
+          "per_5h": "unlimited",
+          "per_week": "unlimited",
+          "per_month": "unlimited"
+        }
+      },
+      "aa_iq": 41.0,
+      "aa_coding": 46.0,
+      "aa_categories": {
+        "finance_and_accounting": 47.0,
+        "strategy_and_ops": 52.0,
+        "legal": 40.0,
+        "economics": 44.0
+      },
+      "speed_tps": 342.0,
+      "is_preview": false,
+      "is_zero_cost": true,
+      "tier": null,
+      "rank": null,
+      "bpe": null,
+      "is_pareto": null,
+      "composite_burn_pct": null,
+      "effective_quality": null
+    }
+  ],
+  "metadata": {
+    "source_catalogue": "live",
+    "source_docs": "live",
+    "catalogue_count": 37,
+    "benchmark_source": "aa_live",
+    "benchmark_error": null,
+    "benchmark_error_transient": false,
+    "benchmark_stats": {
+      "requests": 4,
+      "pages_fetched": 4,
+      "ratelimit_limit": 100,
+      "ratelimit_remaining": 96,
+      "ratelimit_reset": "2026-12-10T12:25:00Z"
+    },
+    "sources": {}
+  },
+  "warnings": []
+}
