@@ -1462,6 +1462,10 @@ img[src$=".svg"] {
 
 .home-picks {
   margin: 1.5rem 0 2rem;
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
 }
 
 .home-picks h2 {
@@ -1471,8 +1475,17 @@ img[src$=".svg"] {
   text-transform: uppercase;
 }
 
-.home-picks h3 {
-  margin: 1.25rem 0 0.5rem;
+.home-picks .plan-tab-list {
+  margin-bottom: 0.35rem;
+}
+
+.home-picks .plan-tab {
+  font-size: 0.82rem;
+  padding: 0.45rem 0.75rem;
+}
+
+.home-plan-panel {
+  padding-top: 0.75rem;
 }
 
 .home-picks table {
