@@ -506,7 +506,7 @@ def test_explain_tiers_and_table():
     assert expl["heavy"]["name"] == "Mod One"
     assert expl["heavy"]["monthly_allowance"] == 60.0
     assert expl["heavy"]["output_cost_per_1m"] == 2.0
-    assert expl["heavy"]["turn_cost_usd"] > 0.0
+    assert expl["heavy"]["turn_cost_usd"] is None  # no published estimate on the fixture model
     assert expl["heavy"]["quota_burn_pct"] == 4.2
     assert expl["heavy"]["aa_iq"] == 55.0
     assert expl["heavy"]["aa_coding"] == 60.0
@@ -772,14 +772,12 @@ def test_settings_payload_and_diff_privacy_changes():
         profile="engineering",
         skip_models={"b", "a"},
         preferred_tiers={"heavy": "m1"},
-        token_mix=(1000, 500, 200),
         weights=(0.6, 0.3, 0.1),
         at=datetime(2026, 11, 10, 12, 0, tzinfo=UTC),
     )
     payload = settings_payload(criteria)
     assert payload["skip"] == ["a", "b"]
     assert payload["prefer"] == {"heavy": "m1"}
-    assert payload["tokens"] == [1000, 500, 200]
     assert payload["weights"] == [0.6, 0.3, 0.1]
     assert payload["at"] == "2026-11-10T12:00:00Z"
 

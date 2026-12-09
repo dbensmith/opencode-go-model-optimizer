@@ -1746,7 +1746,7 @@ def test_fetch_and_build_applies_scraped_console_profiles():
     assert snap.models[0].request_estimates["go"].per_5h == 114
 
 
-def test_fetch_and_build_warns_when_console_profiles_are_unavailable():
+def test_fetch_and_build_fails_without_console_profiles():
     model = make_model(
         "test-model",
         input=1.0,
@@ -1765,10 +1765,9 @@ def test_fetch_and_build_warns_when_console_profiles_are_unavailable():
             "opencode_go_model_optimizer.ingest.snapshot.fetch_console_profiles",
             return_value=None,
         ),
+        pytest.raises(ValueError, match="could not read the console request profiles"),
     ):
-        snap = fetch_and_build_snapshot(plan="go")
-    assert snap.models[0].request_estimates == {}
-    assert any("console request profiles" in w for w in snap.warnings)
+        fetch_and_build_snapshot(plan="go")
 
 
 def test_artificial_analysis_module_exports_and_lookup():

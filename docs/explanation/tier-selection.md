@@ -71,22 +71,18 @@ quality *= 0.85 + 0.15 * min(2.0, speed_tps / 100)   # fast only
 
 A missing category falls back to any published AA score (intelligence first, then
 engineering, then the remaining Capability Indexes, which are collected on every model).
-`--weights` overrides the category rating with an intelligence/engineering blend;
-`--tokens` changes the fallback turn mix separately.
+`--weights` overrides the category rating with an intelligence/engineering blend.
 
 ## 4. Compute quota burn
 
-Quota burn is the percentage of the plan's monthly allowance consumed per 1,000 standardized
-turns. Lower is better.
+Quota burn is the percentage of the plan's monthly allowance consumed per 1,000 turns.
+Lower is better. Burn always uses the console request estimate:
+`1000 / requests_per_month * 100`, scaled by the effective price multiplier. The per-request
+estimate comes from the console's per-model token profile and the model's token prices.
 
-| Basis | Calculation |
-| --- | --- |
-| `estimate` | `1000 / requests_per_month * 100`, scaled by the effective price multiplier. The console request estimate comes from the per-model token profile and the model's token prices |
-| `tokens` | `1000 / (allowance / turn_cost) * 100`, using the profile or `--tokens` mix |
-| `auto` | `estimate`, unless `--tokens` is given (then `tokens`) |
-
-A model with no request estimate falls back to `tokens`. A zero-cost model has zero burn. A
-priced model with no published allowance is dropped earlier, not ranked.
+A model with no published request estimate cannot be ranked (infinite burn), and snapshot
+builds fail outright when the console profiles cannot be read. A zero-cost model has zero
+burn. A priced model with no published allowance is dropped earlier, not ranked.
 
 `--price-basis` applies conditional multipliers before burn and cost calculations. The default
 `blended` uses a 7-day time-weighted average, which accounts for a promotion that expires soon.

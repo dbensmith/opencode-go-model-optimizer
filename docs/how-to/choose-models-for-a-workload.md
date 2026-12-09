@@ -17,13 +17,11 @@ opencode-go-model-optimizer select --profile engineering --format table
 ```
 
 A profile changes which AA category rating drives quality. Quota burn always uses the
-console request estimate under `--burn-basis auto` (unless you pass `--tokens`), so burn
-stays comparable across profiles; each profile's token mix only matters as a fallback
-when an estimate is missing.
+console request estimate, so burn stays comparable across profiles.
 
 The exact weights and formulas are in [How picks are made](../explanation/tier-selection.md).
 
-## Override the weights or token mix
+## Override the weights
 
 Use weights that sum to 1 so quality stays comparable; the CLI parses the two values but does not
 enforce the sum.
@@ -31,16 +29,6 @@ enforce the sum.
 ```bash
 opencode-go-model-optimizer select --weights 0.5,0.5
 ```
-
-The token mix is `IN,CACHE,OUT` tokens per turn:
-
-```bash
-opencode-go-model-optimizer select --tokens 2000,120000,1000 --burn-basis tokens
-```
-
-When you pass `--tokens`, `auto` already resolves to `tokens`. Setting the basis explicitly makes
-the intent clear in scripts. A model with no published request estimate falls back to `tokens`
-even when you ask for `estimate`; `select --explain` reports `burn_basis_used`.
 
 ## Account for price changes
 
@@ -87,7 +75,7 @@ opencode-go-model-optimizer select \
 ```
 
 `--top-n 3` adds ordered `fallbacks` per tier. `--explain` adds `turn_cost_usd`, `quota_burn_pct`,
-`bpe`, `aa_iq`, `aa_coding`, `speed_tps`, `requests_per_month`, `burn_basis_used` and privacy
+`bpe`, `aa_iq`, `aa_coding`, `speed_tps`, `requests_per_month` and privacy
 details to each pick. In JSON, it also adds the top-level `excluded` list with a reason for every
 dropped model.
 

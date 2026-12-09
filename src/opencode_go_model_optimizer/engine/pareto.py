@@ -13,41 +13,19 @@ from opencode_go_model_optimizer.ingest.models import (
     matches_any_id,
 )
 
-# Uniform agentic turn token mix: 750 in / 60,000 cached read / 250 out
-STD_IN = 750
-STD_CACHE = 60000
-STD_OUT = 250
-
 
 @dataclass(frozen=True)
 class WorkloadProfile:
-    """Fallback token mix and Artificial Analysis category for a workload profile.
+    """AA category and speed-scaling parameters for a workload profile."""
 
-    Burn normally comes from the console's per-model request estimates
-    (``estimate`` basis), so the token mix only matters when an estimate is
-    missing or ``--tokens``/``--burn-basis tokens`` is requested. Quality is
-    the profile's AA category rating (see ``effective_quality``).
-    """
-
-    token_mix: tuple[int, int, int]
     aa_category: str = "intelligence"
     speed_scaled: bool = False
 
 
 PROFILE_SPECS: dict[str, WorkloadProfile] = {
-    "general": WorkloadProfile(
-        token_mix=(STD_IN, STD_CACHE, STD_OUT),
-        aa_category="intelligence",
-    ),
-    "engineering": WorkloadProfile(
-        token_mix=(1500, 100000, 800),
-        aa_category="engineering",
-    ),
-    "fast": WorkloadProfile(
-        token_mix=(500, 20000, 150),
-        aa_category="intelligence",
-        speed_scaled=True,
-    ),
+    "general": WorkloadProfile(aa_category="intelligence"),
+    "engineering": WorkloadProfile(aa_category="engineering"),
+    "fast": WorkloadProfile(aa_category="intelligence", speed_scaled=True),
 }
 
 
@@ -56,77 +34,41 @@ def model_burn(m: NormalizedModel) -> float:
     return m.composite_burn_pct if m.composite_burn_pct is not None else float("inf")
 
 
-def compute_turn_cost(
-    m: NormalizedModel,
-    profile: str = "general",
-    token_mix: tuple[int, int, int] | None = None,
-) -> float:
-    """Compute the cost in USD of a standardized agentic turn for a given profile."""
+def compute_turn_cost(m: NormalizedModel) -> float | None:
+    """USD cost of one console-profile request: allowance / estimated requests.
+
+    ``None`` when the model has no published request estimate; zero-cost
+    (unlimited) models cost nothing.
+    """
     if m.is_zero_cost:
         return 0.0
-    if any(p is None for p in (m.cost.input, m.cost.cache_read, m.cost.output)):
-        return math.inf  # unpublished prices cannot be ranked
-    spec = PROFILE_SPECS[profile]
-    t_in, t_cache, t_out = token_mix if token_mix is not None else spec.token_mix
-    return (t_in * m.cost.input + t_cache * m.cost.cache_read + t_out * m.cost.output) / 1_000_000.0
-
-
-def compute_quota_burn_pct(
-    m: NormalizedModel,
-    profile: str = "general",
-    token_mix: tuple[int, int, int] | None = None,
-) -> float:
-    """Compute monthly quota burn % per 1,000 standardized turns for a given profile."""
-    if m.is_zero_cost or m.monthly_allowance == float("inf"):
-        return 0.0
-
+    est = m.request_estimate
     allowance = m.monthly_allowance
-    if allowance is None or allowance <= 0:
-        return math.inf  # no published allowance: the model is dropped, not ranked
-    turn_cost = compute_turn_cost(m, profile=profile, token_mix=token_mix)
-    if turn_cost <= 0.0:
-        return math.inf
-
-    turns_per_mo = allowance / turn_cost
-    if turns_per_mo <= 0.0:
-        return math.inf  # not representable as a finite burn percentage
-    return 1000.0 / turns_per_mo * 100.0
+    if est is None or allowance is None or not math.isfinite(allowance):
+        return None
+    if math.isinf(est.per_month):
+        return 0.0
+    if est.per_month <= 0:
+        return None
+    return allowance / est.per_month
 
 
-BURN_BASES = ("auto", "tokens", "estimate")
+def compute_burn_pct(m: NormalizedModel) -> float:
+    """Monthly quota burn % per 1,000 requests from the console estimate.
 
-
-def resolve_burn_basis(
-    basis: str, profile: str = "general", token_mix: tuple[int, int, int] | None = None
-) -> str:
-    """Resolve ``auto`` to ``estimate`` unless a custom token mix is given."""
-    if basis not in BURN_BASES:
-        raise ValueError(f"unknown burn basis {basis!r}; choose from {', '.join(BURN_BASES)}")
-    if basis == "auto":
-        return "tokens" if token_mix is not None else "estimate"
-    return basis
-
-
-def compute_burn_pct(
-    m: NormalizedModel,
-    profile: str = "general",
-    token_mix: tuple[int, int, int] | None = None,
-    basis: str = "auto",
-) -> float:
-    """Monthly quota burn % per 1,000 requests; the single entry point for every consumer.
-
-    ``tokens`` synthesises it from a token mix. ``estimate`` uses the plan's estimated
-    requests per month (computed from the console's per-model token profile) scaled by the
-    model's effective price multiplier; models without an estimate fall back to ``tokens``.
+    ``1000 / requests_per_month * 100`` scaled by the effective price
+    multiplier. Zero-cost (unlimited) models burn nothing; a model with no
+    published estimate cannot be ranked (infinite burn).
     """
-    if resolve_burn_basis(basis, profile, token_mix) == "estimate" and not m.is_zero_cost:
-        est = m.request_estimate
-        if est is not None and est.per_month > 0:
-            if math.isinf(est.per_month):
-                return 0.0
-            mult = 1.0 if m.price_multiplier is None else m.price_multiplier
-            return 1000.0 / est.per_month * 100.0 * mult
-    return compute_quota_burn_pct(m, profile=profile, token_mix=token_mix)
+    if m.is_zero_cost:
+        return 0.0
+    est = m.request_estimate
+    if est is None or est.per_month <= 0:
+        return math.inf
+    if math.isinf(est.per_month):
+        return 0.0
+    mult = 1.0 if m.price_multiplier is None else m.price_multiplier
+    return 1000.0 / est.per_month * 100.0 * mult
 
 
 def _aa_category_score(m: NormalizedModel, category: str) -> float | None:
@@ -194,9 +136,7 @@ def evaluate_pareto(
     models: list[NormalizedModel],
     profile: str = "general",
     skip_models: AbstractSet[str] | None = None,
-    token_mix: tuple[int, int, int] | None = None,
     weights: tuple[float, float] | None = None,
-    burn_basis: str = "auto",
 ) -> list[NormalizedModel]:
     """Return copies of the models with Quota Burn and Bidirectional Pareto Efficiency (BPE) set.
 
@@ -210,9 +150,7 @@ def evaluate_pareto(
         m.bpe = None
         m.is_pareto = None
         m.effective_quality = effective_quality(m, profile=profile, weights=weights)
-        m.composite_burn_pct = compute_burn_pct(
-            m, profile=profile, token_mix=token_mix, basis=burn_basis
-        )
+        m.composite_burn_pct = compute_burn_pct(m)
 
     # Models with benchmark intelligence (zero-cost models included), minus skips
     benchmarked = filter_benchmarked_models(models, skips)

@@ -22,7 +22,7 @@ from opencode_go_model_optimizer.cli import (
     main,
     parse_args,
 )
-from opencode_go_model_optimizer.cli_parser import _parse_token_mix, _parse_weights
+from opencode_go_model_optimizer.cli_parser import _parse_weights
 from opencode_go_model_optimizer.ingest.catalogue import parse_catalogue_http
 from opencode_go_model_optimizer.ingest.models import (
     NormalizedModel,
@@ -171,12 +171,12 @@ def test_cli_select_json(tmp_path, capsys):
     assert "tiers" in data
     assert data["plan"] == "go"
     assert data["tiers"]["heavy"] == "opencode-go/alpha-max"
-    assert data["tiers"]["balanced"] == "opencode-go/beta-pro"
-    assert data["tiers"]["light"] == "opencode-go/beta-flash"
+    assert data["tiers"]["balanced"] == "opencode-go/alpha-max"
+    assert data["tiers"]["light"] == "opencode-go/alpha-max"
     assert data["tiers"]["free"] == "opencode-go/epsilon-free"
     assert data["names"]["heavy"] == "Alpha Max"
-    assert data["names"]["balanced"] == "Beta Pro"
-    assert data["names"]["light"] == "Beta Flash 1101"
+    assert data["names"]["balanced"] == "Alpha Max"
+    assert data["names"]["light"] == "Alpha Max"
     assert data["names"]["free"] == "Epsilon Free"
     assert "excluded" not in data
     assert "profiles" not in data["plans"]["go"]
@@ -440,8 +440,8 @@ def test_cli_select_compact(tmp_path, capsys):
     captured = capsys.readouterr()
     lines = captured.out.strip().splitlines()
     assert "heavy opencode-go/alpha-max Alpha Max" in lines
-    assert "balanced opencode-go/beta-pro Beta Pro" in lines
-    assert "light opencode-go/beta-flash Beta Flash 1101" in lines
+    assert "balanced opencode-go/alpha-max Alpha Max" in lines
+    assert "light opencode-go/alpha-max Alpha Max" in lines
     assert "free opencode-go/epsilon-free Epsilon Free" in lines
 
     # The default (all plans) prefixes each line with its plan.
@@ -870,14 +870,11 @@ def test_parse_select_rank_new_options():
             "select",
             "--max-burn",
             "2.5",
-            "--tokens",
-            "1000,20000,500",
             "--weights",
             "0.5,0.5",
         ]
     )
     assert select_args.max_burn == 2.5
-    assert select_args.tokens == (1000, 20000, 500)
     assert select_args.weights == (0.5, 0.5)
 
     rank_args = parse_args(
@@ -885,35 +882,22 @@ def test_parse_select_rank_new_options():
             "rank",
             "--max-burn",
             "1",
-            "--tokens",
-            "1,2,3",
             "--weights",
             "1,0",
         ]
     )
     assert rank_args.max_burn == 1.0
-    assert rank_args.tokens == (1, 2, 3)
     assert rank_args.weights == (1.0, 0.0)
 
 
 def test_parse_helpers_reject_invalid_values():
     with pytest.raises(argparse.ArgumentTypeError):
-        _parse_token_mix("a,2,3")
-    with pytest.raises(argparse.ArgumentTypeError):
-        _parse_token_mix("1,2")
-    with pytest.raises(argparse.ArgumentTypeError):
-        _parse_token_mix("-1,2,3")
-
-    with pytest.raises(argparse.ArgumentTypeError):
         _parse_weights("a,2")
     with pytest.raises(argparse.ArgumentTypeError):
         _parse_weights("1")
 
-    with pytest.raises(SystemExit):
-        parse_args(["select", "--tokens", "1,2"])
 
-
-def test_cli_custom_tokens_weights_and_max_burn(tmp_path, capsys):
+def test_cli_custom_weights_and_max_burn(tmp_path, capsys):
     snap_path = create_temp_snapshot(tmp_path)
 
     rc_json = main(
@@ -924,8 +908,6 @@ def test_cli_custom_tokens_weights_and_max_burn(tmp_path, capsys):
             "--snapshot",
             str(snap_path),
             "--explain",
-            "--tokens",
-            "2000,120000,1000",
             "--weights",
             "0.5,0.5",
         ]
@@ -942,8 +924,6 @@ def test_cli_custom_tokens_weights_and_max_burn(tmp_path, capsys):
             "--snapshot",
             str(snap_path),
             "--explain",
-            "--tokens",
-            "2000,120000,1000",
             "--weights",
             "0.5,0.5",
         ]
@@ -958,10 +938,6 @@ def test_cli_custom_tokens_weights_and_max_burn(tmp_path, capsys):
             "json",
             "--snapshot",
             str(snap_path),
-            "--max-burn",
-            "50",
-            "--tokens",
-            "2000,120000,1000",
             "--weights",
             "0.5,0.5",
         ]

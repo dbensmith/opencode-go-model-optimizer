@@ -42,18 +42,6 @@ def _parse_csv_numbers(
     return parts
 
 
-def _parse_token_mix(value: str) -> tuple[int, int, int]:
-    """Parse an IN,CACHE,OUT token mix argument."""
-    a, b, c = _parse_csv_numbers(
-        value,
-        3,
-        int,
-        "--tokens must be three non-negative comma-separated integers: IN,CACHE,OUT",
-        non_negative=True,
-    )
-    return (a, b, c)
-
-
 def _parse_weights(value: str) -> tuple[float, float]:
     """Parse an IQ,CODING benchmark weight argument."""
     a, b = _parse_csv_numbers(
@@ -204,22 +192,6 @@ def _build_parent_parsers() -> tuple[
         type=float,
         default=None,
         help="Maximum monthly quota burn percentage per 1,000 turns",
-    )
-    filt.add_argument(
-        "--tokens",
-        type=_parse_token_mix,
-        default=None,
-        help="Custom turn token mix as IN,CACHE,OUT (e.g. --tokens 2000,120000,1000)",
-    )
-    filt.add_argument(
-        "--burn-basis",
-        choices=["auto", "tokens", "estimate"],
-        default="auto",
-        help=(
-            "Quota burn basis: estimate (computed requests per plan, scaled by price "
-            "multipliers), tokens (synthetic token mix x price), auto (estimate unless "
-            "--tokens is given) (default: auto)"
-        ),
     )
     filt.add_argument(
         "--weights",

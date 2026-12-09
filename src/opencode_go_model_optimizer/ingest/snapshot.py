@@ -500,9 +500,9 @@ def _fetch_and_build(
     warnings: list[str] = []
     if console_profiles is None:
         detail = _format_error_detail(console_errors)
-        warnings.append(
-            f"could not read the console request profiles; no request estimates{detail}; "
-            "quota burn falls back to tokens"
+        raise ValueError(
+            "could not read the console request profiles; refusing to build a snapshot "
+            f"without request estimates{detail}"
         )
 
     aa_benchmarks: dict[str, dict[str, Any]] | None = None

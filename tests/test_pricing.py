@@ -21,6 +21,7 @@ from opencode_go_model_optimizer.ingest.catalogue import parse_catalogue_http
 from opencode_go_model_optimizer.ingest.models import (
     NormalizedModel,
     PriceMultiplier,
+    RequestEstimate,
     Snapshot,
 )
 from tests.conftest import CATALOGUE_HTTP_DATA
@@ -43,6 +44,16 @@ def dt(s: str) -> datetime:
 def model(mid="m", out=10.0, whens=(), **kw) -> NormalizedModel:
     kw.setdefault("aa_iq", 60.0)
     kw.setdefault("aa_coding", 55.0)
+    turn = (750 * (out / 4) + 60000 * (out / 40) + 250 * out) / 1_000_000
+    per_month = 15.0 / turn
+    kw.setdefault(
+        "request_estimates",
+        {
+            "go": RequestEstimate(
+                per_5h=per_month * 0.2, per_week=per_month * 0.5, per_month=per_month
+            )
+        },
+    )
     return make_model(
         mid,
         input=out / 4,

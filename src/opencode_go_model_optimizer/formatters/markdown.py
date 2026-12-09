@@ -259,7 +259,6 @@ def render_run_settings_lines(
         "",
         f"- **Profile**: `{settings['profile']}` "
         f"| **Price basis**: `{settings['price_basis']}` "
-        f"| **Burn basis**: `{settings['burn_basis']}` "
         f"| **Top N**: `{settings['top_n']}`",
         f"- **Global regions**: {'allowed' if settings['allow_global_region'] else 'blocked'} "
         f"| **Paid training**: {'allowed' if settings['allow_paid_training'] else 'blocked'} "

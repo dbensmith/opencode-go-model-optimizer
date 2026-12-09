@@ -1,11 +1,14 @@
 """Tests for snapshot drift diffing."""
 
+import math
+
 import pytest
 
 from opencode_go_model_optimizer.engine.diff import diff_snapshots
 from opencode_go_model_optimizer.engine.tiers import BenchmarksUnavailableError
 from opencode_go_model_optimizer.ingest.models import (
     NormalizedModel,
+    RequestEstimate,
     Snapshot,
     SnapshotMetadata,
 )
@@ -22,74 +25,99 @@ def _snapshot(opencode_fetched_at: str, models: list[NormalizedModel]) -> Snapsh
     )
 
 
+def _with_estimates(models: list[NormalizedModel]) -> list[NormalizedModel]:
+    """Attach general-mix request estimates so tier assignment has finite burns."""
+    for m in models:
+        if m.is_zero_cost:
+            continue
+        turn = (
+            750 * (m.cost.input or 0.0)
+            + 60000 * (m.cost.cache_read or 0.0)
+            + 250 * (m.cost.output or 0.0)
+        ) / 1_000_000
+        allowance = m.plan_allowances.get("go", m.monthly_allowance)
+        if turn > 0 and allowance and math.isfinite(allowance):
+            per_month = allowance / turn
+            m.request_estimates = {
+                "go": RequestEstimate(
+                    per_5h=per_month * 0.2, per_week=per_month * 0.5, per_month=per_month
+                )
+            }
+    return models
+
+
 def _old_models() -> list[NormalizedModel]:
-    return [
-        make_model(
-            "changing-model",
-            name="Changing Model",
-            status="active",
-            release_date="2026-01-01",
-            monthly_allowance=15.0,
-            plan_allowances={"go": 15.0},
-            input=1.0,
-            output=2.0,
-            context=200000,
-            aa_iq=70.0,
-            aa_coding=65.0,
-        ),
-        make_model(
-            "removed-model",
-            name="Removed Model",
-            monthly_allowance=60.0,
-            plan_allowances={"go": 60.0},
-            input=0.5,
-            output=1.0,
-            aa_iq=60.0,
-            aa_coding=55.0,
-        ),
-        make_model(
-            "unlimited-model",
-            name="Unlimited Model",
-            monthly_allowance=float("inf"),
-            plan_allowances={"go": float("inf")},
-            is_zero_cost=True,
-        ),
-    ]
+    return _with_estimates(
+        [
+            make_model(
+                "changing-model",
+                name="Changing Model",
+                status="active",
+                release_date="2026-01-01",
+                monthly_allowance=15.0,
+                plan_allowances={"go": 15.0},
+                input=1.0,
+                output=2.0,
+                context=200000,
+                aa_iq=70.0,
+                aa_coding=65.0,
+            ),
+            make_model(
+                "removed-model",
+                name="Removed Model",
+                monthly_allowance=60.0,
+                plan_allowances={"go": 60.0},
+                input=0.5,
+                output=1.0,
+                aa_iq=60.0,
+                aa_coding=55.0,
+            ),
+            make_model(
+                "unlimited-model",
+                name="Unlimited Model",
+                monthly_allowance=float("inf"),
+                plan_allowances={"go": float("inf")},
+                is_zero_cost=True,
+            ),
+        ]
+    )
 
 
 def _new_models() -> list[NormalizedModel]:
-    return [
-        make_model(
-            "changing-model",
-            name="Changing Model",
-            status="deprecated",
-            release_date="2026-01-01",
-            monthly_allowance=30.0,
-            plan_allowances={"go": 30.0},
-            input=1.5,
-            output=3.0,
-            context=200000,
-            aa_iq=70.0,
-            aa_coding=65.0,
-        ),
-        make_model(
-            "added-model",
-            name="Added Model",
-            monthly_allowance=100.0,
-            plan_allowances={"go": 100.0},
-            input=0.2,
-            output=0.4,
-            aa_iq=80.0,
-            aa_coding=75.0,
-        ),
-        make_model(
-            "unlimited-model",
-            name="Unlimited Model",
-            monthly_allowance=float("inf"),
-            plan_allowances={"go": float("inf")},
-            is_zero_cost=True,
-        ),
-    ]
+    return _with_estimates(
+        [
+            make_model(
+                "changing-model",
+                name="Changing Model",
+                status="deprecated",
+                release_date="2026-01-01",
+                monthly_allowance=30.0,
+                plan_allowances={"go": 30.0},
+                input=1.5,
+                output=3.0,
+                context=200000,
+                aa_iq=70.0,
+                aa_coding=65.0,
+            ),
+            make_model(
+                "added-model",
+                name="Added Model",
+                monthly_allowance=100.0,
+                plan_allowances={"go": 100.0},
+                input=0.2,
+                output=0.4,
+                aa_iq=80.0,
+                aa_coding=75.0,
+            ),
+            make_model(
+                "unlimited-model",
+                name="Unlimited Model",
+                monthly_allowance=float("inf"),
+                plan_allowances={"go": float("inf")},
+                is_zero_cost=True,
+            ),
+        ]
+    )
 
 
 def test_diff_snapshots_detects_all_change_kinds():
@@ -112,6 +140,9 @@ def test_diff_snapshots_detects_all_change_kinds():
         "monthly_allowance": (15.0, 30.0),
         "input_cost": (1.0, 1.5),
         "output_cost": (2.0, 3.0),
+        "requests_per_5h": (2400.0, 3200.0),
+        "requests_per_week": (6000.0, 8000.0),
+        "requests_per_month": (12000.0, 16000.0),
     }
     assert diff.tier_changes["heavy"] == {
         "old": "opencode-go/changing-model",

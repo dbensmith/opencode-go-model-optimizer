@@ -56,7 +56,6 @@ def _apply_filters(models: list[NormalizedModel], c: SelectionCriteria) -> list[
     min_out = c.min_output
     max_cost = c.max_output_cost
     max_burn = c.max_burn
-    prof, mix, basis = c.profile, c.token_mix, c.burn_basis
 
     return [
         m
@@ -67,7 +66,7 @@ def _apply_filters(models: list[NormalizedModel], c: SelectionCriteria) -> list[
         and (min_ctx <= 0 or m.limit.context >= min_ctx)
         and (min_out <= 0 or m.limit.output >= min_out)
         and (max_cost is None or m.is_zero_cost or m.cost.output <= max_cost)
-        and (max_burn is None or compute_burn_pct(m, prof, mix, basis) <= max_burn)
+        and (max_burn is None or compute_burn_pct(m) <= max_burn)
     ]
 
 
@@ -229,9 +228,7 @@ def _evaluate(models: list[NormalizedModel], c: SelectionCriteria) -> list[Norma
         models,
         profile=c.profile,
         skip_models=c.skip_models,
-        token_mix=c.token_mix,
         weights=c.weights,
-        burn_basis=c.burn_basis,
     )
 
 

@@ -167,7 +167,7 @@ def _render_tier_explanations(
         lines.append(
             f"- **Pricing & Allowance**: {format_allowance_value(ex.get('monthly_allowance'))} monthly allowance, "
             f"{format_cost_value(ex.get('output_cost_per_1m'))} output cost, "
-            f"${ex.get('turn_cost_usd', 0.0):.4f}/turn"
+            f"${(ex.get('turn_cost_usd') or 0.0):.4f}/turn"
             + (
                 f", price multiplier `{format_multiplier(ex.get('price_multiplier'), ex.get('next_price_change'))}`"
                 if ex.get("price_multiplier") is not None
@@ -178,9 +178,8 @@ def _render_tier_explanations(
         burn_str = format_burn(ex.get("quota_burn_pct"), 2)
         req_5h = format_int(ex.get("requests_per_5h"))
         req_mo = format_int(ex.get("requests_per_month"))
-        basis = ex.get("burn_basis_used") or "-"
         lines.append(
-            f"- **Quota Burn**: {burn_str} per 1k turns (basis: `{basis}`); "
+            f"- **Quota Burn**: {burn_str} per 1k turns; "
             f"estimated requests: {req_5h} / 5h, {req_mo} / month."
         )
         if any(
@@ -229,7 +228,7 @@ def _plan_detail_items(payload: dict[str, Any]) -> list[str]:
         metrics = [
             f"{format_allowance_value(ex.get('monthly_allowance'))} allowance",
             f"{format_cost_value(ex.get('output_cost_per_1m'))} output cost",
-            f"${ex.get('turn_cost_usd', 0.0):.4f}/turn",
+            f"${(ex.get('turn_cost_usd') or 0.0):.4f}/turn",
             f"{format_burn(ex.get('quota_burn_pct'), 2)} burn per 1k turns",
         ]
         if any(ex.get(k) is not None for k in ("aa_iq", "aa_coding", "bpe")):

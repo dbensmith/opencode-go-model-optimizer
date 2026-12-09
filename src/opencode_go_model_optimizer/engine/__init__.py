@@ -12,11 +12,9 @@ from opencode_go_model_optimizer.engine.diff import (
 )
 from opencode_go_model_optimizer.engine.free_tier import rank_free_models, recency_key
 from opencode_go_model_optimizer.engine.pareto import (
-    BURN_BASES,
     PROFILE_SPECS,
     WorkloadProfile,
     compute_burn_pct,
-    compute_quota_burn_pct,
     compute_turn_cost,
     effective_quality,
     evaluate_pareto,
@@ -37,7 +35,6 @@ from opencode_go_model_optimizer.engine.tiers import (
 )
 
 __all__ = [
-    "BURN_BASES",
     "PAID_TIERS",
     "PRICE_BASES",
     "PROFILE_SPECS",
@@ -50,7 +47,6 @@ __all__ = [
     "WorkloadProfile",
     "apply_price_basis",
     "compute_burn_pct",
-    "compute_quota_burn_pct",
     "compute_turn_cost",
     "diff_snapshots",
     "effective_quality",
