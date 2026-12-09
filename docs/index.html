@@ -511,6 +511,15 @@
             title.textContent = 'This run';
             box.appendChild(title);
 
+            var tabList = document.createElement('div');
+            tabList.className = 'plan-tab-list';
+            tabList.setAttribute('role', 'tablist');
+            tabList.setAttribute('aria-label', 'OpenCode plan');
+            box.appendChild(tabList);
+
+            var buttons = [];
+            var panels = [];
+
             var profileButtons = [];
             if (profileIds.length > 1) {
               var profileList = document.createElement('div');
@@ -566,14 +575,6 @@
               panel.appendChild(buildHomePlanDetails(view));
             }
 
-            var tabList = document.createElement('div');
-            tabList.className = 'plan-tab-list';
-            tabList.setAttribute('role', 'tablist');
-            tabList.setAttribute('aria-label', 'OpenCode plan');
-            box.appendChild(tabList);
-
-            var buttons = [];
-            var panels = [];
             planIds.forEach(function (planId, index) {
               var slug = planId.replace(/[^a-z0-9]+/gi, '-');
               var button = document.createElement('button');
@@ -633,7 +634,7 @@
             enhanceTables(article);
             enhanceHomeRunMeta(article, payload);
           })
-          .catch(function () { /* The picks card is a bonus; the static links still work. */ });
+          .catch(function () { /* The picks section is a bonus; the static links still work. */ });
       }
 
       function enhanceTables(article) {

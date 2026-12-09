@@ -1462,10 +1462,6 @@ img[src$=".svg"] {
 
 .home-picks {
   margin: 1.5rem 0 2rem;
-  padding: 1rem 1.25rem;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface);
 }
 
 .home-picks h2 {
