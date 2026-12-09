@@ -14,7 +14,7 @@ The default. With no `--plan`, the payload is one versioned collection containin
 | --- | --- | --- | --- |
 | `schema_version` | integer | always | Version of the all-plan collection envelope (`1`) |
 | `plans` | object | always | Plan ID (`go`, `go-plus`, `go-teams`) to a full single-plan payload |
-| `profiles` | object | with `--all-profiles` | Workload profile ID (`general`, `coding`, `reasoning`, `fast`) to a full single-plan payload for this plan; also nested inside every `plans.<id>` entry |
+| `profiles` | object | with `--all-profiles` | Workload profile ID (`general`, `engineering`, `fast`) to a full single-plan payload for this plan; also nested inside every `plans.<id>` entry |
 | `plan` | string | always | Primary plan, copied to the top level for compatibility |
 | `tiers` | object | always | Primary plan's tier name to full model ID; a tier can be an empty string |
 | `names` | object | always | Primary plan's tier name to display name, or an empty string |
@@ -47,7 +47,7 @@ Example all-plan shape (abridged):
   "tiers": {"heavy": "opencode-go/model-a", "balanced": "opencode-go/model-b", "light": "opencode-go/model-c", "free": "opencode-go/model-d"},
   "names": {"heavy": "Model A", "balanced": "Model B", "light": "Model C", "free": "Model D"},
   "snapshot": {"source": "live", "benchmark_source": "aa_live"},
-  "settings": {"profile": "general", "price_basis": "blended", "burn_basis": "auto"},
+  "settings": {"profile": "general", "price_basis": "blended"},
   "generated_at": "YYYY-MM-DDTHH:MM:SSZ",
   "opencode_fetched_at": "YYYY-MM-DDTHH:MM:SSZ",
   "intelligence_fetched_at": "YYYY-MM-DDTHH:MM:SSZ",
@@ -87,7 +87,6 @@ Example single-plan payload:
     "top_n": 1,
     "profile": "general",
     "price_basis": "blended",
-    "burn_basis": "auto",
     "allow_global_region": false,
     "allow_paid_training": false,
     "allow_free_training": false,
@@ -99,7 +98,6 @@ Example single-plan payload:
     "max_burn": null,
     "skip": [],
     "prefer": {},
-    "tokens": null,
     "weights": null,
     "at": "YYYY-MM-DDTHH:MM:SSZ"
   },
@@ -130,13 +128,13 @@ resolved, so a consumer can compare runs without knowing the CLI defaults.
 | Field | Meaning |
 | --- | --- |
 | `top_n` | Requested candidates per tier |
-| `profile`, `price_basis`, `burn_basis` | Effective ranking modes |
+| `profile`, `price_basis` | Effective ranking modes |
 | `allow_global_region`, `allow_paid_training`, `allow_free_training` | Privacy opt-ins |
 | `max_retention_days`, `require_zdr` | Retention filters |
 | `min_context`, `min_output`, `max_output_cost`, `max_burn` | User limits |
 | `skip` | Sorted skipped model IDs |
 | `prefer` | Tier-to-model pins |
-| `tokens`, `weights` | Explicit overrides, or `null` |
+| `weights` | Explicit override, or `null` |
 | `at` | Reference time used for price multipliers |
 
 #### `explanations`
@@ -149,14 +147,13 @@ plan. Keyed by tier. Each entry includes:
 | `model_id`, `name` | Selected model and display name |
 | `monthly_allowance` | Allowance for the active plan, or `"unlimited"` |
 | `output_cost_per_1m` | Output price in USD per 1M tokens |
-| `turn_cost_usd` | Cost of one standardized turn |
+| `turn_cost_usd` | Estimated cost of one console-profile request (allowance / estimated requests), or `null` without an estimate |
 | `quota_burn_pct` | Percentage of the monthly allowance per 1,000 turns |
 | `aa_iq`, `aa_coding`, `speed_tps` | Artificial Analysis metrics, when available |
 | `bpe` | Bidirectional Pareto Efficiency; `1.000` for frontier models |
 | `is_pareto` | Whether the model is on the frontier |
 | `context` | Context window |
 | `requests_per_5h`, `requests_per_month` | Console request estimates, when available |
-| `burn_basis_used` | `estimate` or `tokens` after `auto` resolution |
 | `privacy` | Privacy record, when available |
 | `price_multiplier`, `next_price_change` | Effective multiplier and upcoming change, when present |
 

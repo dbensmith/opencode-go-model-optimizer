@@ -9,21 +9,19 @@ workload looks different. Examples that omit `--plan` select every OpenCode plan
 | Profile | Use when |
 | --- | --- |
 | `general` | Mixed chat and tool work (the default) |
-| `coding` | Repository editing and code generation |
-| `reasoning` | Long analysis and multi-step reasoning |
-| `fast` | Latency-sensitive, high-throughput work |
+| `engineering` | Repository editing and code generation (AA Engineering Index) |
+| `fast` | Latency-sensitive, high-throughput work (Intelligence Index scaled by speed) |
 
 ```bash
-opencode-go-model-optimizer select --profile coding --format table
+opencode-go-model-optimizer select --profile engineering --format table
 ```
 
-A profile changes both the benchmark weighting and the token mix used to synthesize quota burn.
-The default `--burn-basis auto` uses the console request estimate for `general`; a non-`general`
-profile switches to the synthetic `tokens` basis because you have declared a different workload.
+A profile changes which AA category rating drives quality. Quota burn always uses the
+console request estimate, so burn stays comparable across profiles.
 
 The exact weights and formulas are in [How picks are made](../explanation/tier-selection.md).
 
-## Override the weights or token mix
+## Override the weights
 
 Use weights that sum to 1 so quality stays comparable; the CLI parses the two values but does not
 enforce the sum.
@@ -31,16 +29,6 @@ enforce the sum.
 ```bash
 opencode-go-model-optimizer select --weights 0.5,0.5
 ```
-
-The token mix is `IN,CACHE,OUT` tokens per turn:
-
-```bash
-opencode-go-model-optimizer select --tokens 2000,120000,1000 --burn-basis tokens
-```
-
-When you pass `--tokens`, `auto` already resolves to `tokens`. Setting the basis explicitly makes
-the intent clear in scripts. A model with no published request estimate falls back to `tokens`
-even when you ask for `estimate`; `select --explain` reports `burn_basis_used`.
 
 ## Account for price changes
 
@@ -78,7 +66,7 @@ per 1M output tokens; zero-cost models are exempt from that cap.
 
 ```bash
 opencode-go-model-optimizer select \
-  --profile coding \
+  --profile engineering \
   --max-burn 2.5 \
   --min-context 100000 \
   --top-n 3 \
@@ -87,7 +75,7 @@ opencode-go-model-optimizer select \
 ```
 
 `--top-n 3` adds ordered `fallbacks` per tier. `--explain` adds `turn_cost_usd`, `quota_burn_pct`,
-`bpe`, `aa_iq`, `aa_coding`, `speed_tps`, `requests_per_month`, `burn_basis_used` and privacy
+`bpe`, `aa_iq`, `aa_coding`, `speed_tps`, `requests_per_month` and privacy
 details to each pick. In JSON, it also adds the top-level `excluded` list with a reason for every
 dropped model.
 

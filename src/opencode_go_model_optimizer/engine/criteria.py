@@ -27,20 +27,16 @@ class SelectionCriteria:
     max_output_cost: float | None = None
     max_burn: float | None = None
     profile: str = "general"
-    token_mix: tuple[int, int, int] | None = None
     weights: tuple[float, float] | None = None
     # Price multiplier basis: now | blended (7-day average) | worst (7-day max) | list (ignore).
     price_basis: str = "blended"
-    # Quota burn basis: tokens (synthetic mix) | estimate (computed request estimates) |
-    # auto (estimate unless --tokens or a non-general profile asks for the synthetic model).
-    burn_basis: str = "auto"
     at: datetime | None = None  # reference UTC time; None = current time
     plan: str = "go"  # active plan used for published allowance lookups
 
 
 def has_benchmark_data(m: NormalizedModel) -> bool:
     """Return whether a model has Artificial Analysis benchmark data."""
-    return m.aa_iq is not None or m.aa_coding is not None
+    return m.aa_iq is not None or m.aa_coding is not None or bool(m.aa_categories)
 
 
 def catalogue_eligibility_reason(m: NormalizedModel, *, plan: str) -> str | None:

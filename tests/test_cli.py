@@ -22,7 +22,7 @@ from opencode_go_model_optimizer.cli import (
     main,
     parse_args,
 )
-from opencode_go_model_optimizer.cli_parser import _parse_token_mix, _parse_weights
+from opencode_go_model_optimizer.cli_parser import _parse_weights
 from opencode_go_model_optimizer.ingest.catalogue import parse_catalogue_http
 from opencode_go_model_optimizer.ingest.models import (
     NormalizedModel,
@@ -79,7 +79,7 @@ def test_parse_args_select():
             "--min-context",
             "128000",
             "--profile",
-            "coding",
+            "engineering",
             "--explain",
         ]
     )
@@ -89,7 +89,7 @@ def test_parse_args_select():
     assert args.skip == ["model-a", "model-b"]
     assert args.prefer == ["heavy=zeta-pro"]
     assert args.min_context == 128000
-    assert args.profile == "coding"
+    assert args.profile == "engineering"
     assert args.explain is True
 
 
@@ -171,12 +171,12 @@ def test_cli_select_json(tmp_path, capsys):
     assert "tiers" in data
     assert data["plan"] == "go"
     assert data["tiers"]["heavy"] == "opencode-go/alpha-max"
-    assert data["tiers"]["balanced"] == "opencode-go/beta-pro"
-    assert data["tiers"]["light"] == "opencode-go/beta-pro"
+    assert data["tiers"]["balanced"] == "opencode-go/alpha-max"
+    assert data["tiers"]["light"] == "opencode-go/alpha-max"
     assert data["tiers"]["free"] == "opencode-go/epsilon-free"
     assert data["names"]["heavy"] == "Alpha Max"
-    assert data["names"]["balanced"] == "Beta Pro"
-    assert data["names"]["light"] == "Beta Pro"
+    assert data["names"]["balanced"] == "Alpha Max"
+    assert data["names"]["light"] == "Alpha Max"
     assert data["names"]["free"] == "Epsilon Free"
     assert "excluded" not in data
     assert "profiles" not in data["plans"]["go"]
@@ -187,16 +187,16 @@ def test_cli_select_all_profiles_json(tmp_path, capsys):
     rc = main(["select", "--format", "json", "--all-profiles", "--snapshot", str(snap_path)])
     assert rc == 0
     data = json.loads(capsys.readouterr().out)
-    assert list(data["profiles"]) == ["general", "coding", "reasoning", "fast"]
+    assert list(data["profiles"]) == ["general", "engineering", "fast"]
     assert data["tiers"] == data["plans"]["go"]["tiers"]
     assert data["tiers"] == data["plans"]["go"]["profiles"]["general"]["tiers"]
-    for profile in ("general", "coding", "reasoning", "fast"):
+    for profile in ("general", "engineering", "fast"):
         entry = data["plans"]["go"]["profiles"][profile]
         assert entry["settings"]["profile"] == profile
         assert entry["plan"] == "go"
         assert "excluded" not in entry
     assert data["plans"]["go-plus"]["profiles"]["fast"]["settings"]["profile"] == "fast"
-    assert "profiles" not in data["plans"]["go"]["profiles"]["coding"]
+    assert "profiles" not in data["plans"]["go"]["profiles"]["engineering"]
 
 
 def test_cli_select_all_profiles_single_plan(tmp_path, capsys):
@@ -216,7 +216,7 @@ def test_cli_select_all_profiles_single_plan(tmp_path, capsys):
     assert rc == 0
     data = json.loads(capsys.readouterr().out)
     assert "plans" not in data
-    assert data["profiles"]["coding"]["settings"]["profile"] == "coding"
+    assert data["profiles"]["engineering"]["settings"]["profile"] == "engineering"
     assert data["tiers"] == data["profiles"]["general"]["tiers"]
 
 
@@ -225,7 +225,7 @@ def test_cli_select_all_profiles_table_sections(tmp_path, capsys):
     rc = main(["select", "--format", "table", "--all-profiles", "--snapshot", str(snap_path)])
     assert rc == 0
     out = capsys.readouterr().out
-    for profile in ("general", "coding", "reasoning", "fast"):
+    for profile in ("general", "engineering", "fast"):
         assert f"Profile: {profile}" in out
 
 
@@ -440,8 +440,8 @@ def test_cli_select_compact(tmp_path, capsys):
     captured = capsys.readouterr()
     lines = captured.out.strip().splitlines()
     assert "heavy opencode-go/alpha-max Alpha Max" in lines
-    assert "balanced opencode-go/beta-pro Beta Pro" in lines
-    assert "light opencode-go/beta-pro Beta Pro" in lines
+    assert "balanced opencode-go/alpha-max Alpha Max" in lines
+    assert "light opencode-go/alpha-max Alpha Max" in lines
     assert "free opencode-go/epsilon-free Epsilon Free" in lines
 
     # The default (all plans) prefixes each line with its plan.
@@ -465,13 +465,13 @@ def test_cli_select_profile_and_explain(tmp_path, capsys):
             "--snapshot",
             str(snap_path),
             "--profile",
-            "reasoning",
+            "fast",
             "--explain",
         ]
     )
     assert rc == 0
     data = json.loads(capsys.readouterr().out)
-    assert data["settings"]["profile"] == "reasoning"
+    assert data["settings"]["profile"] == "fast"
     assert "profile" not in data
     assert "explanations" in data
     assert "heavy" in data["explanations"]
@@ -646,13 +646,13 @@ def test_cli_fetch(tmp_path):
         assert rc == 0
         assert out_snap.exists()
         data = json.loads(out_snap.read_text(encoding="utf-8"))
-        assert data["schema_version"] == 2
+        assert data["schema_version"] == 3
         assert len(data["models"]) == 14
 
 
 def test_load_or_fetch_snapshot_cache_and_plan_models(tmp_path):
     dummy_snap = Snapshot(
-        schema_version=2,
+        schema_version=3,
         opencode_fetched_at="2026-01-01T00:00:00Z",
         plan="go-plus",
         models=[make_model("m1")],
@@ -671,7 +671,7 @@ def test_load_or_fetch_snapshot_cache_and_plan_models(tmp_path):
 
     # Snapshot provided with plan_allowances for requested plan
     snap_multi = Snapshot(
-        schema_version=2,
+        schema_version=3,
         opencode_fetched_at="2026-01-01T00:00:00Z",
         plan="go",
         models=[make_model("m1", plan_allowances={"go-plus": 60.0})],
@@ -686,7 +686,7 @@ def test_load_or_fetch_snapshot_cache_and_plan_models(tmp_path):
 
     # Live fetch fails with a network error: the consumer cache (any age) is used
     stale_with_allowances = Snapshot(
-        schema_version=2,
+        schema_version=3,
         opencode_fetched_at="2026-01-01T00:00:00Z",
         plan="go",
         models=[make_model("cached1", plan_allowances={"go-plus": 100.0})],
@@ -870,14 +870,11 @@ def test_parse_select_rank_new_options():
             "select",
             "--max-burn",
             "2.5",
-            "--tokens",
-            "1000,20000,500",
             "--weights",
             "0.5,0.5",
         ]
     )
     assert select_args.max_burn == 2.5
-    assert select_args.tokens == (1000, 20000, 500)
     assert select_args.weights == (0.5, 0.5)
 
     rank_args = parse_args(
@@ -885,35 +882,22 @@ def test_parse_select_rank_new_options():
             "rank",
             "--max-burn",
             "1",
-            "--tokens",
-            "1,2,3",
             "--weights",
             "1,0",
         ]
     )
     assert rank_args.max_burn == 1.0
-    assert rank_args.tokens == (1, 2, 3)
     assert rank_args.weights == (1.0, 0.0)
 
 
 def test_parse_helpers_reject_invalid_values():
     with pytest.raises(argparse.ArgumentTypeError):
-        _parse_token_mix("a,2,3")
-    with pytest.raises(argparse.ArgumentTypeError):
-        _parse_token_mix("1,2")
-    with pytest.raises(argparse.ArgumentTypeError):
-        _parse_token_mix("-1,2,3")
-
-    with pytest.raises(argparse.ArgumentTypeError):
         _parse_weights("a,2")
     with pytest.raises(argparse.ArgumentTypeError):
         _parse_weights("1")
 
-    with pytest.raises(SystemExit):
-        parse_args(["select", "--tokens", "1,2"])
 
-
-def test_cli_custom_tokens_weights_and_max_burn(tmp_path, capsys):
+def test_cli_custom_weights_and_max_burn(tmp_path, capsys):
     snap_path = create_temp_snapshot(tmp_path)
 
     rc_json = main(
@@ -924,8 +908,6 @@ def test_cli_custom_tokens_weights_and_max_burn(tmp_path, capsys):
             "--snapshot",
             str(snap_path),
             "--explain",
-            "--tokens",
-            "2000,120000,1000",
             "--weights",
             "0.5,0.5",
         ]
@@ -942,8 +924,6 @@ def test_cli_custom_tokens_weights_and_max_burn(tmp_path, capsys):
             "--snapshot",
             str(snap_path),
             "--explain",
-            "--tokens",
-            "2000,120000,1000",
             "--weights",
             "0.5,0.5",
         ]
@@ -958,10 +938,6 @@ def test_cli_custom_tokens_weights_and_max_burn(tmp_path, capsys):
             "json",
             "--snapshot",
             str(snap_path),
-            "--max-burn",
-            "50",
-            "--tokens",
-            "2000,120000,1000",
             "--weights",
             "0.5,0.5",
         ]
@@ -1059,7 +1035,7 @@ def test_cli_diff_default_new_and_required_old(tmp_path, capsys):
                 "--plan",
                 "go-plus",
                 "--profile",
-                "coding",
+                "engineering",
             ]
         )
     assert rc == 0
@@ -1331,7 +1307,7 @@ def test_snapshot_source_tracking(tmp_path):
     assert _load_or_fetch_snapshot(str(snap_path)).source == "file"
 
     dummy = Snapshot(
-        schema_version=2,
+        schema_version=3,
         opencode_fetched_at="2026-01-01T00:00:00Z",
         plan="go",
         models=[make_model("m1")],
@@ -1385,7 +1361,7 @@ def test_select_json_snapshot_provenance(tmp_path, capsys):
 
 def test_select_strict_empty_tier(tmp_path, capsys):
     snap = Snapshot(
-        schema_version=2,
+        schema_version=3,
         opencode_fetched_at="2026-01-01T00:00:00Z",
         plan="go",
         models=[

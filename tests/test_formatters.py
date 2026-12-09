@@ -159,20 +159,20 @@ def test_format_select_all_json_nests_profiles():
 
     profiles = {
         profile: {plan: payload(plan, profile) for plan in ("go", "go-plus")}
-        for profile in ("general", "coding")
+        for profile in ("general", "engineering")
     }
     data = json.loads(
         format_select_all_json(profiles["general"], primary_plan="go", profiles=profiles)
     )
     assert data["tiers"] == {"heavy": "opencode-go/go-general-heavy"}
-    assert data["plans"]["go"]["profiles"]["coding"]["tiers"] == {
-        "heavy": "opencode-go/go-coding-heavy"
+    assert data["plans"]["go"]["profiles"]["engineering"]["tiers"] == {
+        "heavy": "opencode-go/go-engineering-heavy"
     }
     assert data["plans"]["go-plus"]["profiles"]["general"]["settings"] == {"profile": "general"}
     # Top level mirrors the primary plan, profiles included.
     assert data["profiles"] == data["plans"]["go"]["profiles"]
     # Profile payloads do not nest further profiles.
-    assert "profiles" not in data["profiles"]["coding"]
+    assert "profiles" not in data["profiles"]["engineering"]
 
 
 def test_format_select_all_compact_and_env():
@@ -500,13 +500,13 @@ def test_explain_tiers_and_table():
     }
 
     # Test explain_tiers
-    expl = explain_tiers(tiers, models, SelectionCriteria(profile="coding"))
+    expl = explain_tiers(tiers, models, SelectionCriteria(profile="engineering"))
     assert "heavy" in expl
     assert expl["heavy"]["model_id"] == "opencode-go/mod-1"
     assert expl["heavy"]["name"] == "Mod One"
     assert expl["heavy"]["monthly_allowance"] == 60.0
     assert expl["heavy"]["output_cost_per_1m"] == 2.0
-    assert expl["heavy"]["turn_cost_usd"] > 0.0
+    assert expl["heavy"]["turn_cost_usd"] is None  # no published estimate on the fixture model
     assert expl["heavy"]["quota_burn_pct"] == 4.2
     assert expl["heavy"]["aa_iq"] == 55.0
     assert expl["heavy"]["aa_coding"] == 60.0
@@ -521,7 +521,7 @@ def test_explain_tiers_and_table():
 
     # Test format_select_table with explain=True
     tbl_explain = format_select_table(
-        tiers, models, plan="go", explain=True, criteria=SelectionCriteria(profile="coding")
+        tiers, models, plan="go", explain=True, criteria=SelectionCriteria(profile="engineering")
     )
     assert "Model Name" in tbl_explain
     assert "Mod One" in tbl_explain
@@ -769,17 +769,15 @@ def test_format_rank_table_optional_columns_and_empty():
 def test_settings_payload_and_diff_privacy_changes():
     criteria = SelectionCriteria(
         top_n=2,
-        profile="coding",
+        profile="engineering",
         skip_models={"b", "a"},
         preferred_tiers={"heavy": "m1"},
-        token_mix=(1000, 500, 200),
         weights=(0.6, 0.3, 0.1),
         at=datetime(2026, 11, 10, 12, 0, tzinfo=UTC),
     )
     payload = settings_payload(criteria)
     assert payload["skip"] == ["a", "b"]
     assert payload["prefer"] == {"heavy": "m1"}
-    assert payload["tokens"] == [1000, 500, 200]
     assert payload["weights"] == [0.6, 0.3, 0.1]
     assert payload["at"] == "2026-11-10T12:00:00Z"
 

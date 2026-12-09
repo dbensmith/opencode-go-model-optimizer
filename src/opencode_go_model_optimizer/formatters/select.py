@@ -8,7 +8,6 @@ from opencode_go_model_optimizer.engine.criteria import SelectionCriteria
 from opencode_go_model_optimizer.engine.pareto import (
     compute_burn_pct,
     compute_turn_cost,
-    resolve_burn_basis,
 )
 from opencode_go_model_optimizer.engine.tiers import STANDARD_TIERS
 from opencode_go_model_optimizer.formatters.markdown import (
@@ -16,7 +15,6 @@ from opencode_go_model_optimizer.formatters.markdown import (
     render_provenance_line,
 )
 from opencode_go_model_optimizer.formatters.table import (
-    _burn_basis,
     _model_map,
     _model_value_cells,
     _next_change,
@@ -122,7 +120,6 @@ def settings_payload(criteria: SelectionCriteria) -> dict[str, Any]:
         "top_n": criteria.top_n,
         "profile": criteria.profile,
         "price_basis": criteria.price_basis,
-        "burn_basis": criteria.burn_basis,
         "allow_global_region": criteria.allow_global_region,
         "allow_paid_training": criteria.allow_paid_training,
         "allow_free_training": criteria.allow_free_training,
@@ -134,7 +131,6 @@ def settings_payload(criteria: SelectionCriteria) -> dict[str, Any]:
         "max_burn": criteria.max_burn,
         "skip": sorted(criteria.skip_models),
         "prefer": dict(sorted(criteria.preferred_tiers.items())),
-        "tokens": list(criteria.token_mix) if criteria.token_mix else None,
         "weights": list(criteria.weights) if criteria.weights else None,
         "at": format_timestamp(criteria.at) if criteria.at else None,
     }
@@ -156,7 +152,6 @@ def explain_tiers(
     criteria: SelectionCriteria | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Build detailed per-tier metrics and selection rationale."""
-    profile, token_mix, basis = _burn_basis(criteria)
     model_map = _model_map(models)
 
     explanations: dict[str, dict[str, Any]] = {}
@@ -164,18 +159,15 @@ def explain_tiers(
         m = model_map.get(full_id)
         if m:
             quota_burn = (
-                m.composite_burn_pct
-                if m.composite_burn_pct is not None
-                else compute_burn_pct(m, profile, token_mix, basis)
+                m.composite_burn_pct if m.composite_burn_pct is not None else compute_burn_pct(m)
             )
+            turn_cost = compute_turn_cost(m)
             explanations[tier] = {
                 "model_id": full_id,
                 "name": m.name,
                 "monthly_allowance": json_allowance(m.monthly_allowance),
                 "output_cost_per_1m": m.cost.output,
-                "turn_cost_usd": round(
-                    compute_turn_cost(m, profile=profile, token_mix=token_mix), 6
-                ),
+                "turn_cost_usd": round(turn_cost, 6) if turn_cost is not None else None,
                 "quota_burn_pct": round(quota_burn, 2) if quota_burn is not None else 0.0,
                 "aa_iq": m.aa_iq,
                 "aa_coding": m.aa_coding,
@@ -187,10 +179,6 @@ def explain_tiers(
             est = m.request_estimate
             explanations[tier]["requests_per_5h"] = json_count(est.per_5h) if est else None
             explanations[tier]["requests_per_month"] = json_count(est.per_month) if est else None
-            used = resolve_burn_basis(basis, profile, token_mix)
-            if used == "estimate" and (est is None or est.per_month <= 0):
-                used = "tokens"
-            explanations[tier]["burn_basis_used"] = used
             if m.privacy is not None:
                 explanations[tier]["privacy"] = m.privacy.model_dump(mode="json")
             if m.price_multiplier is not None:
@@ -410,25 +398,20 @@ def _select_table_row(
     criteria: SelectionCriteria | None,
 ) -> list[str]:
     """Build one select table row; render_table pads any missing explain columns."""
-    profile, token_mix, basis = _burn_basis(criteria)
     m = model_map.get(full_id)
     if not m:
         return [tier, full_id or "None"]
 
     row = [tier, full_id, m.name or "-", *_model_value_cells(m)]
     if explain:
-        burn_val = (
-            m.composite_burn_pct
-            if m.composite_burn_pct is not None
-            else compute_burn_pct(m, profile, token_mix, basis)
-        )
-        turn_cost = compute_turn_cost(m, profile=profile, token_mix=token_mix)
+        burn_val = m.composite_burn_pct if m.composite_burn_pct is not None else compute_burn_pct(m)
+        turn_cost = compute_turn_cost(m)
         row.extend(
             [
                 f"{m.aa_iq:.1f}" if m.aa_iq is not None else "-",
                 f"{m.bpe:.3f}" if m.bpe is not None else "-",
                 f"{burn_val:.1f}%" if burn_val is not None else "-",
-                f"${turn_cost:.4f}",
+                f"${turn_cost:.4f}" if turn_cost is not None else "-",
             ]
         )
         if show_mult:

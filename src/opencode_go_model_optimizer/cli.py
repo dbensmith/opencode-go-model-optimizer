@@ -270,10 +270,8 @@ def _criteria_from_args(args: argparse.Namespace) -> SelectionCriteria:
         max_output_cost=args.max_output_cost,
         max_burn=args.max_burn,
         profile=args.profile,
-        token_mix=args.tokens,
         weights=args.weights,
         price_basis=args.price_basis,
-        burn_basis=args.burn_basis,
         at=args.at or datetime.now(UTC),
     )
 

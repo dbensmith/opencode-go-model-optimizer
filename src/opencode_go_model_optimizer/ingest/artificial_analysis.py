@@ -49,6 +49,17 @@ _AA_PARAM_SIZE_RE = re.compile(r"(?:[\s_-]+(?:a?\d+(?:\.\d+)?b))+$", re.IGNORECA
 _AA_EDITION_RE = re.compile(r"(?:[\s_-]+(?:contributor|free|preview|next))+$", re.IGNORECASE)
 _AA_TRAILING_ONE_DOT_ZERO_RE = re.compile(r"(?:[\s_-]+1(?:\.0|-0))$")
 
+# Remaining AA Capability Indexes collected beyond intelligence/engineering,
+# keyed by short name. Each is null upstream when a model lacks a required
+# evaluation; missing values are omitted from stored benchmark entries.
+AA_CAPABILITY_FIELDS: dict[str, str] = {
+    "finance_and_accounting": "artificial_analysis_finance_and_accounting_index",
+    "strategy_and_ops": "artificial_analysis_strategy_and_ops_index",
+    "legal": "artificial_analysis_legal_index",
+    "healthcare_and_medical": "artificial_analysis_healthcare_and_medical_index",
+    "economics": "artificial_analysis_economics_index",
+}
+
 
 def classify_aa_failure(
     *, status_code: int | None = None, error: BaseException | None = None
@@ -452,6 +463,11 @@ def fetch_aa_benchmarks(
                         "iq": finite_float(evals.get("artificial_analysis_intelligence_index")),
                         "coding": _aa_coding_score(evals),
                         "tps": _aa_speed_tps(item),
+                        "categories": {
+                            short: value
+                            for short, field in AA_CAPABILITY_FIELDS.items()
+                            if (value := finite_float(evals.get(field))) is not None
+                        },
                     }
                     is_canonical = not _is_aa_effort_variant(slug, name)
                     rank = _aa_entry_rank(entry, is_canonical)

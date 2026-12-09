@@ -26,13 +26,6 @@ def _model_value_cells(m: NormalizedModel) -> list[str]:
     ]
 
 
-def _burn_basis(
-    criteria: SelectionCriteria | None,
-) -> tuple[str, tuple[int, int, int] | None, str]:
-    c = criteria or SelectionCriteria()
-    return c.profile, c.token_mix, c.burn_basis
-
-
 def _requests_cell(m: NormalizedModel) -> str:
     est = m.request_estimate
     if est is None:

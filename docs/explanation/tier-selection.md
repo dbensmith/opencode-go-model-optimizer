@@ -57,51 +57,32 @@ Privacy defaults block Global-region models and endpoints that train. `--require
 
 ## 3. Compute quality
 
-Quality starts with the Artificial Analysis Intelligence Index and the Artificial Analysis
-Engineering index:
+Quality is the active profile's Artificial Analysis category rating:
+
+| Profile | AA category | Speed scaling |
+| --- | --- | --- |
+| `general` | Intelligence Index | No |
+| `engineering` | Engineering Index | No |
+| `fast` | Intelligence Index | Yes |
 
 ```text
-quality = intelligence_weight * aa_iq + engineering_weight * aa_coding
+quality *= 0.85 + 0.15 * min(2.0, speed_tps / 100)   # fast only
 ```
 
-The active profile supplies the weights. If only one index is available, that index is used.
-`fast` also scales quality by output speed:
-
-```text
-quality *= 0.85 + 0.15 * min(2.0, speed_tps / 100)
-```
-
-| Profile | Intelligence | Engineering | Speed scaling |
-| --- | --- | --- | --- |
-| `general` | 70% | 30% | No |
-| `coding` | 40% | 60% | No |
-| `reasoning` | 85% | 15% | No |
-| `fast` | 70% | 30% | Yes |
-
-```mermaid
-xychart-beta
-    title "Workload profile weights: intelligence (bar) vs engineering (line)"
-    x-axis ["general", "coding", "reasoning", "fast"]
-    y-axis "Weight (%)" 0 --> 100
-    bar [70, 40, 85, 70]
-    line [30, 60, 15, 30]
-```
-
-`--weights` overrides the two weights. `--tokens` changes the turn mix separately.
+A missing category falls back to any published AA score (intelligence first, then
+engineering, then the remaining Capability Indexes, which are collected on every model).
+`--weights` overrides the category rating with an intelligence/engineering blend.
 
 ## 4. Compute quota burn
 
-Quota burn is the percentage of the plan's monthly allowance consumed per 1,000 standardized
-turns. Lower is better.
+Quota burn is the percentage of the plan's monthly allowance consumed per 1,000 turns.
+Lower is better. Burn always uses the console request estimate:
+`1000 / requests_per_month * 100`, scaled by the effective price multiplier. The per-request
+estimate comes from the console's per-model token profile and the model's token prices.
 
-| Basis | Calculation |
-| --- | --- |
-| `estimate` | `1000 / requests_per_month * 100`, scaled by the effective price multiplier. The console request estimate comes from the per-model token profile and the model's token prices |
-| `tokens` | `1000 / (allowance / turn_cost) * 100`, using the profile or `--tokens` mix |
-| `auto` | `estimate` for `general`; `tokens` when `--tokens` or a non-`general` profile is set |
-
-A model with no request estimate falls back to `tokens`. A zero-cost model has zero burn. A
-priced model with no published allowance is dropped earlier, not ranked.
+A model with no published request estimate cannot be ranked (infinite burn), and snapshot
+builds fail outright when the console profiles cannot be read. A zero-cost model has zero
+burn. A priced model with no published allowance is dropped earlier, not ranked.
 
 `--price-basis` applies conditional multipliers before burn and cost calculations. The default
 `blended` uses a 7-day time-weighted average, which accounts for a promotion that expires soon.

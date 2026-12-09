@@ -42,18 +42,6 @@ def _parse_csv_numbers(
     return parts
 
 
-def _parse_token_mix(value: str) -> tuple[int, int, int]:
-    """Parse an IN,CACHE,OUT token mix argument."""
-    a, b, c = _parse_csv_numbers(
-        value,
-        3,
-        int,
-        "--tokens must be three non-negative comma-separated integers: IN,CACHE,OUT",
-        non_negative=True,
-    )
-    return (a, b, c)
-
-
 def _parse_weights(value: str) -> tuple[float, float]:
     """Parse an IQ,CODING benchmark weight argument."""
     a, b = _parse_csv_numbers(
@@ -142,9 +130,9 @@ def _build_parent_parsers() -> tuple[
     ranking = argparse.ArgumentParser(add_help=False)
     ranking.add_argument(
         "--profile",
-        choices=["general", "coding", "reasoning", "fast"],
+        choices=["general", "engineering", "fast"],
         default="general",
-        help="Workload profile for token mix and benchmark weighting (default: general)",
+        help="Workload profile (AA category scoring) (default: general)",
     )
     ranking.add_argument(
         "--cache-ttl",
@@ -204,22 +192,6 @@ def _build_parent_parsers() -> tuple[
         type=float,
         default=None,
         help="Maximum monthly quota burn percentage per 1,000 turns",
-    )
-    filt.add_argument(
-        "--tokens",
-        type=_parse_token_mix,
-        default=None,
-        help="Custom turn token mix as IN,CACHE,OUT (e.g. --tokens 2000,120000,1000)",
-    )
-    filt.add_argument(
-        "--burn-basis",
-        choices=["auto", "tokens", "estimate"],
-        default="auto",
-        help=(
-            "Quota burn basis: tokens (synthetic token mix x price), estimate (computed "
-            "requests per plan, scaled by price multipliers), auto (estimate unless "
-            "--tokens or a non-general --profile is given) (default: auto)"
-        ),
     )
     filt.add_argument(
         "--weights",
@@ -313,7 +285,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--all-profiles",
         action="store_true",
         help=(
-            "Select under every workload profile (general, coding, reasoning, fast) "
+            "Select under every workload profile (general, engineering, fast) "
             "instead of just --profile; JSON nests each plan's profiles, table/compact "
             "print one section per profile"
         ),

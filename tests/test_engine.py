@@ -13,15 +13,17 @@ from opencode_go_model_optimizer.engine import (
     WorkloadProfile,
     model_burn,
 )
-from opencode_go_model_optimizer.engine.criteria import SelectionCriteria, is_eligible_free
+from opencode_go_model_optimizer.engine.criteria import (
+    SelectionCriteria,
+    has_benchmark_data,
+    is_eligible_free,
+)
 from opencode_go_model_optimizer.engine.free_tier import rank_free_models, recency_key
 from opencode_go_model_optimizer.engine.pareto import (
     compute_burn_pct,
-    compute_quota_burn_pct,
     compute_turn_cost,
     effective_quality,
     evaluate_pareto,
-    resolve_burn_basis,
 )
 from opencode_go_model_optimizer.engine.tiers import (
     BenchmarksUnavailableError,
@@ -30,7 +32,11 @@ from opencode_go_model_optimizer.engine.tiers import (
 )
 from opencode_go_model_optimizer.formatters.rank import format_rank_json
 from opencode_go_model_optimizer.ingest.artificial_analysis import norm_name
-from opencode_go_model_optimizer.ingest.catalogue import parse_catalogue_http
+from opencode_go_model_optimizer.ingest.catalogue import (
+    apply_request_estimates,
+    parse_catalogue_http,
+)
+from opencode_go_model_optimizer.ingest.console import RequestProfiles
 from opencode_go_model_optimizer.ingest.models import (
     ModelLimit,
     NormalizedModel,
@@ -69,6 +75,8 @@ def _get_fixture_models() -> list[NormalizedModel]:
         if benchmark is not None:
             model.aa_iq = benchmark["iq"]
             model.aa_coding = benchmark["coding"]
+    # Console-profile estimates reproduce the old general mix as the burn basis.
+    apply_request_estimates(models, RequestProfiles(default=(750, 60000, 250), by_model={}))
     return apply_plan(models, "go")
 
 
@@ -334,15 +342,13 @@ def test_turn_cost_and_burn():
         input=0.30,
         output=1.20,
         cache_read=0.006,
+        request_estimates={"go": RequestEstimate(per_5h=1000, per_week=2500, per_month=5000)},
     )
-    # std turn: 750 * 0.30 + 60,000 * 0.006 + 250 * 1.20 = 225 + 360 + 300 = 885 / 1e6 = 0.000885
-    turn_cost = compute_turn_cost(m)
-    assert abs(turn_cost - 0.000885) < 1e-9
-
-    # monthly turns: 80 / 0.000885 = 90395.48
-    # burn per 1k turns: (1000 / 90395.48) * 100 = 1.10625%
-    burn = compute_quota_burn_pct(m)
-    assert abs(burn - 1.10625) < 1e-3
+    apply_plan([m], "go")
+    # turn cost: $80 allowance / 5000 estimated requests
+    assert abs(compute_turn_cost(m) - 0.016) < 1e-9
+    # burn per 1k turns: (1000 / 5000) * 100 = 20%
+    assert abs(compute_burn_pct(m) - 20.0) < 1e-9
 
 
 def test_pareto_evaluation():
@@ -373,7 +379,7 @@ def test_allocate_tiers():
     assert set(tiers.keys()) == {"heavy", "balanced", "light", "free"}
     assert tiers["heavy"] == "opencode-go/alpha-max"
     assert tiers["balanced"] == "opencode-go/beta-pro"
-    assert tiers["light"] == "opencode-go/beta-pro"
+    assert tiers["light"] == "opencode-go/beta-flash"
     assert tiers["free"] == "opencode-go/epsilon-free"
 
 
@@ -414,33 +420,31 @@ def test_compute_turn_cost_zero_cost():
     assert compute_turn_cost(m) == 0.0
 
 
-def test_compute_quota_burn_pct_guards():
+def test_compute_burn_pct_guards():
     # zero-cost model
-    m_zero = make_model("zero")
-    assert compute_quota_burn_pct(m_zero) == 0.0
+    assert compute_burn_pct(make_model("zero")) == 0.0
 
-    # infinite allowance
-    m_inf = make_model("inf", monthly_allowance=float("inf"), output=1.0)
-    assert compute_quota_burn_pct(m_inf) == 0.0
-
-    # turn_cost <= 0.0 (all token costs 0.0 and not marked zero_cost)
-    m_free_tokens = make_model(
-        "free-tokens", monthly_allowance=50.0, input=0.0, output=0.0, cache_read=0.0
+    # unlimited estimate burns nothing
+    m_unlimited = make_model(
+        "unlimited",
+        output=1.0,
+        plan_allowances={"go": 15.0},
+        request_estimates={
+            "go": RequestEstimate(
+                per_5h=float("inf"), per_week=float("inf"), per_month=float("inf")
+            )
+        },
     )
-    assert compute_quota_burn_pct(m_free_tokens) == 0.0
+    apply_plan([m_unlimited], "go")
+    assert compute_burn_pct(m_unlimited) == 0.0
 
-    # turns_per_mo <= 0.0 (negative allowance)
-    m_neg = make_model("neg", monthly_allowance=-10.0, input=1.0, output=1.0)
-    assert compute_quota_burn_pct(m_neg) == float("inf")
+    # no published estimate: infinite burn (previously fell back to synthetic tokens)
+    m_missing = make_model("no-estimate", output=1.0, monthly_allowance=15.0)
+    assert compute_burn_pct(m_missing) == float("inf")
 
-    # A missing allowance is unknown, never a defaulted $15.
-    m_none_allowance = make_model("none-allowance", output=1.0, plan_allowances={})
-    assert compute_quota_burn_pct(m_none_allowance) == float("inf")
-
-
-def test_quota_burn_zero_allowance():
+    # zero allowance with no estimate is also infinite
     m_zero_allowance = make_model("zero-allowance", monthly_allowance=0.0, input=1.0, output=1.0)
-    assert compute_quota_burn_pct(m_zero_allowance) == float("inf")
+    assert compute_burn_pct(m_zero_allowance) == float("inf")
 
 
 def test_compute_burn_pct_uses_request_estimate():
@@ -453,33 +457,44 @@ def test_compute_burn_pct_uses_request_estimate():
     )
     apply_plan([m], "go")
     assert m.request_estimate is not None
-    assert compute_burn_pct(m, basis="estimate") == 20.0
-    assert compute_burn_pct(m, basis="tokens") == compute_quota_burn_pct(m)
-    assert resolve_burn_basis("auto") == "estimate"
-    assert resolve_burn_basis("auto", profile="coding") == "tokens"
+    assert compute_burn_pct(m) == 20.0
 
 
-def test_compute_burn_pct_without_estimate_falls_back_to_tokens():
+def test_compute_burn_pct_without_estimate_is_inf():
     m = make_model("no-estimate", input=1.0, output=1.0, monthly_allowance=15.0)
-    assert compute_burn_pct(m, basis="estimate") == compute_quota_burn_pct(m)
+    assert compute_burn_pct(m) == float("inf")
 
 
 def test_effective_quality():
-    # Both IQ and coding index present: 0.7 * iq + 0.3 * coding
+    # Both IQ and coding index present: general uses intelligence only
     m_both = make_model("m1", aa_iq=80.0, aa_coding=90.0)
-    assert abs(effective_quality(m_both) - (0.7 * 80.0 + 0.3 * 90.0)) < 1e-9
+    assert effective_quality(m_both) == 80.0
+    # Engineering profile uses the engineering index
+    assert effective_quality(m_both, profile="engineering") == 90.0
+    # Explicit weights keep the legacy intelligence/coding blend
+    assert abs(effective_quality(m_both, weights=(0.7, 0.3)) - (0.7 * 80.0 + 0.3 * 90.0)) < 1e-9
 
-    # Only IQ present
+    # Only IQ present: engineering falls back to intelligence
     m_iq = make_model("m2", aa_iq=75.0)
     assert effective_quality(m_iq) == 75.0
+    assert effective_quality(m_iq, profile="engineering") == 75.0
 
-    # Only coding present
+    # Only coding present: general falls back to engineering
     m_coding = make_model("m3", aa_coding=85.0)
     assert effective_quality(m_coding) == 85.0
+    assert effective_quality(m_coding, profile="engineering") == 85.0
 
     # Neither present
     m_none = make_model("m4")
     assert effective_quality(m_none) == 0.0
+
+
+def test_effective_quality_category_fallback():
+    # Only a non-headline capability score: still benchmarked, used as quality
+    m = make_model("cat-only", aa_categories={"legal": 66.0})
+    assert has_benchmark_data(m) is True
+    assert effective_quality(m) == 66.0
+    assert effective_quality(m, profile="engineering") == 66.0
 
 
 def test_evaluate_pareto_edge_cases():
@@ -527,7 +542,7 @@ def test_evaluate_pareto_edge_cases():
     mD = make_model("mD", aa_iq=70.0, monthly_allowance=50.0, input=1.0, output=2.0)
     mE = make_model("mE", aa_iq=80.0, monthly_allowance=50.0, input=1.0, output=2.0)
     with patch(
-        "opencode_go_model_optimizer.engine.pareto.compute_quota_burn_pct",
+        "opencode_go_model_optimizer.engine.pareto.compute_burn_pct",
         side_effect=[float("inf"), float("nan")],
     ):
         rD, rE = evaluate_pareto([mD, mE])
@@ -561,6 +576,21 @@ def test_allocate_tiers_pareto_comprehensive():
     m6 = make_model("sub-light", aa_iq=25.0, monthly_allowance=100.0, output=5.0)
     m_free = make_model("free-1")
     catalog = [m1, m2, m3, m4, m5, m6, m_free]
+    # Estimates reproducing the old general-mix turn costs as the burn basis.
+    for m in catalog:
+        if not m.is_zero_cost:
+            turn = (
+                750 * (m.cost.input or 0.0)
+                + 60000 * (m.cost.cache_read or 0.0)
+                + 250 * (m.cost.output or 0.0)
+            ) / 1_000_000
+            per_month = (m.monthly_allowance or 0.0) / turn if turn > 0 else 0.0
+            m.request_estimates = {
+                "go": RequestEstimate(
+                    per_5h=per_month * 0.2, per_week=per_month * 0.5, per_month=per_month
+                )
+            }
+    apply_plan(catalog, "go")
 
     tiers_cutoffs = _tiers(catalog)
     assert tiers_cutoffs["heavy"] == "opencode-go/f-heavy"
@@ -669,7 +699,7 @@ def test_rank_catalog_annotates_tiers_and_skips():
 
 def test_rank_json_includes_effective_quality():
     model = make_model("benchmarked", aa_iq=80.0, aa_coding=90.0, output=1.0)
-    criteria = SelectionCriteria(profile="coding", weights=(0.2, 0.8))
+    criteria = SelectionCriteria(profile="engineering", weights=(0.2, 0.8))
     (item,) = json.loads(format_rank_json(rank_catalog([model], criteria)))["models"]
 
     assert item["effective_quality"] == 88.0
@@ -731,7 +761,7 @@ def test_min_context_filtering():
 
 
 def test_workload_profiles():
-    assert set(PROFILE_SPECS.keys()) == {"general", "coding", "reasoning", "fast"}
+    assert set(PROFILE_SPECS.keys()) == {"general", "engineering", "fast"}
 
     m = make_model(
         "test-mod",
@@ -742,50 +772,35 @@ def test_workload_profiles():
         aa_iq=50.0,
         aa_coding=40.0,
         speed_tps=120.0,
+        request_estimates={"go": RequestEstimate(per_5h=600, per_week=1500, per_month=3000)},
     )
+    apply_plan([m], "go")
 
-    # Turn costs vary by profile
-    cost_gen = compute_turn_cost(m, profile="general")
-    cost_coding = compute_turn_cost(m, profile="coding")
-    cost_reasoning = compute_turn_cost(m, profile="reasoning")
-    cost_fast = compute_turn_cost(m, profile="fast")
+    # Turn cost and burn derive from the console estimate, identical across profiles
+    assert compute_turn_cost(m) == 0.01
+    assert abs(compute_burn_pct(m) - (1000.0 / 3000.0 * 100.0)) < 1e-9
     with pytest.raises(KeyError):
-        compute_turn_cost(m, profile="unknown_profile")
-    assert cost_coding > cost_gen
-    assert cost_reasoning > cost_gen
-    assert cost_fast < cost_gen
+        effective_quality(m, profile="unknown_profile")
 
-    # Quota burns vary by profile
-    burn_gen = compute_quota_burn_pct(m, profile="general")
-    burn_coding = compute_quota_burn_pct(m, profile="coding")
-    assert burn_coding > burn_gen
+    # Quality is the profile's AA category rating
+    assert effective_quality(m, profile="general") == 50.0
+    assert effective_quality(m, profile="engineering") == 40.0
 
-    # Effective quality formulas
-    q_gen = effective_quality(m, profile="general")
-    assert abs(q_gen - (0.7 * 50.0 + 0.3 * 40.0)) < 1e-6
-
-    q_coding = effective_quality(m, profile="coding")
-    assert abs(q_coding - (0.4 * 50.0 + 0.6 * 40.0)) < 1e-6
-
-    q_reasoning = effective_quality(m, profile="reasoning")
-    assert abs(q_reasoning - (0.85 * 50.0 + 0.15 * 40.0)) < 1e-6
-
-    # Fast profile with TPS
+    # Fast profile scales intelligence by TPS
     q_fast = effective_quality(m, profile="fast")
-    base_fast = 0.7 * 50.0 + 0.3 * 40.0
-    expected_fast = base_fast * (0.85 + 0.15 * min(2.0, 120.0 / 100.0))
+    expected_fast = 50.0 * (0.85 + 0.15 * min(2.0, 120.0 / 100.0))
     assert abs(q_fast - expected_fast) < 1e-6
 
     # Fast profile capped at 2.0x TPS
     m_hyper = make_model("hyper", aa_iq=50.0, aa_coding=40.0, speed_tps=300.0)
     q_hyper = effective_quality(m_hyper, profile="fast")
-    assert abs(q_hyper - (base_fast * (0.85 + 0.15 * 2.0))) < 1e-6
+    assert abs(q_hyper - (50.0 * (0.85 + 0.15 * 2.0))) < 1e-6
 
     # Fast profile without TPS or zero TPS
     m_no_tps = make_model("no-tps", aa_iq=50.0, aa_coding=40.0)
-    assert effective_quality(m_no_tps, profile="fast") == base_fast
+    assert effective_quality(m_no_tps, profile="fast") == 50.0
     m_zero_tps = make_model("zero-tps", aa_iq=50.0, aa_coding=40.0, speed_tps=0.0)
-    assert effective_quality(m_zero_tps, profile="fast") == base_fast
+    assert effective_quality(m_zero_tps, profile="fast") == 50.0
 
     # Evaluate pareto and allocate tiers with profiles
     models = _get_fixture_models()
@@ -793,15 +808,15 @@ def test_workload_profiles():
         mod.aa_iq = 50.0 - idx
         mod.aa_coding = 45.0 - idx
 
-    evaluated_coding = evaluate_pareto(models, profile="coding")
-    assert all(x.composite_burn_pct is not None for x in evaluated_coding)
+    evaluated_eng = evaluate_pareto(models, profile="engineering")
+    assert all(x.composite_burn_pct is not None for x in evaluated_eng)
     assert all(
-        x.effective_quality == effective_quality(m, profile="coding")
-        for x, m in zip(evaluated_coding, models, strict=True)
+        x.effective_quality == effective_quality(m, profile="engineering")
+        for x, m in zip(evaluated_eng, models, strict=True)
     )
 
-    tiers_coding = _tiers(models, profile="coding")
-    assert set(tiers_coding.keys()) == {"heavy", "balanced", "light", "free"}
+    tiers_eng = _tiers(models, profile="engineering")
+    assert set(tiers_eng.keys()) == {"heavy", "balanced", "light", "free"}
 
     ranked_fast = _rank(models, profile="fast")
     assert len(ranked_fast) > 0
@@ -979,8 +994,21 @@ def test_evaluate_pareto_clears_stale_metrics_and_respects_skips():
 
 def test_evaluate_pareto_skipped_model_does_not_dominate():
     # m_dom has higher quality and lower burn: if included, it would dominate m_sub
-    m_dom = make_model("dominant-model", aa_iq=95.0, monthly_allowance=100.0, output=1.0)
-    m_sub = make_model("sub-model", aa_iq=80.0, monthly_allowance=100.0, output=10.0)
+    m_dom = make_model(
+        "dominant-model",
+        aa_iq=95.0,
+        monthly_allowance=100.0,
+        output=1.0,
+        request_estimates={"go": RequestEstimate(per_5h=80000, per_week=200000, per_month=400000)},
+    )
+    m_sub = make_model(
+        "sub-model",
+        aa_iq=80.0,
+        monthly_allowance=100.0,
+        output=10.0,
+        request_estimates={"go": RequestEstimate(per_5h=8000, per_week=20000, per_month=40000)},
+    )
+    apply_plan([m_dom, m_sub], "go")
 
     # Without skip: m_sub BPE is penalized by m_dom
     bpe_with_dom = evaluate_pareto([m_dom, m_sub])[1].bpe
@@ -1120,7 +1148,7 @@ def test_pareto_heavy_picks_value_winner_within_top_quality_band():
 def test_evaluate_pareto_nan_burn_handling():
     m_nan = make_model("mod-nan", aa_iq=85.0, output=10.0, monthly_allowance=100.0)
     with patch(
-        "opencode_go_model_optimizer.engine.pareto.compute_quota_burn_pct",
+        "opencode_go_model_optimizer.engine.pareto.compute_burn_pct",
         return_value=float("nan"),
     ):
         evaluated = evaluate_pareto([m_nan])
@@ -1294,7 +1322,7 @@ def test_allocate_tier_fallbacks_top_n_truncation():
     assert len(fallbacks["heavy"]) == 2
 
 
-def test_custom_token_mix_and_quality_weights():
+def test_quality_weights_override():
     m = make_model(
         "custom-mix",
         monthly_allowance=100.0,
@@ -1307,43 +1335,45 @@ def test_custom_token_mix_and_quality_weights():
     )
 
     assert effective_quality(m, weights=(0.5, 0.5)) == 50.0
-    assert effective_quality(m) == 54.0
+    assert effective_quality(m) == 60.0  # general profile: intelligence index only
     assert abs(effective_quality(m, weights=(1.0, 0.0)) - 60.0) < 1e-9
     (evaluated,) = evaluate_pareto([m], weights=(0.5, 0.5))
     assert evaluated.effective_quality == 50.0
 
-    # 1000 input + 0 cached + 100 output = (1000 * 1.0 + 100 * 2.0) / 1e6
-    assert abs(compute_turn_cost(m, token_mix=(1000, 0, 100)) - 0.0012) < 1e-12
-    burn = compute_quota_burn_pct(m, token_mix=(1000, 0, 100))
-    assert abs(burn - 1.2) < 1e-9
-
 
 def _burn_models() -> list[NormalizedModel]:
-    return [
-        make_model(
-            "low-burn",
-            monthly_allowance=100.0,
-            input=0.1,
-            output=0.1,
-            aa_iq=50.0,
-            aa_coding=50.0,
-        ),
-        make_model(
-            "high-burn",
-            monthly_allowance=10.0,
-            input=1.0,
-            output=1.0,
-            aa_iq=60.0,
-            aa_coding=60.0,
-        ),
-    ]
+    return apply_plan(
+        [
+            make_model(
+                "low-burn",
+                input=0.1,
+                output=0.1,
+                aa_iq=50.0,
+                aa_coding=50.0,
+                plan_allowances={"go": 100.0},
+                request_estimates={
+                    "go": RequestEstimate(per_5h=40000, per_week=100000, per_month=200000)
+                },
+            ),
+            make_model(
+                "high-burn",
+                input=1.0,
+                output=1.0,
+                aa_iq=60.0,
+                aa_coding=60.0,
+                plan_allowances={"go": 10.0},
+                request_estimates={"go": RequestEstimate(per_5h=100, per_week=250, per_month=500)},
+            ),
+        ],
+        "go",
+    )
 
 
 def test_max_burn_filtering_across_allocators():
     low = _burn_models()[0]
     high = _burn_models()[1]
-    assert compute_quota_burn_pct(low) < 1.0
-    assert compute_quota_burn_pct(high) > 1.0
+    assert compute_burn_pct(low) < 1.0
+    assert compute_burn_pct(high) > 1.0
 
     tiers = _tiers(_burn_models(), max_burn=1.0)
     assert high.full_id not in tiers.values()
@@ -1357,11 +1387,10 @@ def test_max_burn_filtering_across_allocators():
     assert low.full_id in flat
 
 
-def test_token_mix_and_weights_flow_through_pareto():
+def test_weights_flow_through_pareto():
     low, high = _burn_models()
     ranked = _rank(
         [low, high],
-        token_mix=(1000, 0, 100),
         weights=(0.5, 0.5),
         max_burn=5.0,
     )
@@ -1387,26 +1416,21 @@ def test_tier_selection_rankings():
 
 
 def test_profile_specs_sync_and_exports():
-    assert set(PROFILE_SPECS.keys()) == {"general", "coding", "reasoning", "fast"}
+    assert set(PROFILE_SPECS.keys()) == {"general", "engineering", "fast"}
 
     for spec in PROFILE_SPECS.values():
         assert isinstance(spec, WorkloadProfile)
 
     assert PROFILE_SPECS["general"] == WorkloadProfile(
-        token_mix=(750, 60000, 250), iq_weight=0.7, coding_weight=0.3, speed_scaled=False
+        aa_category="intelligence", speed_scaled=False
     )
-    assert PROFILE_SPECS["coding"] == WorkloadProfile(
-        token_mix=(1500, 100000, 800), iq_weight=0.4, coding_weight=0.6, speed_scaled=False
+    assert PROFILE_SPECS["engineering"] == WorkloadProfile(
+        aa_category="engineering", speed_scaled=False
     )
-    assert PROFILE_SPECS["reasoning"] == WorkloadProfile(
-        token_mix=(1000, 40000, 2000), iq_weight=0.85, coding_weight=0.15, speed_scaled=False
-    )
-    assert PROFILE_SPECS["fast"] == WorkloadProfile(
-        token_mix=(500, 20000, 150), iq_weight=0.7, coding_weight=0.3, speed_scaled=True
-    )
+    assert PROFILE_SPECS["fast"] == WorkloadProfile(aa_category="intelligence", speed_scaled=True)
 
     with pytest.raises(FrozenInstanceError):
-        PROFILE_SPECS["general"].iq_weight = 0.5  # type: ignore[misc]
+        PROFILE_SPECS["general"].aa_category = "engineering"  # type: ignore[misc]
 
     for sym in ("WorkloadProfile", "PROFILE_SPECS", "model_burn"):
         assert sym in engine_pkg.__all__
