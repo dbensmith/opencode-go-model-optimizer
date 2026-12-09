@@ -1,5 +1,6 @@
 """Pareto tier allocator mapping benchmarked models to capability tiers."""
 
+import math
 from dataclasses import dataclass
 
 from opencode_go_model_optimizer.engine.criteria import (
@@ -27,6 +28,13 @@ PAID_TIERS = ("heavy", "balanced", "light")
 HEAVY_QUALITY_RATIO = 0.9
 BALANCED_QUALITY_RATIO = 0.6
 LIGHT_QUALITY_RATIO = 0.4
+
+
+def _value(quality: float, burn: float) -> float:
+    """Quality per unit of burn; zero burn with quality is perfect value."""
+    if burn == 0.0 and quality > 0:
+        return math.inf
+    return quality / burn if burn > 0 and quality > 0 else 0.0
 
 
 class BenchmarksUnavailableError(ValueError):
@@ -177,7 +185,7 @@ def _rank_paid_tiers(
     def value_key(m: NormalizedModel, *, include_speed: bool) -> tuple[object, ...]:
         q = quality(m)
         burn = model_burn(m)
-        value = q / burn if burn > 0 and q > 0 else 0.0
+        value = _value(q, burn)
         return (
             not bool(m.is_pareto),
             -value,
