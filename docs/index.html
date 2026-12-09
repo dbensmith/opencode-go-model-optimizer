@@ -304,14 +304,12 @@
         row.appendChild(cell);
       }
 
-      function buildHomePlanTable(plan) {
-        var tiers = plan.tiers || {};
-        var explanations = plan.explanations || {};
-        var names = plan.names || {};
+      function buildHomeProfileTable(payload, planId, profileIds) {
+        var plan = payload.plans[planId] || {};
         var table = document.createElement('table');
         var thead = document.createElement('thead');
         var headRow = document.createElement('tr');
-        ['Tier', 'Model', 'Rolling (5h)', 'Monthly', 'Allowance', 'Output', '$/Turn', 'AA IQ', 'AA Coding', 'Burn/1k']
+        ['Tier', 'Profile', 'Model', 'Rolling (5h)', 'Monthly', 'Allowance', 'Output', '$/Turn', 'AA IQ', 'AA Coding', 'Burn/1k', 'Next up']
           .forEach(function (label) {
             var th = document.createElement('th');
             th.textContent = label;
@@ -320,33 +318,45 @@
         thead.appendChild(headRow);
         table.appendChild(thead);
         var tbody = document.createElement('tbody');
-        ['heavy', 'balanced', 'light', 'free'].forEach(function (tier) {
-          var ex = explanations[tier] || {};
-          var modelId = ex.model_id || tiers[tier];
-          if (!modelId) return;
-          var row = document.createElement('tr');
-          appendHomeCell(row, tier);
-          var modelCell = document.createElement('td');
-          var code = document.createElement('code');
-          code.textContent = modelId;
-          modelCell.appendChild(code);
-          var name = ex.name || names[tier];
-          if (name) {
-            var nameSpan = document.createElement('span');
-            nameSpan.className = 'pick-name';
-            nameSpan.textContent = name;
-            modelCell.appendChild(nameSpan);
-          }
-          row.appendChild(modelCell);
-          appendHomeCell(row, formatRequestBudget(ex.requests_per_5h));
-          appendHomeCell(row, formatRequestBudget(ex.requests_per_month));
-          appendHomeCell(row, formatMoney(ex.monthly_allowance, 2));
-          appendHomeCell(row, formatOutputCost(ex.output_cost_per_1m));
-          appendHomeCell(row, formatMoney(ex.turn_cost_usd, 4));
-          appendHomeCell(row, formatScore(ex.aa_iq, 1));
-          appendHomeCell(row, formatScore(ex.aa_coding, 1));
-          appendHomeCell(row, formatScore(ex.quota_burn_pct, 2, '%'));
-          tbody.appendChild(row);
+        profileIds.forEach(function (profileId) {
+          var view = (plan.profiles && plan.profiles[profileId]) || plan;
+          var tiers = view.tiers || {};
+          var explanations = view.explanations || {};
+          var names = view.names || {};
+          var fallbacks = view.fallbacks || {};
+          ['heavy', 'balanced', 'light', 'free'].forEach(function (tier) {
+            var ex = explanations[tier] || {};
+            var modelId = ex.model_id || tiers[tier];
+            if (!modelId) return;
+            var row = document.createElement('tr');
+            appendHomeCell(row, tier);
+            appendHomeCell(row, profileLabel(profileId));
+            var modelCell = document.createElement('td');
+            var code = document.createElement('code');
+            code.textContent = modelId;
+            modelCell.appendChild(code);
+            var name = ex.name || names[tier];
+            if (name) {
+              var nameSpan = document.createElement('span');
+              nameSpan.className = 'pick-name';
+              nameSpan.textContent = name;
+              modelCell.appendChild(nameSpan);
+            }
+            row.appendChild(modelCell);
+            appendHomeCell(row, formatRequestBudget(ex.requests_per_5h));
+            appendHomeCell(row, formatRequestBudget(ex.requests_per_month));
+            appendHomeCell(row, formatMoney(ex.monthly_allowance, 2));
+            appendHomeCell(row, formatOutputCost(ex.output_cost_per_1m));
+            appendHomeCell(row, formatMoney(ex.turn_cost_usd, 4));
+            appendHomeCell(row, formatScore(ex.aa_iq, 1));
+            appendHomeCell(row, formatScore(ex.aa_coding, 1));
+            appendHomeCell(row, formatScore(ex.quota_burn_pct, 2, '%'));
+            var next = (fallbacks[tier] || []).slice(1, 3).map(function (id) {
+              return String(id).replace('opencode-go/', '');
+            });
+            appendHomeCell(row, next.length ? next.join(', ') : '-');
+            tbody.appendChild(row);
+          });
         });
         table.appendChild(tbody);
         return table;
@@ -366,36 +376,18 @@
         }[tier] || '';
       }
 
-      function buildHomePlanDetails(plan) {
-        var tiers = plan.tiers || {};
-        var explanations = plan.explanations || {};
-        var fallbacks = plan.fallbacks || {};
+      function buildHomeTierLegend() {
         var list = document.createElement('ul');
         ['heavy', 'balanced', 'light', 'free'].forEach(function (tier) {
-          var ex = explanations[tier] || {};
-          var modelId = ex.model_id || tiers[tier];
-          if (!modelId) return;
           var item = document.createElement('li');
           var strong = document.createElement('strong');
           strong.textContent = tier;
-          var code = document.createElement('code');
-          code.textContent = modelId;
           item.appendChild(strong);
           item.appendChild(document.createTextNode(' '));
-          item.appendChild(code);
           var rule = document.createElement('span');
           rule.className = 'plan-detail-rule';
           rule.textContent = tierRule(tier);
           item.appendChild(rule);
-          var next = (fallbacks[tier] || []).slice(1, 3).map(function (id) {
-            return String(id).replace('opencode-go/', '');
-          });
-          if (next.length) {
-            var metrics = document.createElement('span');
-            metrics.className = 'plan-detail-metrics';
-            metrics.textContent = 'next: ' + next.join(', ');
-            item.appendChild(metrics);
-          }
           list.appendChild(item);
         });
         var box = document.createElement('div');
@@ -496,14 +488,7 @@
             var profileIds = ['general', 'coding', 'reasoning', 'fast'].filter(function (profileId) {
               return firstPlan.profiles && firstPlan.profiles[profileId];
             });
-            var currentProfile = 'general';
-            try {
-              var savedProfile = window.sessionStorage.getItem('ocgo-profile-tab');
-              if (profileIds.indexOf(savedProfile) !== -1) currentProfile = savedProfile;
-            } catch (ignore) {}
-            if (profileIds.indexOf(currentProfile) === -1) {
-              currentProfile = profileIds[0] || 'general';
-            }
+            if (!profileIds.length) profileIds = ['general'];
 
             var box = document.createElement('section');
             box.className = 'home-picks';
@@ -511,112 +496,14 @@
             title.textContent = 'This run';
             box.appendChild(title);
 
-            var profileButtons = [];
-            if (profileIds.length > 1) {
-              var profileList = document.createElement('div');
-              profileList.className = 'plan-tab-list home-profile-tabs';
-              profileList.setAttribute('role', 'tablist');
-              profileList.setAttribute('aria-label', 'Workload profile');
-              box.appendChild(profileList);
-              profileIds.forEach(function (profileId) {
-                var button = document.createElement('button');
-                button.type = 'button';
-                button.className = 'plan-tab' + (profileId === currentProfile ? ' is-active' : '');
-                button.setAttribute('role', 'tab');
-                button.setAttribute('aria-selected', profileId === currentProfile ? 'true' : 'false');
-                button.tabIndex = profileId === currentProfile ? 0 : -1;
-                button.textContent = profileLabel(profileId);
-                button.addEventListener('click', function () {
-                  activateProfile(profileId);
-                });
-                button.addEventListener('keydown', function (event) {
-                  var offset = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
-                  if (!offset) return;
-                  event.preventDefault();
-                  var idx = profileButtons.findIndex(function (entry) { return entry.button === button; });
-                  var next = profileButtons[(idx + offset + profileButtons.length) % profileButtons.length];
-                  next.button.focus();
-                  next.button.click();
-                });
-                profileList.appendChild(button);
-                profileButtons.push({ id: profileId, button: button });
-              });
-            }
-
-            function activateProfile(profileId) {
-              currentProfile = profileId;
-              profileButtons.forEach(function (entry) {
-                var active = entry.id === profileId;
-                entry.button.classList.toggle('is-active', active);
-                entry.button.setAttribute('aria-selected', active ? 'true' : 'false');
-                entry.button.tabIndex = active ? 0 : -1;
-              });
-              try {
-                window.sessionStorage.setItem('ocgo-profile-tab', profileId);
-              } catch (ignore) {}
-              panels.forEach(function (panel) { renderHomePlanPanel(panel); });
-              enhanceTables(box);
-            }
-
-            function renderHomePlanPanel(panel) {
-              var plan = panel._planPayload || {};
-              var view = (plan.profiles && plan.profiles[currentProfile]) || plan;
-              while (panel.firstChild) panel.removeChild(panel.firstChild);
-              panel.appendChild(buildHomePlanTable(view));
-              panel.appendChild(buildHomePlanDetails(view));
-            }
-
-            var tabList = document.createElement('div');
-            tabList.className = 'plan-tab-list';
-            tabList.setAttribute('role', 'tablist');
-            tabList.setAttribute('aria-label', 'OpenCode plan');
-            box.appendChild(tabList);
-
-            var buttons = [];
-            var panels = [];
-            planIds.forEach(function (planId, index) {
-              var slug = planId.replace(/[^a-z0-9]+/gi, '-');
-              var button = document.createElement('button');
-              button.type = 'button';
-              button.id = 'home-plan-tab-' + slug;
-              button.className = 'plan-tab' + (index === 0 ? ' is-active' : '');
-              button.setAttribute('role', 'tab');
-              button.setAttribute('aria-selected', index === 0 ? 'true' : 'false');
-              button.setAttribute('aria-controls', 'home-plan-' + slug);
-              button.tabIndex = index === 0 ? 0 : -1;
-              button.textContent = planLabel(planId);
-              tabList.appendChild(button);
-              buttons.push(button);
-
-              var panel = document.createElement('div');
-              panel.className = 'home-plan-panel';
-              panel.id = 'home-plan-' + slug;
-              panel.setAttribute('role', 'tabpanel');
-              panel.setAttribute('aria-labelledby', button.id);
-              panel.hidden = index !== 0;
-              panel._planPayload = payload.plans[planId] || {};
-              renderHomePlanPanel(panel);
-              box.appendChild(panel);
-              panels.push(panel);
-
-              button.addEventListener('click', function () {
-                buttons.forEach(function (candidate, buttonIndex) {
-                  var active = candidate === button;
-                  candidate.classList.toggle('is-active', active);
-                  candidate.setAttribute('aria-selected', active ? 'true' : 'false');
-                  candidate.tabIndex = active ? 0 : -1;
-                  panels[buttonIndex].hidden = !active;
-                });
-              });
-              button.addEventListener('keydown', function (event) {
-                var offset = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
-                if (!offset) return;
-                event.preventDefault();
-                var next = buttons[(buttons.indexOf(button) + offset + buttons.length) % buttons.length];
-                next.focus();
-                next.click();
-              });
+            planIds.forEach(function (planId) {
+              var heading = document.createElement('h3');
+              heading.textContent = planLabel(planId) + ' plan';
+              box.appendChild(heading);
+              box.appendChild(buildHomeProfileTable(payload, planId, profileIds));
             });
+
+            box.appendChild(buildHomeTierLegend());
 
             var meta = document.createElement('p');
             meta.className = 'home-picks-meta';
@@ -633,7 +520,7 @@
             enhanceTables(article);
             enhanceHomeRunMeta(article, payload);
           })
-          .catch(function () { /* The picks card is a bonus; the static links still work. */ });
+          .catch(function () { /* The picks section is a bonus; the static links still work. */ });
       }
 
       function enhanceTables(article) {
