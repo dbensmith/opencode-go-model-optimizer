@@ -47,6 +47,7 @@ from opencode_go_model_optimizer.ingest.models import (
     Snapshot,
     SnapshotMetadata,
     classify_catalog_model,
+    is_model_available,
     plan_allowance_for,
 )
 from opencode_go_model_optimizer.ingest.models_dev import MODELS_DEV_URL, fetch_models_dev
@@ -173,7 +174,7 @@ def merge_privacy(
     for m in models:
         found = _lookup_named_row(m, by_norm)
         if not found:
-            if m.status == "active" and m.model_type == "chat" and m.privacy is None:
+            if is_model_available(m) and m.model_type == "chat" and m.privacy is None:
                 missing.append(m.id)
             continue
         m.privacy = _merge_privacy(m.privacy, found[1])
@@ -184,7 +185,7 @@ def merge_privacy(
         return
     if missing:
         warnings.append(
-            f"{len(missing)} active model(s) have no docs privacy row: "
+            f"{len(missing)} available model(s) have no docs privacy row: "
             + ", ".join(missing)
             + " (and no Go privacy flags)"
         )

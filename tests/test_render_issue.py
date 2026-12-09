@@ -91,7 +91,7 @@ def _select_payload(*, benchmark_source: str = "aa_live") -> dict:
             },
         },
         "excluded": [
-            {"model_id": "opencode-go/old", "reasons": ["status is 'deprecated' (not active)"]},
+            {"model_id": "opencode-go/old", "reasons": ["status is 'deprecated' (unavailable)"]},
         ],
     }
 

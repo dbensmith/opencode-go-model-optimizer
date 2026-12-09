@@ -309,7 +309,7 @@ They appear at the top level of `select` and `rank` JSON, in both snapshots in `
 | Artifact | Contents |
 | --- | --- |
 | `select.json` | All-plan consumer payload from `select --format json --explain --top-n 3` |
-| `rank.json` | Every active model ranked by Pareto metrics |
+| `rank.json` | Every available model ranked by Pareto metrics |
 | `models.json` | Status and AA-ranking flag of every catalogue model |
 | `plans/go.json`, `plans/go-plus.json`, `plans/go-teams.json` | Per-plan aliases derived from `select.json`, with top-3 choices per tier |
 | `snapshot.json` | Normalized ingest snapshot |

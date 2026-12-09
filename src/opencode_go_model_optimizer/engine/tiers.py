@@ -16,7 +16,11 @@ from opencode_go_model_optimizer.engine.pareto import (
     model_burn,
 )
 from opencode_go_model_optimizer.engine.pricing import apply_price_basis
-from opencode_go_model_optimizer.ingest.models import NormalizedModel, matches_any_id
+from opencode_go_model_optimizer.ingest.models import (
+    NormalizedModel,
+    is_model_available,
+    matches_any_id,
+)
 
 STANDARD_TIERS = ["heavy", "balanced", "light", "free"]
 PAID_TIERS = ("heavy", "balanced", "light")
@@ -231,11 +235,11 @@ def _allocate_tiers(
 
 
 def _prepare_models(
-    models: list[NormalizedModel], c: SelectionCriteria, *, active_only: bool = False
+    models: list[NormalizedModel], c: SelectionCriteria, *, available_only: bool = False
 ) -> list[NormalizedModel]:
-    """Apply price basis and selection filters, optionally restricting to active models."""
+    """Apply price basis and selection filters, optionally restricting to available models."""
     filtered = _apply_filters(apply_price_basis(models, c.price_basis, c.at), c)
-    return [m for m in filtered if m.status == "active"] if active_only else filtered
+    return [m for m in filtered if is_model_available(m)] if available_only else filtered
 
 
 def select_tiers(models: list[NormalizedModel], c: SelectionCriteria) -> TierSelection:
@@ -284,11 +288,11 @@ def select_tiers(models: list[NormalizedModel], c: SelectionCriteria) -> TierSel
 
 
 def rank_catalog(models: list[NormalizedModel], c: SelectionCriteria) -> list[NormalizedModel]:
-    """Rank active models by Pareto metrics and annotate tier assignments."""
-    active_models = _prepare_models(models, c, active_only=True)
-    evaluated = _evaluate(active_models, c)
+    """Rank available models by Pareto metrics and annotate tier assignments."""
+    available_models = _prepare_models(models, c, available_only=True)
+    evaluated = _evaluate(available_models, c)
     ranked = sorted(evaluated, key=lambda m: _pareto_rank_key(m))
-    tiers_map, _, _ = _allocate_tiers(active_models, c, evaluated)
+    tiers_map, _, _ = _allocate_tiers(available_models, c, evaluated)
     tier_by_full_id: dict[str, str] = {}
     for tier_name, full_id in tiers_map.items():
         if full_id and full_id not in tier_by_full_id:

@@ -83,7 +83,7 @@ class NormalizedModel(BaseModel):
     canonical_id: str = ""
     name: str = ""
     model_type: str = "chat"  # chat | embedding | image | decision
-    status: str = "active"  # "active" or "deprecated"
+    status: str = "active"  # catalogue lifecycle, e.g. active, beta, preview, deprecated
     release_date: str = ""
     cost: TokenCost = Field(default_factory=TokenCost)
     limit: ModelLimit = Field(default_factory=ModelLimit)
@@ -192,14 +192,25 @@ class NormalizedModel(BaseModel):
         self._update_classification_flags()
 
 
+# Catalogue statuses that mean a model is no longer usable. Every other status
+# (active, beta, preview, ...) is treated as available so a new lifecycle label
+# upstream never silently hides a model from selection.
+UNAVAILABLE_STATUSES: frozenset[str] = frozenset({"deprecated", "retired", "disabled"})
+
+
+def is_model_available(m: NormalizedModel) -> bool:
+    """Return whether a catalogue model is usable (its status is not terminal)."""
+    return m.status.strip().lower() not in UNAVAILABLE_STATUSES
+
+
 def classify_catalog_model(m: NormalizedModel, plan: str) -> tuple[str, str]:
     """Classify a model from published catalogue data only.
 
     Returns ``(kind, reason)`` where kind is ``free``, ``paid`` or ``dropped``. Unpublished
     prices are unknown (never zero), and no free/allowance signal is inferred from the id.
     """
-    if m.status != "active":
-        return "dropped", f"status is {m.status!r} (not active)"
+    if not is_model_available(m):
+        return "dropped", f"status is {m.status!r} (unavailable)"
     if m.model_type != "chat":
         return "dropped", f"not a text model (type {m.model_type!r})"
     required = (m.cost.input, m.cost.output, m.cost.cache_read)

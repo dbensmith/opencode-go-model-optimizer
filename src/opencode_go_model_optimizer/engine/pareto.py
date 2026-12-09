@@ -7,7 +7,11 @@ from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 
 from opencode_go_model_optimizer.engine.criteria import has_benchmark_data
-from opencode_go_model_optimizer.ingest.models import NormalizedModel, matches_any_id
+from opencode_go_model_optimizer.ingest.models import (
+    NormalizedModel,
+    is_model_available,
+    matches_any_id,
+)
 
 # Uniform agentic turn token mix: 750 in / 60,000 cached read / 250 out
 STD_IN = 750
@@ -159,11 +163,11 @@ def filter_benchmarked_models(
     models: Sequence[NormalizedModel],
     skip_models: AbstractSet[str] = frozenset(),
 ) -> list[NormalizedModel]:
-    """Return active, benchmarked, non-free models not in ``skip_models``."""
+    """Return available, benchmarked, non-free models not in ``skip_models``."""
     return [
         m
         for m in models
-        if m.status == "active"
+        if is_model_available(m)
         and has_benchmark_data(m)
         and not m.is_zero_cost
         and not matches_any_id(m, skip_models)
