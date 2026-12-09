@@ -9,17 +9,17 @@ workload looks different. Examples that omit `--plan` select every OpenCode plan
 | Profile | Use when |
 | --- | --- |
 | `general` | Mixed chat and tool work (the default) |
-| `coding` | Repository editing and code generation |
-| `reasoning` | Long analysis and multi-step reasoning |
-| `fast` | Latency-sensitive, high-throughput work |
+| `engineering` | Repository editing and code generation (AA Engineering Index) |
+| `fast` | Latency-sensitive, high-throughput work (Intelligence Index scaled by speed) |
 
 ```bash
-opencode-go-model-optimizer select --profile coding --format table
+opencode-go-model-optimizer select --profile engineering --format table
 ```
 
-A profile changes both the benchmark weighting and the token mix used to synthesize quota burn.
-The default `--burn-basis auto` uses the console request estimate for `general`; a non-`general`
-profile switches to the synthetic `tokens` basis because you have declared a different workload.
+A profile changes which AA category rating drives quality. Quota burn always uses the
+console request estimate under `--burn-basis auto` (unless you pass `--tokens`), so burn
+stays comparable across profiles; each profile's token mix only matters as a fallback
+when an estimate is missing.
 
 The exact weights and formulas are in [How picks are made](../explanation/tier-selection.md).
 
@@ -78,7 +78,7 @@ per 1M output tokens; zero-cost models are exempt from that cap.
 
 ```bash
 opencode-go-model-optimizer select \
-  --profile coding \
+  --profile engineering \
   --max-burn 2.5 \
   --min-context 100000 \
   --top-n 3 \

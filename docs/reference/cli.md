@@ -107,10 +107,10 @@ These options apply to `select` and `rank`. `diff` also accepts `--profile`.
 
 | Option | Default | Description |
 | --- | --- | --- |
-| `--profile {general,coding,reasoning,fast}` | `general` | Workload profile for token mix and benchmark weights |
-| `--weights <iq,coding>` | profile weights | Override the AA Intelligence and Engineering weights |
+| `--profile {general,engineering,fast}` | `general` | Workload profile (AA category scoring) |
+| `--weights <iq,coding>` | category rating | Override the category rating with an Intelligence/Engineering blend |
 | `--tokens <in,cache,out>` | profile mix | Override the per-turn token mix |
-| `--burn-basis {auto,tokens,estimate}` | `auto` | Source of quota burn: `estimate` uses console request estimates; `tokens` uses the synthetic mix; `auto` picks `estimate` unless `--tokens` or a non-`general` profile is set |
+| `--burn-basis {auto,tokens,estimate}` | `auto` | Source of quota burn: `estimate` uses console request estimates; `tokens` uses the synthetic mix; `auto` picks `estimate` unless `--tokens` is set |
 | `--price-basis {now,blended,worst,list}` | `blended` | Apply conditional price multipliers as of `--at`; `blended` is the 7-day time-weighted average, `worst` the 7-day maximum, `list` ignores multipliers |
 | `--at <ISO8601>` | now | Reference time for `--price-basis` |
 | `--max-burn <pct>` | none | Maximum monthly quota burn per 1,000 turns |

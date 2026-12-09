@@ -14,7 +14,7 @@ The default. With no `--plan`, the payload is one versioned collection containin
 | --- | --- | --- | --- |
 | `schema_version` | integer | always | Version of the all-plan collection envelope (`1`) |
 | `plans` | object | always | Plan ID (`go`, `go-plus`, `go-teams`) to a full single-plan payload |
-| `profiles` | object | with `--all-profiles` | Workload profile ID (`general`, `coding`, `reasoning`, `fast`) to a full single-plan payload for this plan; also nested inside every `plans.<id>` entry |
+| `profiles` | object | with `--all-profiles` | Workload profile ID (`general`, `engineering`, `fast`) to a full single-plan payload for this plan; also nested inside every `plans.<id>` entry |
 | `plan` | string | always | Primary plan, copied to the top level for compatibility |
 | `tiers` | object | always | Primary plan's tier name to full model ID; a tier can be an empty string |
 | `names` | object | always | Primary plan's tier name to display name, or an empty string |

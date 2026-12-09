@@ -42,7 +42,7 @@ then the local cache. The table has a provenance header and one section per kind
 | Added / removed models | IDs present only in the new or old snapshot |
 | Status changes | Active or deprecated transitions |
 | Pricing / allowance changes | Prices, allowances, multipliers and request estimates |
-| Capability / benchmark changes | Context, max output, AA IQ, AA coding and speed |
+| Capability / benchmark changes | Context, max output, AA scores and speed |
 | Privacy / region changes | Training, retention, ZDR, Global-region and limited-region flags |
 | Tier changes | Old and new pick for each tier |
 

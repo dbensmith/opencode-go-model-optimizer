@@ -278,7 +278,7 @@
       }
 
       function profileLabel(profileId) {
-        var labels = { 'general': 'General', 'coding': 'Coding', 'reasoning': 'Reasoning', 'fast': 'Fast' };
+        var labels = { 'general': 'General', 'engineering': 'Engineering', 'fast': 'Fast' };
         return labels[profileId] || profileId;
       }
 
@@ -493,7 +493,7 @@
             if (!planIds.length) return;
 
             var firstPlan = payload.plans[planIds[0]] || {};
-            var profileIds = ['general', 'coding', 'reasoning', 'fast'].filter(function (profileId) {
+            var profileIds = ['general', 'engineering', 'fast'].filter(function (profileId) {
               return firstPlan.profiles && firstPlan.profiles[profileId];
             });
             var currentProfile = 'general';
