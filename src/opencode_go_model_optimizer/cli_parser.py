@@ -43,12 +43,12 @@ def _parse_csv_numbers(
 
 
 def _parse_weights(value: str) -> tuple[float, float]:
-    """Parse an IQ,CODING benchmark weight argument."""
+    """Parse an IQ,ENGINEERING benchmark weight argument."""
     a, b = _parse_csv_numbers(
         value,
         2,
         float,
-        "--weights must be two comma-separated numbers: IQ,CODING",
+        "--weights must be two comma-separated numbers: IQ,ENGINEERING",
     )
     return (a, b)
 
@@ -197,7 +197,7 @@ def _build_parent_parsers() -> tuple[
         "--weights",
         type=_parse_weights,
         default=None,
-        help="Custom benchmark weights as IQ,CODING (e.g. --weights 0.5,0.5)",
+        help="Custom benchmark weights as IQ,ENGINEERING (e.g. --weights 0.5,0.5)",
     )
     filt.add_argument(
         "--allow-global-region",

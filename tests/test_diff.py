@@ -17,7 +17,7 @@ from tests.factories import make_model
 
 def _snapshot(opencode_fetched_at: str, models: list[NormalizedModel]) -> Snapshot:
     return Snapshot(
-        schema_version=3,
+        schema_version=4,
         opencode_fetched_at=opencode_fetched_at,
         plan="go",
         models=models,
@@ -60,7 +60,7 @@ def _old_models() -> list[NormalizedModel]:
                 output=2.0,
                 context=200000,
                 aa_iq=70.0,
-                aa_coding=65.0,
+                aa_engineering=65.0,
             ),
             make_model(
                 "removed-model",
@@ -70,7 +70,7 @@ def _old_models() -> list[NormalizedModel]:
                 input=0.5,
                 output=1.0,
                 aa_iq=60.0,
-                aa_coding=55.0,
+                aa_engineering=55.0,
             ),
             make_model(
                 "unlimited-model",
@@ -97,7 +97,7 @@ def _new_models() -> list[NormalizedModel]:
                 output=3.0,
                 context=200000,
                 aa_iq=70.0,
-                aa_coding=65.0,
+                aa_engineering=65.0,
             ),
             make_model(
                 "added-model",
@@ -107,7 +107,7 @@ def _new_models() -> list[NormalizedModel]:
                 input=0.2,
                 output=0.4,
                 aa_iq=80.0,
-                aa_coding=75.0,
+                aa_engineering=75.0,
             ),
             make_model(
                 "unlimited-model",
@@ -183,7 +183,7 @@ def test_diff_snapshots_detects_benchmark_changes():
     old_models = _old_models()
     new_models = _new_models()
     new_models[0].aa_iq = 75.0
-    new_models[0].aa_coding = 70.0
+    new_models[0].aa_engineering = 70.0
 
     diff = diff_snapshots(
         _snapshot("2026-01-01T00:00:00Z", old_models),
@@ -193,7 +193,7 @@ def test_diff_snapshots_detects_benchmark_changes():
     assert diff.has_changes() is True
     assert "changing-model" in diff.pricing_changes
     assert diff.capability_changes["changing-model"]["aa_iq"] == (70.0, 75.0)
-    assert diff.capability_changes["changing-model"]["aa_coding"] == (65.0, 70.0)
+    assert diff.capability_changes["changing-model"]["aa_engineering"] == (65.0, 70.0)
 
 
 def test_capability_changes_detected_and_rendered():
@@ -217,7 +217,7 @@ def test_capability_changes_detected_and_rendered():
         output=2.0,
         monthly_allowance=15.0,
         aa_iq=55.0,
-        aa_coding=40.0,
+        aa_engineering=40.0,
     )
     diff = diff_snapshots(_snapshot("a", [old]), _snapshot("b", [new]))
 
@@ -225,7 +225,7 @@ def test_capability_changes_detected_and_rendered():
         "cap": {
             "context": (100, 200),
             "aa_iq": (50.0, 55.0),
-            "aa_coding": (None, 40.0),
+            "aa_engineering": (None, 40.0),
             "speed_tps": (100.0, None),
         }
     }
@@ -245,7 +245,7 @@ def test_diff_snapshots_requires_eligible_paid_benchmarks():
     new_models = _new_models()
     for model in [*old_models, *new_models]:
         model.aa_iq = None
-        model.aa_coding = None
+        model.aa_engineering = None
 
     with pytest.raises(BenchmarksUnavailableError, match="AA data is missing or failed"):
         diff_snapshots(

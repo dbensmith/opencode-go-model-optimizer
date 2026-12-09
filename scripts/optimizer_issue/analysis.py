@@ -165,7 +165,7 @@ def _pareto_rows(
             [
                 f"`{m['full_id']}`",
                 format_float(m.get("aa_iq"), 1),
-                format_float(m.get("aa_coding"), 1),
+                format_float(m.get("aa_engineering"), 1),
                 f"`{q:.1f}`",
                 format_burn(burn),
                 format_allowance_value(m.get("monthly_allowance")),

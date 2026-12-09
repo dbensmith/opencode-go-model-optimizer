@@ -75,7 +75,7 @@ opencode-go-model-optimizer select \
 ```
 
 `--top-n 3` adds ordered `fallbacks` per tier. `--explain` adds `turn_cost_usd`, `quota_burn_pct`,
-`bpe`, `aa_iq`, `aa_coding`, `speed_tps`, `requests_per_month` and privacy
+`bpe`, `aa_iq`, `aa_engineering`, `speed_tps`, `requests_per_month` and privacy
 details to each pick. In JSON, it also adds the top-level `excluded` list with a reason for every
 dropped model.
 

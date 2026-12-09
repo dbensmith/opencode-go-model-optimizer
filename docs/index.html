@@ -311,7 +311,7 @@
         var table = document.createElement('table');
         var thead = document.createElement('thead');
         var headRow = document.createElement('tr');
-        ['Tier', 'Model', 'Rolling (5h)', 'Monthly', 'Allowance', 'Output', '$/Turn', 'AA IQ', 'AA Coding', 'Burn/1k']
+        ['Tier', 'Model', 'Rolling (5h)', 'Monthly', 'Allowance', 'Output', '$/Turn', 'AA IQ', 'AA Engineering', 'Burn/1k']
           .forEach(function (label) {
             var th = document.createElement('th');
             th.textContent = label;
@@ -344,7 +344,7 @@
           appendHomeCell(row, formatOutputCost(ex.output_cost_per_1m));
           appendHomeCell(row, formatMoney(ex.turn_cost_usd, 4));
           appendHomeCell(row, formatScore(ex.aa_iq, 1));
-          appendHomeCell(row, formatScore(ex.aa_coding, 1));
+          appendHomeCell(row, formatScore(ex.aa_engineering, 1));
           appendHomeCell(row, formatScore(ex.quota_burn_pct, 2, '%'));
           tbody.appendChild(row);
         });
@@ -682,7 +682,7 @@
             wrap.insertAdjacentElement('afterend', hint);
           }
 
-          var numeric = /(rank|aa iq|aa coding|engineering|speed|bpe|burn|allowance|cost|context|price|quality|value)/i;
+          var numeric = /(rank|aa iq|aa engineering|engineering|speed|bpe|burn|allowance|cost|context|price|quality|value)/i;
           headerCells.forEach(function (cell, index) {
             if (!numeric.test(cell.textContent)) return;
             cell.classList.add('is-numeric');

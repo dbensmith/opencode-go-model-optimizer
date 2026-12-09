@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field, PrivateAttr, field_serializer, field_vali
 from opencode_go_model_optimizer.numbers import parse_inf_float, serialize_inf_float
 
 PLANS: tuple[str, ...] = ("go", "go-plus", "go-teams")
-SNAPSHOT_SCHEMA_VERSION = 3
+SNAPSHOT_SCHEMA_VERSION = 4
 
 
 def ensure_utc(dt: datetime) -> datetime:
@@ -95,10 +95,10 @@ class NormalizedModel(BaseModel):
 
     # Artificial Analysis benchmark metrics used by Pareto ranking
     aa_iq: float | None = None
-    aa_coding: float | None = None
+    aa_engineering: float | None = None
     # Remaining AA Capability Indexes by short name (finance_and_accounting,
     # strategy_and_ops, legal, healthcare_and_medical, economics); intelligence
-    # and engineering live in aa_iq/aa_coding above.
+    # and engineering live in aa_iq/aa_engineering above.
     aa_categories: dict[str, float] = Field(default_factory=dict)
     speed_tps: float | None = None
 

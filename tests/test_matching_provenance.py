@@ -97,7 +97,7 @@ def _build(env, aa_return, models=None):
 
 
 def test_benchmark_source_live_and_none():
-    aa = {"betaflash": {"iq": 60.0, "coding": 55.0, "tps": 100.0}}
+    aa = {"betaflash": {"iq": 60.0, "engineering": 55.0, "tps": 100.0}}
     snap = _build({"AA_API_KEY": "k"}, aa)
     assert snap.metadata.benchmark_source == "aa_live"
     # The docs fixture has a fixed ZDR agreement date that eventually expires. This test

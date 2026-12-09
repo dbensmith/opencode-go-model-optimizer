@@ -83,7 +83,7 @@ def _render_benchmark_xychart(
             "Tier Comparison: Benchmark Scores vs Quota Burn %",
             chart_tiers,
             y_axis='"Score / Burn %" 0 --> 100',
-            bars=[_series(explanations, chart_tiers, k) for k in ("aa_iq", "aa_coding")],
+            bars=[_series(explanations, chart_tiers, k) for k in ("aa_iq", "aa_engineering")],
             lines_series=[_series(explanations, chart_tiers, "quota_burn_pct")],
         ),
     ]
@@ -183,11 +183,12 @@ def _render_tier_explanations(
             f"estimated requests: {req_5h} / 5h, {req_mo} / month."
         )
         if any(
-            ex.get(k) is not None for k in ("aa_iq", "aa_coding", "speed_tps", "bpe", "is_pareto")
+            ex.get(k) is not None
+            for k in ("aa_iq", "aa_engineering", "speed_tps", "bpe", "is_pareto")
         ):
             lines.append(
                 f"- **Benchmarks & Pareto**: IQ `{format_float(ex.get('aa_iq'), 1)}`, "
-                f"Coding `{format_float(ex.get('aa_coding'), 1)}`, "
+                f"Engineering `{format_float(ex.get('aa_engineering'), 1)}`, "
                 f"Speed `{format_float(ex.get('speed_tps'), 1)} tok/s`, "
                 f"BPE `{format_float(ex.get('bpe'), 3)}`, "
                 f"Pareto frontier `{format_pareto(ex.get('is_pareto'))}`."
@@ -231,11 +232,11 @@ def _plan_detail_items(payload: dict[str, Any]) -> list[str]:
             f"${(ex.get('turn_cost_usd') or 0.0):.4f}/turn",
             f"{format_burn(ex.get('quota_burn_pct'), 2)} burn per 1k turns",
         ]
-        if any(ex.get(k) is not None for k in ("aa_iq", "aa_coding", "bpe")):
+        if any(ex.get(k) is not None for k in ("aa_iq", "aa_engineering", "bpe")):
             metrics.extend(
                 [
                     f"IQ {format_float(ex.get('aa_iq'), 1)}",
-                    f"Coding {format_float(ex.get('aa_coding'), 1)}",
+                    f"Coding {format_float(ex.get('aa_engineering'), 1)}",
                     f"BPE {format_float(ex.get('bpe'), 3)}",
                 ]
             )

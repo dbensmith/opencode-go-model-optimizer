@@ -76,13 +76,17 @@ def _aa_category_score(m: NormalizedModel, category: str) -> float | None:
     if category == "intelligence":
         return m.aa_iq
     if category == "engineering":
-        return m.aa_coding
+        return m.aa_engineering
     return m.aa_categories.get(category)
 
 
 def _fallback_score(m: NormalizedModel) -> float:
     """First available AA score: intelligence, engineering, then any category."""
-    for value in (m.aa_iq, m.aa_coding, *(m.aa_categories[k] for k in sorted(m.aa_categories))):
+    for value in (
+        m.aa_iq,
+        m.aa_engineering,
+        *(m.aa_categories[k] for k in sorted(m.aa_categories)),
+    ):
         if value is not None:
             return float(value)
     return 0.0
@@ -103,8 +107,8 @@ def effective_quality(
     spec = PROFILE_SPECS[profile]
     if weights is not None:
         iq_weight, coding_weight = weights
-        if m.aa_iq is not None and m.aa_coding is not None:
-            base_q = iq_weight * m.aa_iq + coding_weight * m.aa_coding
+        if m.aa_iq is not None and m.aa_engineering is not None:
+            base_q = iq_weight * m.aa_iq + coding_weight * m.aa_engineering
         else:
             base_q = _fallback_score(m)
     else:

@@ -146,7 +146,7 @@ def test_snapshot_lifecycle(tmp_path):
 
     models = parse_catalogue_http(data)
     snap = create_snapshot(models, privacy=parse_privacy(mdx_text))
-    assert snap.schema_version == 3
+    assert snap.schema_version == 4
     assert snap.plan == "go"
     assert len(snap.models) == 14
 
@@ -394,7 +394,7 @@ def test_fetch_aa_benchmarks():
         assert "modelslug1" in benchmarks
         assert "modelslug1name" in benchmarks
         assert benchmarks["model-slug-1"]["iq"] == 85.5
-        assert benchmarks["model-slug-1"]["coding"] == 78.0
+        assert benchmarks["model-slug-1"]["engineering"] == 78.0
         assert benchmarks["model-slug-1"]["tps"] == 45.2
         assert benchmarks["modelslug1name"]["iq"] == 85.5
 
@@ -420,13 +420,13 @@ def test_merge_catalogue_metadata_and_benchmarks():
     benchmarks = {
         "testmodel": {
             "iq": 72.0,
-            "coding": 68.0,
+            "engineering": 68.0,
             "tps": 50.0,
         }
     }
     merged = merge_catalogue_metadata([m], aa_benchmarks=benchmarks)
     assert merged[0].aa_iq == 72.0
-    assert merged[0].aa_coding == 68.0
+    assert merged[0].aa_engineering == 68.0
     assert merged[0].speed_tps == 50.0
 
     # Benchmark lookup by norm_name(name) and is_zero_cost remains True for 0 cost
@@ -438,14 +438,14 @@ def test_merge_catalogue_metadata_and_benchmarks():
     benchmarks2 = {
         "customdisplayname": {
             "iq": 90.0,
-            "coding": 85.0,
+            "engineering": 85.0,
             "tps": 60.0,
         }
     }
     merged2 = merge_catalogue_metadata([m2], aa_benchmarks=benchmarks2)
     assert merged2[0].is_zero_cost is True
     assert merged2[0].aa_iq == 90.0
-    assert merged2[0].aa_coding == 85.0
+    assert merged2[0].aa_engineering == 85.0
 
 
 def test_fetch_and_build_with_aa_key():
@@ -464,7 +464,7 @@ def test_fetch_and_build_with_aa_key():
         ),
         patch(
             "opencode_go_model_optimizer.ingest.snapshot.fetch_aa_benchmarks",
-            return_value={"snapmodel": {"iq": 65.0, "coding": 60.0, "tps": 30.0}},
+            return_value={"snapmodel": {"iq": 65.0, "engineering": 60.0, "tps": 30.0}},
         ),
         patch(
             "opencode_go_model_optimizer.ingest.snapshot.fetch_models_dev",
@@ -506,7 +506,7 @@ def test_cache_snapshot_paths_and_operations(tmp_path):
 
     # 5. save_cached_snapshot and load_cached_snapshot roundtrip
     snap = Snapshot(
-        schema_version=3,
+        schema_version=4,
         opencode_fetched_at="2026-01-01T00:00:00Z",
         plan="go",
         models=[make_model("cached-m")],
@@ -633,8 +633,8 @@ def test_apply_plan_matches_plan_names_exactly():
 def test_fetch_and_build_snapshot_benchmark_matching_by_id_and_name():
     # Benchmarks may match a model by its id or by its normalized display name
     aa = {
-        "mcoding": {"iq": None, "coding": 85.0, "tps": 110.0},
-        "prettymodelv1": {"iq": 92.0, "coding": None, "tps": None},
+        "mcoding": {"iq": None, "engineering": 85.0, "tps": 110.0},
+        "prettymodelv1": {"iq": 92.0, "engineering": None, "tps": None},
     }
     target_mod1 = make_model("m_coding", name="Target 1", plan_allowances={"go": 15.0})
     target_mod2 = make_model("unmatched-id", name="Pretty Model v1", plan_allowances={"go": 15.0})
@@ -661,7 +661,7 @@ def test_fetch_and_build_snapshot_benchmark_matching_by_id_and_name():
         snap = fetch_and_build_snapshot(plan="go")
         by_id = {m.id: m for m in snap.models}
 
-        assert by_id["m_coding"].aa_coding == 85.0
+        assert by_id["m_coding"].aa_engineering == 85.0
         assert by_id["m_coding"].speed_tps == 110.0
         assert by_id["unmatched-id"].aa_iq == 92.0
 
@@ -684,7 +684,7 @@ def test_cross_plan_cache_sharing(tmp_path):
             plan_allowances={"go": 15.0, "go-plus": 60.0, "go-teams": float("inf")},
         )
         snap_go = Snapshot(
-            schema_version=3,
+            schema_version=4,
             opencode_fetched_at="2026-01-01T00:00:00Z",
             plan="go",
             models=[model],
@@ -827,9 +827,9 @@ def test_fetch_aa_benchmarks_robust_parsing():
         transport=httpx.MockTransport(lambda r: httpx.Response(200, json=api_response))
     )
     bench = fetch_aa_benchmarks("k", client=client)
-    assert bench["null-evals"] == {"iq": None, "coding": None, "tps": 10.0, "categories": {}}
+    assert bench["null-evals"] == {"iq": None, "engineering": None, "tps": 10.0, "categories": {}}
     assert bench["list-evals"]["iq"] is None
-    assert bench["bad-number"] == {"iq": None, "coding": 42.5, "tps": None, "categories": {}}
+    assert bench["bad-number"] == {"iq": None, "engineering": 42.5, "tps": None, "categories": {}}
 
 
 def test_fetch_aa_benchmarks_collects_capability_categories():
@@ -869,7 +869,7 @@ def test_create_snapshot_attaches_aa_categories():
         aa_benchmarks={
             "catmodel": {
                 "iq": 50.0,
-                "coding": 44.0,
+                "engineering": 44.0,
                 "tps": 80.0,
                 "categories": {"legal": 36.0, "economics": 39.0},
             }
@@ -922,8 +922,8 @@ def test_fetch_aa_benchmarks_v2_paginates_and_reads_performance_v3():
     bench = fetch_aa_benchmarks("k", client=client)
 
     assert seen == [1, 2]
-    assert bench["model-one"] == {"iq": 50.5, "coding": None, "tps": 123.4, "categories": {}}
-    assert bench["model-two"] == {"iq": 60.0, "coding": None, "tps": 55.5, "categories": {}}
+    assert bench["model-one"] == {"iq": 50.5, "engineering": None, "tps": 123.4, "categories": {}}
+    assert bench["model-two"] == {"iq": 60.0, "engineering": None, "tps": 55.5, "categories": {}}
 
 
 def test_fetch_aa_benchmarks_ignores_deprecated_performance_fields():
@@ -1153,7 +1153,7 @@ def test_fetch_aa_benchmarks_effort_dedup_and_alias_matching():
     )
     by_id = {m.id: m for m in merged}
     assert by_id["model-a"].aa_iq == 32.6
-    assert by_id["model-a"].aa_coding == 37.6
+    assert by_id["model-a"].aa_engineering == 37.6
     assert by_id["model-b"].aa_iq == 35.5
     assert by_id["model-c"].aa_iq == 33.7
     assert by_id["model-d"].aa_iq == 28.6
@@ -1203,7 +1203,7 @@ def test_fetch_aa_benchmarks_invalid_payloads_and_error_reporting():
 def test_save_snapshot_atomic_replace_keeps_old_on_failure(tmp_path, monkeypatch):
     import os
 
-    snap = Snapshot(schema_version=3, opencode_fetched_at="t", plan="go", models=[])
+    snap = Snapshot(schema_version=4, opencode_fetched_at="t", plan="go", models=[])
     path = tmp_path / "snap.json"
     save_snapshot(snap, path)
     before = path.read_text()
@@ -1236,7 +1236,7 @@ def test_load_snapshot_rejects_old_schema_and_incomplete_models(tmp_path):
 
     old = dict(payload, schema_version=1)
     path.write_text(json.dumps(old), encoding="utf-8")
-    with pytest.raises(ValueError, match="snapshot schema v1, expected v3; re-run fetch"):
+    with pytest.raises(ValueError, match="snapshot schema v1, expected v4; re-run fetch"):
         load_snapshot(path)
 
     model = dict(payload["models"][0])
@@ -1520,7 +1520,7 @@ def test_non_chat_models_are_excluded_from_tiers():
     models = parse_catalogue_http({"object": "list", "data": [chat, embedding]})
     for m in models:
         m.aa_iq = 60.0
-        m.aa_coding = 55.0
+        m.aa_engineering = 55.0
     apply_plan(models, "go")
 
     selection = select_tiers(models, SelectionCriteria())
@@ -1778,7 +1778,7 @@ def test_artificial_analysis_module_exports_and_lookup():
     assert ingest.lookup_aa_benchmark is artificial_analysis.lookup_aa_benchmark
 
     model = make_model("glm-5", name="GLM-5")
-    benchmarks = {"glm5": {"iq": 88.0, "coding": 82.0, "tps": 90.0}}
+    benchmarks = {"glm5": {"iq": 88.0, "engineering": 82.0, "tps": 90.0}}
     assert artificial_analysis.lookup_aa_benchmark(model, benchmarks) == benchmarks["glm5"]
     assert artificial_analysis.lookup_aa_benchmark(model, {"glm-5": benchmarks["glm5"]}) is None
     assert artificial_analysis.lookup_aa_benchmark(model, {}) is None
@@ -1797,7 +1797,7 @@ def test_aa_benchmark_cache_lifecycle(tmp_path):
         assert save_cached_aa_benchmarks({}) is None
         assert load_cached_aa_benchmarks_with_age(ttl_seconds=3600) is None
 
-        data = {"glm5": {"iq": 88.0, "coding": 82.0, "tps": 90.0}}
+        data = {"glm5": {"iq": 88.0, "engineering": 82.0, "tps": 90.0}}
         saved = save_cached_aa_benchmarks(data)
         assert saved == get_aa_cache_path()
         assert saved is not None and saved.exists()
@@ -1809,7 +1809,7 @@ def test_aa_benchmark_cache_lifecycle(tmp_path):
         # Age is computed from payload fetched_at even when mtime is brand new (CI restore).
         old_ts = datetime.fromtimestamp(time.time() - 7200, tz=UTC).isoformat(timespec="seconds")
         saved.write_text(
-            json.dumps({"schema_version": 1, "fetched_at": old_ts, "benchmarks": data}),
+            json.dumps({"schema_version": 2, "fetched_at": old_ts, "benchmarks": data}),
             encoding="utf-8",
         )
         assert load_cached_aa_benchmarks_with_age(ttl_seconds=3600) is None
@@ -1819,10 +1819,10 @@ def test_aa_benchmark_cache_lifecycle(tmp_path):
         assert loaded_age[1] >= 7199
 
         # A missing or unparseable fetched_at means no cache (never a file-mtime guess).
-        saved.write_text(json.dumps({"schema_version": 1, "benchmarks": data}), encoding="utf-8")
+        saved.write_text(json.dumps({"schema_version": 2, "benchmarks": data}), encoding="utf-8")
         assert load_cached_aa_benchmarks_with_age(ttl_seconds=3600) is None
         saved.write_text(
-            json.dumps({"schema_version": 1, "fetched_at": "bad-ts", "benchmarks": data}),
+            json.dumps({"schema_version": 2, "fetched_at": "bad-ts", "benchmarks": data}),
             encoding="utf-8",
         )
         assert load_cached_aa_benchmarks_with_age(ttl_seconds=math.inf) is None
@@ -2009,7 +2009,7 @@ def test_fetch_and_build_snapshot_uses_and_populates_aa_cache(tmp_path):
     )
 
     model = make_model("snap-m", name="Snap Model", output=2.0, plan_allowances={"go": 50.0})
-    aa_data = {"snapmodel": {"iq": 70.0, "coding": 65.0, "tps": 80.0}}
+    aa_data = {"snapmodel": {"iq": 70.0, "engineering": 65.0, "tps": 80.0}}
 
     def fake_live(api_key, client=None, errors=None, stats=None):
         if stats is not None:
@@ -2109,7 +2109,7 @@ def test_failed_aa_fetch_serves_cache_of_any_age(tmp_path, capsys):
     from opencode_go_model_optimizer.ingest.artificial_analysis import save_cached_aa_benchmarks
 
     model = make_model("snap-m", name="Snap Model", output=2.0, plan_allowances={"go": 50.0})
-    aa_data = {"snapmodel": {"iq": 70.0, "coding": 65.0, "tps": 80.0}}
+    aa_data = {"snapmodel": {"iq": 70.0, "engineering": 65.0, "tps": 80.0}}
     stale_at = format_timestamp(datetime.now(UTC) - timedelta(days=9))
     save_cached_aa_benchmarks(aa_data, fetched_at=stale_at)
 
@@ -2172,7 +2172,7 @@ def test_keyless_run_uses_any_age_aa_cache(tmp_path, capsys):
     from opencode_go_model_optimizer.ingest.artificial_analysis import save_cached_aa_benchmarks
 
     model = make_model("snap-m", name="Snap Model", output=2.0, plan_allowances={"go": 50.0})
-    aa_data = {"snapmodel": {"iq": 70.0, "coding": 65.0, "tps": 80.0}}
+    aa_data = {"snapmodel": {"iq": 70.0, "engineering": 65.0, "tps": 80.0}}
     stale_at = format_timestamp(datetime.now(UTC) - timedelta(days=9))
     save_cached_aa_benchmarks(aa_data, fetched_at=stale_at)
 
@@ -2218,8 +2218,8 @@ def test_fetch_and_build_snapshot_infinite_aa_ttl_any_age_then_live(tmp_path):
         save_cached_aa_benchmarks,
     )
 
-    cached_data = {"cachemodel": {"iq": 70.0, "coding": 65.0, "tps": 80.0}}
-    live_data = {"cachemodel": {"iq": 80.0, "coding": 75.0, "tps": 90.0}}
+    cached_data = {"cachemodel": {"iq": 70.0, "engineering": 65.0, "tps": 80.0}}
+    live_data = {"cachemodel": {"iq": 80.0, "engineering": 75.0, "tps": 90.0}}
 
     def fail_if_requested(request: httpx.Request) -> httpx.Response:
         pytest.fail(f"unexpected HTTP request: {request.url}")
@@ -2249,7 +2249,7 @@ def test_fetch_and_build_snapshot_infinite_aa_ttl_any_age_then_live(tmp_path):
             timespec="seconds"
         )
         cache_path.write_text(
-            json.dumps({"schema_version": 1, "fetched_at": old_ts, "benchmarks": cached_data}),
+            json.dumps({"schema_version": 2, "fetched_at": old_ts, "benchmarks": cached_data}),
             encoding="utf-8",
         )
 

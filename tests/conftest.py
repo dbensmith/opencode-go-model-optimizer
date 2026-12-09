@@ -27,16 +27,16 @@ TEST_CONSOLE_PROFILES = RequestProfiles(
 SYNTHETIC_AA_BENCHMARKS = {
     norm_name(name): benchmarks
     for name, benchmarks in {
-        "Alpha Max": {"iq": 100.0, "coding": 95.0},
-        "Theta Pro": {"iq": 55.0, "coding": 50.0},
-        "Zeta Pro": {"iq": 60.0, "coding": 55.0},
-        "Beta Flash 1101": {"iq": 40.0, "coding": 35.0},
-        "Beta Pro": {"iq": 80.0, "coding": 75.0},
-        "Gamma-Flash": {"iq": 30.0, "coding": 25.0},
-        "Gamma Prime": {"iq": 45.0, "coding": 40.0},
-        "Eta Flash": {"iq": 25.0, "coding": 20.0},
-        "Lambda Contributor": {"iq": 35.0, "coding": 30.0},
-        "Omega Preview": {"iq": 20.0, "coding": 15.0},
+        "Alpha Max": {"iq": 100.0, "engineering": 95.0},
+        "Theta Pro": {"iq": 55.0, "engineering": 50.0},
+        "Zeta Pro": {"iq": 60.0, "engineering": 55.0},
+        "Beta Flash 1101": {"iq": 40.0, "engineering": 35.0},
+        "Beta Pro": {"iq": 80.0, "engineering": 75.0},
+        "Gamma-Flash": {"iq": 30.0, "engineering": 25.0},
+        "Gamma Prime": {"iq": 45.0, "engineering": 40.0},
+        "Eta Flash": {"iq": 25.0, "engineering": 20.0},
+        "Lambda Contributor": {"iq": 35.0, "engineering": 30.0},
+        "Omega Preview": {"iq": 20.0, "engineering": 15.0},
     }.items()
 }
 

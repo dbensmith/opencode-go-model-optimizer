@@ -77,7 +77,7 @@ def _short_id(m: dict[str, Any]) -> str:
 
 def _has_benchmarks(m: dict[str, Any]) -> bool:
     """Return whether a serialized model or explanation has AA benchmark data."""
-    return m.get("aa_iq") is not None or m.get("aa_coding") is not None
+    return m.get("aa_iq") is not None or m.get("aa_engineering") is not None
 
 
 def _tier_pick_id(tier: str, explanations: dict[str, Any], tiers: dict[str, Any]) -> str:
@@ -107,7 +107,7 @@ def _select_json_table_data(
     tiers = payload.get("tiers") or {}
     headers = ["Tier", "Model ID", "Allowance", "Output Cost", "Context"]
     if include_aa:
-        headers.extend(["AA IQ", "AA Coding", "Speed (tok/s)", "BPE", "Pareto"])
+        headers.extend(["AA IQ", "AA Engineering", "Speed (tok/s)", "BPE", "Pareto"])
     headers.extend(["Burn %", "Turn Cost", "Price x"])
 
     saw_aa = False
@@ -115,7 +115,7 @@ def _select_json_table_data(
     for tier in _ordered_tiers(explanations, tiers):
         ex = explanations.get(tier) or {}
         model_id = _tier_pick_id(tier, explanations, tiers)
-        if any(ex.get(k) is not None for k in ("aa_iq", "aa_coding", "speed_tps")):
+        if any(ex.get(k) is not None for k in ("aa_iq", "aa_engineering", "speed_tps")):
             saw_aa = True
         turn_cost = ex.get("turn_cost_usd")
         row = [
@@ -129,7 +129,7 @@ def _select_json_table_data(
             row.extend(
                 [
                     format_float(ex.get("aa_iq"), 1),
-                    format_float(ex.get("aa_coding"), 1),
+                    format_float(ex.get("aa_engineering"), 1),
                     format_float(ex.get("speed_tps"), 1),
                     format_float(ex.get("bpe"), 3),
                     format_pareto(ex.get("is_pareto")),
@@ -227,7 +227,7 @@ def _ranked_catalog_cells(m: dict[str, Any]) -> list[str]:
     tier = m.get("tier", "-")
     bpe_s = format_float(m.get("bpe"), 3)
     iq_s = format_float(m.get("aa_iq"), 1)
-    eng_s = format_float(m.get("aa_coding"), 1)
+    eng_s = format_float(m.get("aa_engineering"), 1)
     burn_s = format_burn(_model_burn_pct(m))
     allowance_s = format_allowance_value(m.get("monthly_allowance"))
 
@@ -295,7 +295,7 @@ def _catalog_composition_pie_lines(rank_models: list[dict[str, Any]]) -> list[st
     for m in rank_models:
         is_pareto = bool(m.get("is_pareto"))
         is_zero = bool(m.get("is_zero_cost"))
-        has_bm = m.get("aa_iq") is not None or m.get("aa_coding") is not None
+        has_bm = m.get("aa_iq") is not None or m.get("aa_engineering") is not None
 
         if is_pareto:
             pareto_count += 1
