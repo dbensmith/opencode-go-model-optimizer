@@ -456,7 +456,7 @@ def test_compute_burn_pct_without_estimate_is_inf():
 
 def test_effective_quality():
     # Both IQ and coding index present: general uses intelligence only
-    m_both = make_model("m1", aa_iq=80.0, aa_coding=90.0)
+    m_both = make_model("m1", aa_iq=80.0, aa_engineering=90.0)
     assert effective_quality(m_both) == 80.0
     # Engineering profile uses the engineering index
     assert effective_quality(m_both, profile="engineering") == 90.0
@@ -469,7 +469,7 @@ def test_effective_quality():
     assert effective_quality(m_iq, profile="engineering") == 75.0
 
     # Only coding present: general falls back to engineering
-    m_coding = make_model("m3", aa_coding=85.0)
+    m_coding = make_model("m3", aa_engineering=85.0)
     assert effective_quality(m_coding) == 85.0
     assert effective_quality(m_coding, profile="engineering") == 85.0
 
@@ -519,7 +519,9 @@ def test_evaluate_pareto_edge_cases():
     mA.is_zero_cost = False
     mB = make_model("mB", aa_iq=50.0, monthly_allowance=50.0, input=1.0, output=2.0)
     mC = make_model("mC", aa_iq=0.0, monthly_allowance=50.0, input=1.0, output=2.0)
-    m_coding = make_model("m_coding", aa_coding=70.0, monthly_allowance=50.0, input=1.0, output=2.0)
+    m_coding = make_model(
+        "m_coding", aa_engineering=70.0, monthly_allowance=50.0, input=1.0, output=2.0
+    )
     models = [mA, mB, mC, m_coding]
     rA, _, rC, r_coding = evaluate_pareto(models)
     assert rA.composite_burn_pct == float("inf")
@@ -687,7 +689,7 @@ def test_rank_catalog_annotates_tiers_and_skips():
 
 
 def test_rank_json_includes_effective_quality():
-    model = make_model("benchmarked", aa_iq=80.0, aa_coding=90.0, output=1.0)
+    model = make_model("benchmarked", aa_iq=80.0, aa_engineering=90.0, output=1.0)
     criteria = SelectionCriteria(profile="engineering", weights=(0.2, 0.8))
     (item,) = json.loads(format_rank_json(rank_catalog([model], criteria)))["models"]
 
@@ -759,7 +761,7 @@ def test_workload_profiles():
         output=4.0,
         cache_read=0.2,
         aa_iq=50.0,
-        aa_coding=40.0,
+        aa_engineering=40.0,
         speed_tps=120.0,
         request_estimates={"go": RequestEstimate(per_5h=600, per_week=1500, per_month=3000)},
     )
@@ -781,21 +783,21 @@ def test_workload_profiles():
     assert abs(q_fast - expected_fast) < 1e-6
 
     # Fast profile capped at 2.0x TPS
-    m_hyper = make_model("hyper", aa_iq=50.0, aa_coding=40.0, speed_tps=300.0)
+    m_hyper = make_model("hyper", aa_iq=50.0, aa_engineering=40.0, speed_tps=300.0)
     q_hyper = effective_quality(m_hyper, profile="fast")
     assert abs(q_hyper - (50.0 * (0.85 + 0.15 * 2.0))) < 1e-6
 
     # Fast profile without TPS or zero TPS
-    m_no_tps = make_model("no-tps", aa_iq=50.0, aa_coding=40.0)
+    m_no_tps = make_model("no-tps", aa_iq=50.0, aa_engineering=40.0)
     assert effective_quality(m_no_tps, profile="fast") == 50.0
-    m_zero_tps = make_model("zero-tps", aa_iq=50.0, aa_coding=40.0, speed_tps=0.0)
+    m_zero_tps = make_model("zero-tps", aa_iq=50.0, aa_engineering=40.0, speed_tps=0.0)
     assert effective_quality(m_zero_tps, profile="fast") == 50.0
 
     # Evaluate pareto and allocate tiers with profiles
     models = _get_fixture_models()
     for idx, mod in enumerate(models):
         mod.aa_iq = 50.0 - idx
-        mod.aa_coding = 45.0 - idx
+        mod.aa_engineering = 45.0 - idx
 
     evaluated_eng = evaluate_pareto(models, profile="engineering")
     assert all(x.composite_burn_pct is not None for x in evaluated_eng)
@@ -942,7 +944,7 @@ def test_evaluate_pareto_clears_stale_metrics_and_respects_skips():
     m2_unbenchmarked = NormalizedModel(
         id="mod-2",
         aa_iq=None,
-        aa_coding=None,
+        aa_engineering=None,
         cost=TokenCost(output=5.0),
         monthly_allowance=100.0,
         bpe=0.88,
@@ -1319,7 +1321,7 @@ def test_quality_weights_override():
         output=2.0,
         cache_read=0.01,
         aa_iq=60.0,
-        aa_coding=40.0,
+        aa_engineering=40.0,
         speed_tps=100.0,
     )
 
@@ -1338,7 +1340,7 @@ def _burn_models() -> list[NormalizedModel]:
                 input=0.1,
                 output=0.1,
                 aa_iq=50.0,
-                aa_coding=50.0,
+                aa_engineering=50.0,
                 plan_allowances={"go": 100.0},
                 request_estimates={
                     "go": RequestEstimate(per_5h=40000, per_week=100000, per_month=200000)
@@ -1349,7 +1351,7 @@ def _burn_models() -> list[NormalizedModel]:
                 input=1.0,
                 output=1.0,
                 aa_iq=60.0,
-                aa_coding=60.0,
+                aa_engineering=60.0,
                 plan_allowances={"go": 10.0},
                 request_estimates={"go": RequestEstimate(per_5h=100, per_week=250, per_month=500)},
             ),
@@ -1588,7 +1590,7 @@ def test_ineligible_paid_aa_is_a_hard_failure(allocator, scenario):
 
 
 def test_coding_only_paid_benchmark_satisfies_aa_requirement():
-    model = make_model("coding-only", aa_coding=85.0, monthly_allowance=15.0, output=1.0)
+    model = make_model("coding-only", aa_engineering=85.0, monthly_allowance=15.0, output=1.0)
 
     selection = select_tiers([model], SelectionCriteria())
     ranked = rank_catalog([model], SelectionCriteria())

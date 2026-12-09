@@ -149,7 +149,7 @@ plan. Keyed by tier. Each entry includes:
 | `output_cost_per_1m` | Output price in USD per 1M tokens |
 | `turn_cost_usd` | Estimated cost of one console-profile request (allowance / estimated requests), or `null` without an estimate |
 | `quota_burn_pct` | Percentage of the monthly allowance per 1,000 turns |
-| `aa_iq`, `aa_coding`, `speed_tps` | Artificial Analysis metrics, when available |
+| `aa_iq`, `aa_engineering`, `speed_tps` | Artificial Analysis metrics, when available |
 | `bpe` | Bidirectional Pareto Efficiency; `1.000` for frontier models |
 | `is_pareto` | Whether the model is on the frontier |
 | `context` | Context window |

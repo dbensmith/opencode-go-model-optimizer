@@ -53,7 +53,7 @@ def go_only_snapshot(tmp_path: Path) -> Path:
                 limit={"context": 128000, "output": 8192},
                 plan_allowances={"go": 15.0},
                 aa_iq=60.0,
-                aa_coding=55.0,
+                aa_engineering=55.0,
             )
         ],
     )
@@ -682,13 +682,13 @@ def test_cli_fetch(tmp_path):
         assert rc == 0
         assert out_snap.exists()
         data = json.loads(out_snap.read_text(encoding="utf-8"))
-        assert data["schema_version"] == 3
+        assert data["schema_version"] == 4
         assert len(data["models"]) == 14
 
 
 def test_load_or_fetch_snapshot_cache_and_plan_models(tmp_path):
     dummy_snap = Snapshot(
-        schema_version=3,
+        schema_version=4,
         opencode_fetched_at="2026-01-01T00:00:00Z",
         plan="go-plus",
         models=[make_model("m1")],
@@ -707,7 +707,7 @@ def test_load_or_fetch_snapshot_cache_and_plan_models(tmp_path):
 
     # Snapshot provided with plan_allowances for requested plan
     snap_multi = Snapshot(
-        schema_version=3,
+        schema_version=4,
         opencode_fetched_at="2026-01-01T00:00:00Z",
         plan="go",
         models=[make_model("m1", plan_allowances={"go-plus": 60.0})],
@@ -722,7 +722,7 @@ def test_load_or_fetch_snapshot_cache_and_plan_models(tmp_path):
 
     # Live fetch fails with a network error: the consumer cache (any age) is used
     stale_with_allowances = Snapshot(
-        schema_version=3,
+        schema_version=4,
         opencode_fetched_at="2026-01-01T00:00:00Z",
         plan="go",
         models=[make_model("cached1", plan_allowances={"go-plus": 100.0})],
@@ -1343,7 +1343,7 @@ def test_snapshot_source_tracking(tmp_path):
     assert _load_or_fetch_snapshot(str(snap_path)).source == "file"
 
     dummy = Snapshot(
-        schema_version=3,
+        schema_version=4,
         opencode_fetched_at="2026-01-01T00:00:00Z",
         plan="go",
         models=[make_model("m1")],
@@ -1397,7 +1397,7 @@ def test_select_json_snapshot_provenance(tmp_path, capsys):
 
 def test_select_strict_empty_tier(tmp_path, capsys):
     snap = Snapshot(
-        schema_version=3,
+        schema_version=4,
         opencode_fetched_at="2026-01-01T00:00:00Z",
         plan="go",
         models=[
@@ -1408,7 +1408,7 @@ def test_select_strict_empty_tier(tmp_path, capsys):
                 monthly_allowance=10.0,
                 plan_allowances={"go": 10.0},
                 aa_iq=60.0,
-                aa_coding=55.0,
+                aa_engineering=55.0,
             )
         ],
         metadata=SnapshotMetadata(),
@@ -1445,7 +1445,7 @@ def test_cli_missing_aa_benchmarks_fail_with_reason(tmp_path, capsys):
     snap = load_snapshot(create_temp_snapshot(tmp_path))
     for model in snap.models:
         model.aa_iq = None
-        model.aa_coding = None
+        model.aa_engineering = None
         model.aa_categories = {}
     snap.metadata.benchmark_source = "none"
     snap.metadata.benchmark_error = "Artificial Analysis returned HTTP 429"
@@ -1499,7 +1499,7 @@ def _snapshot_with_aa_error(tmp_path, message: str, *, transient: bool):
     snap = load_snapshot(create_temp_snapshot(tmp_path))
     for model in snap.models:
         model.aa_iq = None
-        model.aa_coding = None
+        model.aa_engineering = None
         model.aa_categories = {}
     snap.metadata.benchmark_source = "none"
     snap.metadata.benchmark_error = message
@@ -1537,7 +1537,7 @@ def test_cli_real_aa_error_exits_one(tmp_path, capsys):
     snap = load_snapshot(create_temp_snapshot(tmp_path))
     for model in snap.models:
         model.aa_iq = None
-        model.aa_coding = None
+        model.aa_engineering = None
         model.aa_categories = {}
     no_bench_path = tmp_path / "no_bench.json"
     save_snapshot(snap, no_bench_path)
@@ -1644,7 +1644,7 @@ def test_cli_prints_aa_telemetry_to_stderr(tmp_path, monkeypatch, capsys):
     for m in snap_live.models:
         if not m.is_zero_cost:
             m.aa_iq = 70.0
-            m.aa_coding = 65.0
+            m.aa_engineering = 65.0
             m.speed_tps = 90.0
     snap_live.metadata.benchmark_source = "aa_live"
     snap_live.metadata.benchmark_stats = {

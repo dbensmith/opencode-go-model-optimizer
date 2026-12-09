@@ -25,6 +25,8 @@ AA_MODELS_URL = "https://artificialanalysis.ai/api/v2/language/models/free"
 AA_MAX_PAGES = 20
 DEFAULT_AA_CACHE_TTL = 86400
 AA_CACHE_FILENAME = "aa-benchmarks.json"
+# Bump when benchmark entry shapes change (v2: "coding" key renamed to "engineering").
+AA_CACHE_SCHEMA_VERSION = 2
 AA_RATELIMIT_FILENAME = "aa-ratelimit.json"
 
 
@@ -82,7 +84,7 @@ def _aa_speed_tps(item: dict[str, Any]) -> float | None:
     )
 
 
-def _aa_coding_score(evals: dict[str, Any]) -> float | None:
+def _aa_engineering_score(evals: dict[str, Any]) -> float | None:
     """Coding/engineering score: the ``artificial_analysis_engineering_index`` Capability Index."""
     return finite_float(evals.get("artificial_analysis_engineering_index"))
 
@@ -144,11 +146,11 @@ def _aa_index_keys(slug: str, name: str, creator: str) -> list[str]:
 
 def _aa_entry_rank(entry: dict[str, Any], is_canonical: bool) -> tuple[int, float, float]:
     iq = entry.get("iq")
-    coding = entry.get("coding")
+    engineering = entry.get("engineering")
     return (
         1 if is_canonical else 0,
         float(iq) if iq is not None else -1.0,
-        float(coding) if coding is not None else -1.0,
+        float(engineering) if engineering is not None else -1.0,
     )
 
 
@@ -232,7 +234,7 @@ def load_cached_aa_benchmarks_with_age(ttl_seconds: float = 0) -> CachedBenchmar
     payload = read_json_object(get_aa_cache_path())
     if (
         payload is None
-        or payload.get("schema_version") != 1
+        or payload.get("schema_version") != AA_CACHE_SCHEMA_VERSION
         or not isinstance(payload.get("benchmarks"), dict)
         or not payload["benchmarks"]
     ):
@@ -253,7 +255,7 @@ def save_cached_aa_benchmarks(
     if not benchmarks:
         return None
     payload = {
-        "schema_version": 1,
+        "schema_version": AA_CACHE_SCHEMA_VERSION,
         "fetched_at": fetched_at or format_timestamp(datetime.now(UTC)),
         "benchmarks": benchmarks,
     }
@@ -461,7 +463,7 @@ def fetch_aa_benchmarks(
                     creator = _aa_creator_name(item)
                     entry = {
                         "iq": finite_float(evals.get("artificial_analysis_intelligence_index")),
-                        "coding": _aa_coding_score(evals),
+                        "engineering": _aa_engineering_score(evals),
                         "tps": _aa_speed_tps(item),
                         "categories": {
                             short: value

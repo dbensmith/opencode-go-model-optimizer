@@ -232,7 +232,7 @@ def _render_catalog_ranking_svg(rank_models: list[dict[str, Any]]) -> str:
         )
 
         iq = finite_float(m.get("aa_iq")) or 0.0
-        coding = finite_float(m.get("aa_coding")) or 0.0
+        coding = finite_float(m.get("aa_engineering")) or 0.0
         burn = _model_burn_pct(m) or 0.0
         for val, y_pos, fill, label in (
             (iq, y_base + 6, "var(--c-blue)", f"{iq:.1f}"),

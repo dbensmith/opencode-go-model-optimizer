@@ -93,10 +93,10 @@ need to poll more often.
 
 ## Attribute Artificial Analysis
 
-When you display `aa_iq`, `aa_coding` or `speed_tps`, include:
+When you display `aa_iq`, `aa_engineering` or `speed_tps`, include:
 "Source: Artificial Analysis (artificialanalysis.ai)."
 
-`aa_coding` is the Artificial Analysis Engineering Index. When AA publishes multiple
+`aa_engineering` is the Artificial Analysis Engineering Index. When AA publishes multiple
 reasoning-effort rows for the same model family, the optimizer matches the canonical flagship
 entry rather than letting a lower-effort variant overwrite it.
 

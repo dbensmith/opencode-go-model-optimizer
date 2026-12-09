@@ -1,5 +1,5 @@
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "opencode_fetched_at": "2026-12-09T12:24:59Z",
   "intelligence_fetched_at": "2026-12-09T12:24:59Z",
   "plan": "go",
@@ -102,7 +102,7 @@
         }
       },
       "aa_iq": 32.0,
-      "aa_coding": 37.0,
+      "aa_engineering": 37.0,
       "aa_categories": {
         "finance_and_accounting": 42.0,
         "strategy_and_ops": 49.0,
@@ -218,7 +218,7 @@
         }
       },
       "aa_iq": 23.0,
-      "aa_coding": 30.0,
+      "aa_engineering": 30.0,
       "aa_categories": {
         "finance_and_accounting": 30.0,
         "strategy_and_ops": 41.0,
@@ -288,7 +288,7 @@
         }
       },
       "aa_iq": 32.0,
-      "aa_coding": 38.0,
+      "aa_engineering": 38.0,
       "aa_categories": {
         "finance_and_accounting": 42.0,
         "strategy_and_ops": 47.0,
@@ -359,7 +359,7 @@
         }
       },
       "aa_iq": 35.0,
-      "aa_coding": 42.0,
+      "aa_engineering": 42.0,
       "aa_categories": {
         "finance_and_accounting": 52.0,
         "strategy_and_ops": 55.0,
@@ -430,7 +430,7 @@
         }
       },
       "aa_iq": null,
-      "aa_coding": null,
+      "aa_engineering": null,
       "aa_categories": {},
       "speed_tps": 262.0,
       "is_preview": false,
@@ -495,7 +495,7 @@
         }
       },
       "aa_iq": 37.0,
-      "aa_coding": 44.0,
+      "aa_engineering": 44.0,
       "aa_categories": {
         "finance_and_accounting": 49.0,
         "strategy_and_ops": 50.0,
@@ -566,7 +566,7 @@
         }
       },
       "aa_iq": 28.0,
-      "aa_coding": 34.0,
+      "aa_engineering": 34.0,
       "aa_categories": {
         "finance_and_accounting": 39.0,
         "strategy_and_ops": 45.0,
@@ -637,7 +637,7 @@
         }
       },
       "aa_iq": 24.0,
-      "aa_coding": 29.0,
+      "aa_engineering": 29.0,
       "aa_categories": {
         "finance_and_accounting": 32.0,
         "strategy_and_ops": 41.0,
@@ -708,7 +708,7 @@
         }
       },
       "aa_iq": 28.0,
-      "aa_coding": 33.0,
+      "aa_engineering": 33.0,
       "aa_categories": {
         "finance_and_accounting": 34.0,
         "strategy_and_ops": 43.0,
@@ -779,7 +779,7 @@
         }
       },
       "aa_iq": 37.0,
-      "aa_coding": 43.0,
+      "aa_engineering": 43.0,
       "aa_categories": {
         "finance_and_accounting": 44.0,
         "strategy_and_ops": 39.0,
@@ -850,7 +850,7 @@
         }
       },
       "aa_iq": null,
-      "aa_coding": null,
+      "aa_engineering": null,
       "aa_categories": {},
       "speed_tps": 41.0,
       "is_preview": false,
@@ -915,7 +915,7 @@
         }
       },
       "aa_iq": 27.0,
-      "aa_coding": 31.0,
+      "aa_engineering": 31.0,
       "aa_categories": {
         "finance_and_accounting": 37.0,
         "strategy_and_ops": 46.0,
@@ -986,7 +986,7 @@
         }
       },
       "aa_iq": 30.0,
-      "aa_coding": 34.0,
+      "aa_engineering": 34.0,
       "aa_categories": {
         "finance_and_accounting": 39.0,
         "strategy_and_ops": 47.0,
@@ -1057,7 +1057,7 @@
         }
       },
       "aa_iq": 19.0,
-      "aa_coding": 26.0,
+      "aa_engineering": 26.0,
       "aa_categories": {
         "finance_and_accounting": 25.0,
         "strategy_and_ops": 28.0,
@@ -1128,7 +1128,7 @@
         }
       },
       "aa_iq": 29.0,
-      "aa_coding": 34.0,
+      "aa_engineering": 34.0,
       "aa_categories": {
         "finance_and_accounting": 39.0,
         "strategy_and_ops": 51.0,
@@ -1199,7 +1199,7 @@
         }
       },
       "aa_iq": 34.0,
-      "aa_coding": 39.0,
+      "aa_engineering": 39.0,
       "aa_categories": {
         "finance_and_accounting": 45.0,
         "strategy_and_ops": 47.0,
@@ -1270,7 +1270,7 @@
         }
       },
       "aa_iq": 28.0,
-      "aa_coding": 33.0,
+      "aa_engineering": 33.0,
       "aa_categories": {
         "finance_and_accounting": 39.0,
         "strategy_and_ops": 44.0,
@@ -1341,7 +1341,7 @@
         }
       },
       "aa_iq": null,
-      "aa_coding": null,
+      "aa_engineering": null,
       "aa_categories": {},
       "speed_tps": 56.0,
       "is_preview": false,
@@ -1406,7 +1406,7 @@
         }
       },
       "aa_iq": 47.0,
-      "aa_coding": 51.0,
+      "aa_engineering": 51.0,
       "aa_categories": {
         "finance_and_accounting": 53.0,
         "strategy_and_ops": 58.0,
@@ -1473,7 +1473,7 @@
         }
       },
       "aa_iq": null,
-      "aa_coding": null,
+      "aa_engineering": null,
       "aa_categories": {},
       "speed_tps": null,
       "is_preview": false,
@@ -1538,7 +1538,7 @@
         }
       },
       "aa_iq": 51.0,
-      "aa_coding": 57.0,
+      "aa_engineering": 57.0,
       "aa_categories": {
         "finance_and_accounting": 56.0,
         "strategy_and_ops": 57.0,
@@ -1609,7 +1609,7 @@
         }
       },
       "aa_iq": 35.0,
-      "aa_coding": 41.0,
+      "aa_engineering": 41.0,
       "aa_categories": {
         "finance_and_accounting": 38.0,
         "strategy_and_ops": 49.0,
@@ -1680,7 +1680,7 @@
         }
       },
       "aa_iq": 43.0,
-      "aa_coding": 50.0,
+      "aa_engineering": 50.0,
       "aa_categories": {
         "finance_and_accounting": 54.0,
         "strategy_and_ops": 57.0,
@@ -1751,7 +1751,7 @@
         }
       },
       "aa_iq": null,
-      "aa_coding": null,
+      "aa_engineering": null,
       "aa_categories": {},
       "speed_tps": null,
       "is_preview": false,
@@ -1816,7 +1816,7 @@
         }
       },
       "aa_iq": 40.0,
-      "aa_coding": 48.0,
+      "aa_engineering": 48.0,
       "aa_categories": {
         "finance_and_accounting": 52.0,
         "strategy_and_ops": 53.0,
@@ -1871,7 +1871,7 @@
       },
       "request_estimates": {},
       "aa_iq": null,
-      "aa_coding": null,
+      "aa_engineering": null,
       "aa_categories": {},
       "speed_tps": null,
       "is_preview": false,
@@ -1920,7 +1920,7 @@
       },
       "request_estimates": {},
       "aa_iq": null,
-      "aa_coding": null,
+      "aa_engineering": null,
       "aa_categories": {},
       "speed_tps": null,
       "is_preview": false,
@@ -1985,7 +1985,7 @@
         }
       },
       "aa_iq": 28.0,
-      "aa_coding": 33.0,
+      "aa_engineering": 33.0,
       "aa_categories": {
         "finance_and_accounting": 34.0,
         "strategy_and_ops": 43.0,
@@ -2040,7 +2040,7 @@
       },
       "request_estimates": {},
       "aa_iq": null,
-      "aa_coding": null,
+      "aa_engineering": null,
       "aa_categories": {},
       "speed_tps": null,
       "is_preview": false,
@@ -2089,7 +2089,7 @@
       },
       "request_estimates": {},
       "aa_iq": null,
-      "aa_coding": null,
+      "aa_engineering": null,
       "aa_categories": {},
       "speed_tps": null,
       "is_preview": false,
@@ -2138,7 +2138,7 @@
       },
       "request_estimates": {},
       "aa_iq": null,
-      "aa_coding": null,
+      "aa_engineering": null,
       "aa_categories": {},
       "speed_tps": null,
       "is_preview": false,
@@ -2203,7 +2203,7 @@
         }
       },
       "aa_iq": 24.0,
-      "aa_coding": 30.0,
+      "aa_engineering": 30.0,
       "aa_categories": {
         "finance_and_accounting": 30.0,
         "strategy_and_ops": 42.0,
@@ -2269,7 +2269,7 @@
         }
       },
       "aa_iq": 18.0,
-      "aa_coding": 25.0,
+      "aa_engineering": 25.0,
       "aa_categories": {
         "finance_and_accounting": 30.0,
         "strategy_and_ops": 34.0,
@@ -2340,7 +2340,7 @@
         }
       },
       "aa_iq": 42.0,
-      "aa_coding": 48.0,
+      "aa_engineering": 48.0,
       "aa_categories": {
         "finance_and_accounting": 51.0,
         "strategy_and_ops": 52.0,
@@ -2411,7 +2411,7 @@
         }
       },
       "aa_iq": 47.0,
-      "aa_coding": 51.0,
+      "aa_engineering": 51.0,
       "aa_categories": {
         "finance_and_accounting": 53.0,
         "strategy_and_ops": 55.0,
@@ -2478,7 +2478,7 @@
         }
       },
       "aa_iq": null,
-      "aa_coding": null,
+      "aa_engineering": null,
       "aa_categories": {},
       "speed_tps": null,
       "is_preview": false,
@@ -2539,7 +2539,7 @@
         }
       },
       "aa_iq": 41.0,
-      "aa_coding": 46.0,
+      "aa_engineering": 46.0,
       "aa_categories": {
         "finance_and_accounting": 47.0,
         "strategy_and_ops": 52.0,

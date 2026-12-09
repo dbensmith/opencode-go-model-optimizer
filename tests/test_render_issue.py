@@ -71,7 +71,7 @@ def _select_payload(*, benchmark_source: str = "aa_live") -> dict:
                 "turn_cost_usd": 0.01,
                 "quota_burn_pct": 47.17,
                 "aa_iq": 88.5,
-                "aa_coding": 91.2,
+                "aa_engineering": 91.2,
                 "speed_tps": 64.0,
                 "bpe": 1.425,
                 "is_pareto": True,
@@ -104,7 +104,7 @@ def _rank_models() -> list[dict]:
             "tier": "heavy",
             "bpe": 1.0,
             "aa_iq": 90.0,
-            "aa_coding": 95.0,
+            "aa_engineering": 95.0,
             "effective_quality": 88.5,
             "composite_burn_pct": 47.2,
             "monthly_allowance": 30.0,
@@ -119,7 +119,7 @@ def _rank_models() -> list[dict]:
             "tier": "balanced",
             "bpe": 0.5,
             "aa_iq": 60.0,
-            "aa_coding": 65.0,
+            "aa_engineering": 65.0,
             "effective_quality": 61.5,
             "composite_burn_pct": 20.0,
             "cost": {"output": 4.0},
@@ -132,7 +132,7 @@ def _rank_models() -> list[dict]:
             "name": "No AA",
             "tier": None,
             "aa_iq": None,
-            "aa_coding": None,
+            "aa_engineering": None,
             "composite_burn_pct": 1.0,
             "cost": {"output": 2.0},
             "limit": {"context": 64000},
@@ -383,8 +383,8 @@ def test_data_page_finds_models_only_in_snapshot(
         [],
         {
             "models": [
-                {"id": "solo", "name": "Solo", "aa_iq": None, "aa_coding": None},
-                {"id": "scored", "name": "Scored", "aa_iq": 70.0, "aa_coding": 60.0},
+                {"id": "solo", "name": "Solo", "aa_iq": None, "aa_engineering": None},
+                {"id": "scored", "name": "Scored", "aa_iq": 70.0, "aa_engineering": 60.0},
             ]
         },
     )
@@ -447,7 +447,7 @@ def test_render_analysis_markdown_and_cli(tmp_path: Path) -> None:
         tier="heavy",
         bpe=1.0,
         aa_iq=90.0,
-        aa_coding=95.0,
+        aa_engineering=95.0,
         effective_quality=88.5,
         composite_burn_pct=50.0,
         monthly_allowance=30.0,
@@ -520,7 +520,7 @@ def test_render_analysis_uses_stored_quality(tmp_path: Path) -> None:
         {
             "full_id": "opencode-go/model-a",
             "aa_iq": 80.0,
-            "aa_coding": 95.0,
+            "aa_engineering": 95.0,
             "effective_quality": 89.0,
             "composite_burn_pct": 50.0,
             "cost": {"output": 10.0},
@@ -531,7 +531,7 @@ def test_render_analysis_uses_stored_quality(tmp_path: Path) -> None:
         {
             "full_id": "opencode-go/model-dominated",
             "aa_iq": 60.0,
-            "aa_coding": 90.0,
+            "aa_engineering": 90.0,
             "effective_quality": 78.0,
             "composite_burn_pct": 70.0,
             "cost": {"output": 5.0},

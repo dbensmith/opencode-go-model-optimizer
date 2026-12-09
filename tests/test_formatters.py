@@ -485,7 +485,7 @@ def test_explain_tiers_and_table():
         cache_read=0.1,
         context=200000,
         aa_iq=55.0,
-        aa_coding=60.0,
+        aa_engineering=60.0,
         speed_tps=80.0,
         bpe=0.85,
         is_pareto=True,
@@ -509,7 +509,7 @@ def test_explain_tiers_and_table():
     assert expl["heavy"]["turn_cost_usd"] is None  # no published estimate on the fixture model
     assert expl["heavy"]["quota_burn_pct"] == 4.2
     assert expl["heavy"]["aa_iq"] == 55.0
-    assert expl["heavy"]["aa_coding"] == 60.0
+    assert expl["heavy"]["aa_engineering"] == 60.0
     assert expl["heavy"]["speed_tps"] == 80.0
     assert expl["heavy"]["bpe"] == 0.85
     assert expl["heavy"]["is_pareto"] is True

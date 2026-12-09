@@ -108,7 +108,7 @@ These options apply to `select` and `rank`. `diff` also accepts `--profile`.
 | Option | Default | Description |
 | --- | --- | --- |
 | `--profile {general,engineering,fast}` | `general` | Workload profile (AA category scoring) |
-| `--weights <iq,coding>` | category rating | Override the category rating with an Intelligence/Engineering blend |
+| `--weights <iq,engineering>` | category rating | Override the category rating with an Intelligence/Engineering blend |
 | `--price-basis {now,blended,worst,list}` | `blended` | Apply conditional price multipliers as of `--at`; `blended` is the 7-day time-weighted average, `worst` the 7-day maximum, `list` ignores multipliers |
 | `--at <ISO8601>` | now | Reference time for `--price-basis` |
 | `--max-burn <pct>` | none | Maximum monthly quota burn per 1,000 turns |

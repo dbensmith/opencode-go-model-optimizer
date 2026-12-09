@@ -123,8 +123,8 @@ def merge_catalogue_metadata(
         if bench:
             if m.aa_iq is None:
                 m.aa_iq = bench.get("iq")
-            if m.aa_coding is None:
-                m.aa_coding = bench.get("coding")
+            if m.aa_engineering is None:
+                m.aa_engineering = bench.get("engineering")
             if m.speed_tps is None:
                 m.speed_tps = bench.get("tps")
             if not m.aa_categories:

@@ -170,7 +170,7 @@ def explain_tiers(
                 "turn_cost_usd": round(turn_cost, 6) if turn_cost is not None else None,
                 "quota_burn_pct": round(quota_burn, 2) if quota_burn is not None else 0.0,
                 "aa_iq": m.aa_iq,
-                "aa_coding": m.aa_coding,
+                "aa_engineering": m.aa_engineering,
                 "speed_tps": m.speed_tps,
                 "bpe": round(m.bpe, 4) if m.bpe is not None else None,
                 "is_pareto": m.is_pareto,
