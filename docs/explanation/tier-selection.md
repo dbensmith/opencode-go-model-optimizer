@@ -164,7 +164,9 @@ ranked by:
 2. context window, largest first
 3. model ID
 
-`--prefer free=<model>` overrides the pick, subject to the same filters.
+`--prefer free=<model>` overrides the pick, subject to the same filters. If a paid tier already
+claimed the free pick, the free tier moves to the next eligible free model so the final picks
+stay distinct; an explicit `--prefer free=` is kept as given.
 
 ## Worked example
 

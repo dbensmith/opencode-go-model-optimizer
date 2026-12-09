@@ -227,6 +227,15 @@ def _evaluate(models: list[NormalizedModel], c: SelectionCriteria) -> list[Norma
     )
 
 
+def _diversify_free_tier(selected: dict[str, str], free_ranked: list[NormalizedModel]) -> None:
+    """Give the free tier the runner-up when a paid tier already claimed its pick."""
+    paid_picks = {selected[tier] for tier in PAID_TIERS if selected.get(tier)}
+    if selected.get("free") and selected["free"] in paid_picks:
+        runner_up = next((m for m in free_ranked if m.full_id not in paid_picks), None)
+        if runner_up is not None:
+            selected["free"] = runner_up.full_id
+
+
 def _allocate_tiers(
     models: list[NormalizedModel], c: SelectionCriteria, evaluated: list[NormalizedModel]
 ) -> tuple[dict[str, str], dict[str, list[NormalizedModel]], list[NormalizedModel]]:
@@ -235,6 +244,8 @@ def _allocate_tiers(
     tier_rankings = _rank_paid_tiers(evaluated, c)
     selected, used = _seed_selection(models, c.preferred_tiers, free_ranked, c.plan)
     _pick_paid_tiers(selected, used, tier_rankings)
+    if "free" not in c.preferred_tiers:
+        _diversify_free_tier(selected, free_ranked)
     for tier in STANDARD_TIERS:
         selected.setdefault(tier, "")
     return selected, tier_rankings, free_ranked

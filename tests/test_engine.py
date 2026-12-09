@@ -1023,6 +1023,21 @@ def test_light_quality_floor_rejects_weak_zero_burn_model():
     assert _tiers([weak_free])["light"] == "opencode-go/weak-free"
 
 
+def test_free_tier_promotes_runner_up_when_pick_wins_a_paid_tier():
+    # The newest free model is also the strongest, so it wins light; the runner-up takes free.
+    best_free = make_model("best-free", aa_iq=90.0, release_date="2026-12-09")
+    runner_free = make_model("runner-free", aa_iq=10.0, release_date="2026-12-01")
+    paid = make_model("paid-weak", aa_iq=5.0, output=1.0, monthly_allowance=100.0)
+
+    tiers = _tiers([best_free, runner_free, paid])
+
+    assert tiers["light"] == "opencode-go/best-free"
+    assert tiers["free"] == "opencode-go/runner-free"
+
+    # A single free model has no runner-up, so it keeps the free tier.
+    assert _tiers([best_free, paid])["free"] == "opencode-go/best-free"
+
+
 def test_pareto_light_tier_ignores_dominated_models():
     # Regression: a non-Pareto model must not win a tier just because the better Pareto
     # model was already claimed by a neighbouring tier. Tiers may share a model instead.
