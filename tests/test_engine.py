@@ -373,7 +373,7 @@ def test_allocate_tiers():
     assert set(tiers.keys()) == {"heavy", "balanced", "light", "free"}
     assert tiers["heavy"] == "opencode-go/alpha-max"
     assert tiers["balanced"] == "opencode-go/beta-pro"
-    assert tiers["light"] == "opencode-go/beta-flash"
+    assert tiers["light"] == "opencode-go/beta-pro"
     assert tiers["free"] == "opencode-go/epsilon-free"
 
 
@@ -483,21 +483,29 @@ def test_effective_quality():
 
 
 def test_evaluate_pareto_edge_cases():
-    # No benchmarked models: all preview, deprecated, zero-cost, or without aa_iq
+    # No benchmarked models: deprecated or without aa_iq
     unbenchmarked = [
-        make_model("m-preview", is_preview=True, aa_iq=80.0),
         make_model("m-paid", output=1.0, aa_iq=80.0, status="deprecated"),
-        make_model("m-zero", aa_iq=80.0),
         make_model("m-deprecated", status="deprecated", aa_iq=80.0),
         NormalizedModel(id="m-no-iq", aa_iq=None),
     ]
     res = evaluate_pareto(unbenchmarked)
     assert [m.id for m in res] == [m.id for m in unbenchmarked]
-    assert [m.effective_quality for m in res] == [80.0, 80.0, 80.0, 80.0, 0.0]
+    assert [m.effective_quality for m in res] == [80.0, 80.0, 0.0]
     assert all(m.bpe is None for m in res)
 
+    # Zero-cost models with AA data are benchmarked too: the higher quality wins at burn 0
+    free_models = [
+        make_model("m-preview", is_preview=True, aa_iq=80.0),
+        make_model("m-zero", aa_iq=70.0),
+    ]
+    r_preview, r_zero = evaluate_pareto(free_models)
+    assert r_preview.bpe is not None and r_zero.bpe is not None
+    assert r_preview.is_pareto is True
+    assert r_zero.is_pareto is False
+
     # Models with zero burn, extreme burn, and NaN guards
-    # mA has is_zero_cost manually set to False, so it is evaluated in benchmarked, but turn_cost is 0.0 -> burn is 0.0
+    # mA forces the priced path (is_zero_cost False) despite zero token prices, so burn is inf
     mA = NormalizedModel(
         id="mA",
         aa_iq=60.0,
@@ -557,9 +565,10 @@ def test_allocate_tiers_pareto_comprehensive():
     tiers_cutoffs = _tiers(catalog)
     assert tiers_cutoffs["heavy"] == "opencode-go/f-heavy"
     # f-bal is the best quality-per-burn among models at least 60% as capable as heavy;
-    # f-light is below that floor, so light stays f-light.
+    # f-light is below the light quality floor, so light shares f-bal, the lowest-burn
+    # model in the pool.
     assert tiers_cutoffs["balanced"] == "opencode-go/f-bal"
-    assert tiers_cutoffs["light"] == "opencode-go/f-light"
+    assert tiers_cutoffs["light"] == "opencode-go/f-bal"
     assert tiers_cutoffs["free"] == "opencode-go/free-1"
 
     # 3. Small benchmarked list: tiers are still populated (sharing when needed)
@@ -999,6 +1008,34 @@ def test_allocate_tiers_pareto_reuses_frontier_when_smaller_than_tiers():
     assert tiers["balanced"] == "opencode-go/m-heavy"
     assert tiers["light"] == "opencode-go/m-heavy"
     assert tiers["free"] == "opencode-go/m-free"
+
+
+def test_light_quality_floor_rejects_weak_zero_burn_model():
+    strong = make_model("strong-cheap", aa_iq=50.0, output=1.0, monthly_allowance=100.0)
+    weak_free = make_model("weak-free", aa_iq=10.0)
+
+    tiers = _tiers([strong, weak_free])
+    assert tiers["free"] == "opencode-go/weak-free"
+    # Without the floor, zero burn would make weak-free the light pick.
+    assert tiers["light"] == "opencode-go/strong-cheap"
+
+    # The band is a floor, not a hard filter: with nothing else, the weak model still fills it.
+    assert _tiers([weak_free])["light"] == "opencode-go/weak-free"
+
+
+def test_free_tier_promotes_runner_up_when_pick_wins_a_paid_tier():
+    # The newest free model is also the strongest, so it wins light; the runner-up takes free.
+    best_free = make_model("best-free", aa_iq=90.0, release_date="2026-12-09")
+    runner_free = make_model("runner-free", aa_iq=10.0, release_date="2026-12-01")
+    paid = make_model("paid-weak", aa_iq=5.0, output=1.0, monthly_allowance=100.0)
+
+    tiers = _tiers([best_free, runner_free, paid])
+
+    assert tiers["light"] == "opencode-go/best-free"
+    assert tiers["free"] == "opencode-go/runner-free"
+
+    # A single free model has no runner-up, so it keeps the free tier.
+    assert _tiers([best_free, paid])["free"] == "opencode-go/best-free"
 
 
 def test_pareto_light_tier_ignores_dominated_models():
@@ -1478,16 +1515,24 @@ def test_tier_ranking_and_catalog_tie_breaking():
 
 
 @pytest.mark.parametrize("allocator", [select_tiers, rank_catalog], ids=["select", "rank"])
-def test_missing_paid_aa_is_a_hard_failure(allocator):
+def test_missing_aa_is_a_hard_failure(allocator):
     models = [
         make_model("unbenchmarked-paid", monthly_allowance=50.0, output=1.0),
-        make_model("free-with-aa", aa_iq=99.0),
+        make_model("unbenchmarked-free"),
     ]
 
-    with pytest.raises(
-        BenchmarksUnavailableError, match="no eligible paid models have benchmark data"
-    ):
+    with pytest.raises(BenchmarksUnavailableError, match="no eligible models have benchmark data"):
         allocator(models, SelectionCriteria(top_n=2))
+
+
+def test_free_model_with_aa_can_win_a_paid_tier():
+    free = make_model("free-quality", aa_iq=90.0)
+    paid = make_model("paid-mid", aa_iq=40.0, output=1.0, monthly_allowance=50.0)
+
+    selection = select_tiers([free, paid], SelectionCriteria())
+
+    assert selection.primary["free"] == "opencode-go/free-quality"
+    assert selection.primary["heavy"] == "opencode-go/free-quality"
 
 
 @pytest.mark.parametrize("allocator", [select_tiers, rank_catalog], ids=["select", "rank"])
@@ -1514,7 +1559,7 @@ def test_ineligible_paid_aa_is_a_hard_failure(allocator, scenario):
     else:
         overrides["model_type"] = "embedding"
 
-    with pytest.raises(BenchmarksUnavailableError, match="no eligible paid models"):
+    with pytest.raises(BenchmarksUnavailableError, match="no eligible models"):
         allocator([make_model("benchmarked", **overrides)], criteria)
 
 

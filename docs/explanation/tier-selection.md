@@ -4,7 +4,8 @@ The optimizer answers one question: given published OpenCode Go prices, allowanc
 flags and Artificial Analysis benchmarks, which models give the most capability for the least
 quota burn?
 
-Paid tiers use Pareto analysis only. The free tier uses a separate release-recency heuristic.
+Paid tiers use Pareto analysis only. The free tier pick uses a separate release-recency
+heuristic, while free models with AA data also compete for the paid tiers.
 
 ## Pipeline
 
@@ -109,7 +110,7 @@ multiplier in the next 7 days.
 
 ## 5. Keep the Pareto frontier
 
-The optimizer compares quality and burn for every benchmarked paid model:
+The optimizer compares quality and burn for every benchmarked model, paid or free:
 
 - Model A **dominates** model B when A has at least as much quality and no more burn, with at
   least one strict improvement.
@@ -119,8 +120,8 @@ The optimizer compares quality and burn for every benchmarked paid model:
   efficiency against models with no more burn. It is a compact frontier score, not the tier
   selection metric.
 
-Paid tiers only consider models with Artificial Analysis data. If none remain, the command
-fails instead of using a different ranking method.
+Every tier considers models with Artificial Analysis data, paid or free. If none remain, the
+command fails instead of using a different ranking method.
 
 ## 6. Pick the tier winners
 
@@ -130,10 +131,14 @@ Let `best` be the highest quality on the frontier. The tier rankings are:
 | --- | --- |
 | `heavy` | Highest `quality / burn` among frontier models with quality at least 90% of `best` |
 | `balanced` | Highest `quality / burn` among frontier models with quality at least 60% of `best` |
-| `light` | Lowest burn on the frontier, then highest quality, BPE and speed |
+| `light` | Lowest burn among frontier models with quality at least 40% of `best`, then highest quality, BPE and speed |
 
 The quality bands are inclusive. If a band is empty, that tier's pool falls back to the full
 frontier.
+
+`light` has a quality floor as well as `heavy` and `balanced`: a zero-burn model is always the
+lowest-burn frontier member, so without it a much weaker free model would win `light` over a
+capable paid one.
 
 The allocator then fills `heavy`, `balanced` and `light` in that order, preferring a model not
 already claimed. A later tier moves to the next candidate in its ranking rather than duplicate
@@ -159,7 +164,9 @@ ranked by:
 2. context window, largest first
 3. model ID
 
-`--prefer free=<model>` overrides the pick, subject to the same filters.
+`--prefer free=<model>` overrides the pick, subject to the same filters. If a paid tier already
+claimed the free pick, the free tier moves to the next eligible free model so the final picks
+stay distinct; an explicit `--prefer free=` is kept as given.
 
 ## Worked example
 
@@ -179,8 +186,8 @@ Suppose the frontier has three hypothetical models:
   **Light: B.**
 - If C had not been eligible for balanced, light would take C.
 
-The free tier is chosen independently from zero-price models and is not part of the paid
-Pareto comparison.
+The free tier pick is chosen independently from zero-price models, but free models with AA data
+are part of the Pareto comparison and can win `heavy`, `balanced` or `light` too.
 
 ## Why there is no second ranking method
 

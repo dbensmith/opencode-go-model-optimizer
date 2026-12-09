@@ -163,14 +163,15 @@ def filter_benchmarked_models(
     models: Sequence[NormalizedModel],
     skip_models: AbstractSet[str] = frozenset(),
 ) -> list[NormalizedModel]:
-    """Return available, benchmarked, non-free models not in ``skip_models``."""
+    """Return available, benchmarked models not in ``skip_models``.
+
+    Zero-cost (free) models are included: their AA results are real quality data, and
+    with zero burn they can legitimately win any tier.
+    """
     return [
         m
         for m in models
-        if is_model_available(m)
-        and has_benchmark_data(m)
-        and not m.is_zero_cost
-        and not matches_any_id(m, skip_models)
+        if is_model_available(m) and has_benchmark_data(m) and not matches_any_id(m, skip_models)
     ]
 
 
@@ -198,7 +199,7 @@ def evaluate_pareto(
             m, profile=profile, token_mix=token_mix, basis=burn_basis
         )
 
-    # Models with benchmark intelligence (excluding contributor promos and skipped models)
+    # Models with benchmark intelligence (zero-cost models included), minus skips
     benchmarked = filter_benchmarked_models(models, skips)
     if not benchmarked:
         return models

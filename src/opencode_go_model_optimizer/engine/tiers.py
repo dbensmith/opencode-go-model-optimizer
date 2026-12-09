@@ -26,10 +26,11 @@ STANDARD_TIERS = ["heavy", "balanced", "light", "free"]
 PAID_TIERS = ("heavy", "balanced", "light")
 HEAVY_QUALITY_RATIO = 0.9
 BALANCED_QUALITY_RATIO = 0.6
+LIGHT_QUALITY_RATIO = 0.4
 
 
 class BenchmarksUnavailableError(ValueError):
-    """Pareto ranking has no eligible paid model with Artificial Analysis data.
+    """Pareto ranking has no eligible model with Artificial Analysis data.
 
     ``transient`` marks a rate limit/cooldown, 5xx, or network failure so the CLI can
     report it neutrally (exit 4) instead of treating it as a real failure (exit 1).
@@ -166,7 +167,7 @@ def _rank_paid_tiers(
     benchmarked = filter_benchmarked_models(evaluated, c.skip_models)
     if not benchmarked:
         raise BenchmarksUnavailableError(
-            "Pareto ranking requires Artificial Analysis benchmarks, but no eligible paid "
+            "Pareto ranking requires Artificial Analysis benchmarks, but no eligible "
             "models have benchmark data; AA data is missing or failed"
         )
 
@@ -203,10 +204,15 @@ def _rank_paid_tiers(
     balanced_pool = [
         m for m in frontier if quality(m) >= best_quality * BALANCED_QUALITY_RATIO
     ] or frontier
+    # A zero-burn model is always the lowest-burn frontier member, so light needs a
+    # quality floor or a much weaker free model would win it over a capable paid one.
+    light_pool = [
+        m for m in frontier if quality(m) >= best_quality * LIGHT_QUALITY_RATIO
+    ] or frontier
     return {
         "heavy": sorted(heavy_pool, key=lambda m: value_key(m, include_speed=True)),
         "balanced": sorted(balanced_pool, key=lambda m: value_key(m, include_speed=False)),
-        "light": sorted(frontier, key=light_key),
+        "light": sorted(light_pool, key=light_key),
     }
 
 
@@ -221,6 +227,15 @@ def _evaluate(models: list[NormalizedModel], c: SelectionCriteria) -> list[Norma
     )
 
 
+def _diversify_free_tier(selected: dict[str, str], free_ranked: list[NormalizedModel]) -> None:
+    """Give the free tier the runner-up when a paid tier already claimed its pick."""
+    paid_picks = {selected[tier] for tier in PAID_TIERS if selected.get(tier)}
+    if selected.get("free") and selected["free"] in paid_picks:
+        runner_up = next((m for m in free_ranked if m.full_id not in paid_picks), None)
+        if runner_up is not None:
+            selected["free"] = runner_up.full_id
+
+
 def _allocate_tiers(
     models: list[NormalizedModel], c: SelectionCriteria, evaluated: list[NormalizedModel]
 ) -> tuple[dict[str, str], dict[str, list[NormalizedModel]], list[NormalizedModel]]:
@@ -229,6 +244,8 @@ def _allocate_tiers(
     tier_rankings = _rank_paid_tiers(evaluated, c)
     selected, used = _seed_selection(models, c.preferred_tiers, free_ranked, c.plan)
     _pick_paid_tiers(selected, used, tier_rankings)
+    if "free" not in c.preferred_tiers:
+        _diversify_free_tier(selected, free_ranked)
     for tier in STANDARD_TIERS:
         selected.setdefault(tier, "")
     return selected, tier_rankings, free_ranked

@@ -172,11 +172,11 @@ def test_cli_select_json(tmp_path, capsys):
     assert data["plan"] == "go"
     assert data["tiers"]["heavy"] == "opencode-go/alpha-max"
     assert data["tiers"]["balanced"] == "opencode-go/beta-pro"
-    assert data["tiers"]["light"] == "opencode-go/beta-flash"
+    assert data["tiers"]["light"] == "opencode-go/beta-pro"
     assert data["tiers"]["free"] == "opencode-go/epsilon-free"
     assert data["names"]["heavy"] == "Alpha Max"
     assert data["names"]["balanced"] == "Beta Pro"
-    assert data["names"]["light"] == "Beta Flash 1101"
+    assert data["names"]["light"] == "Beta Pro"
     assert data["names"]["free"] == "Epsilon Free"
     assert "excluded" not in data
 
@@ -386,7 +386,7 @@ def test_cli_select_compact(tmp_path, capsys):
     lines = captured.out.strip().splitlines()
     assert "heavy opencode-go/alpha-max Alpha Max" in lines
     assert "balanced opencode-go/beta-pro Beta Pro" in lines
-    assert "light opencode-go/beta-flash Beta Flash 1101" in lines
+    assert "light opencode-go/beta-pro Beta Pro" in lines
     assert "free opencode-go/epsilon-free Epsilon Free" in lines
 
     # The default (all plans) prefixes each line with its plan.
@@ -926,7 +926,7 @@ def test_cli_custom_tokens_weights_and_max_burn(tmp_path, capsys):
     assert rc_rank_empty == 1
     err = capsys.readouterr().err
     assert "BenchmarksUnavailableError" in err
-    assert "no eligible paid models have benchmark data" in err
+    assert "no eligible models have benchmark data" in err
 
 
 def test_cli_diff_table_json_and_exit_codes(tmp_path, capsys):
@@ -1395,7 +1395,7 @@ def test_cli_missing_aa_benchmarks_fail_with_reason(tmp_path, capsys):
         captured = capsys.readouterr()
         assert captured.out == ""
         assert "BenchmarksUnavailableError" in captured.err
-        assert "no eligible paid models have benchmark data" in captured.err
+        assert "no eligible models have benchmark data" in captured.err
         assert "Artificial Analysis returned HTTP 429" in captured.err
 
 
