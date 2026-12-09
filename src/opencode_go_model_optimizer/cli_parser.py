@@ -310,6 +310,15 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Exit with code 3 (after writing output) when any tier has no model",
     )
     select_parser.add_argument(
+        "--all-profiles",
+        action="store_true",
+        help=(
+            "Select under every workload profile (general, coding, reasoning, fast) "
+            "instead of just --profile; JSON nests each plan's profiles, table/compact "
+            "print one section per profile"
+        ),
+    )
+    select_parser.add_argument(
         "--explain",
         action="store_true",
         help="Include detailed per-tier metrics and rationale; JSON also lists excluded models",
@@ -364,4 +373,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Destination path for snapshot (default: snapshot.json)",
     )
 
-    return parser.parse_args(argv)
+    parsed = parser.parse_args(argv)
+    if getattr(parsed, "all_profiles", False) and parsed.format in ("env", "github-output"):
+        parser.error("--all-profiles is only supported with --format json, table or compact")
+    return parsed

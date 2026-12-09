@@ -277,6 +277,11 @@
         return labels[planId] || planId.replace(/-/g, ' ');
       }
 
+      function profileLabel(profileId) {
+        var labels = { 'general': 'General', 'coding': 'Coding', 'reasoning': 'Reasoning', 'fast': 'Fast' };
+        return labels[profileId] || profileId;
+      }
+
       function formatRequestBudget(value) {
         if (value === null || value === undefined || value === '') return '-';
         if (typeof value === 'number') return value.toLocaleString('en-US') + ' req';
@@ -356,7 +361,7 @@
         return {
           'heavy': 'Value winner in the ≥90% quality band.',
           'balanced': 'Value winner in the ≥60% quality band.',
-          'light': 'Lowest burn on the frontier.',
+          'light': 'Lowest burn at 40%+ of best quality.',
           'free': 'Newest eligible zero-cost model.'
         }[tier] || '';
       }
@@ -487,6 +492,19 @@
             });
             if (!planIds.length) return;
 
+            var firstPlan = payload.plans[planIds[0]] || {};
+            var profileIds = ['general', 'coding', 'reasoning', 'fast'].filter(function (profileId) {
+              return firstPlan.profiles && firstPlan.profiles[profileId];
+            });
+            var currentProfile = 'general';
+            try {
+              var savedProfile = window.sessionStorage.getItem('ocgo-profile-tab');
+              if (profileIds.indexOf(savedProfile) !== -1) currentProfile = savedProfile;
+            } catch (ignore) {}
+            if (profileIds.indexOf(currentProfile) === -1) {
+              currentProfile = profileIds[0] || 'general';
+            }
+
             var box = document.createElement('section');
             box.className = 'home-picks';
             var title = document.createElement('h2');
@@ -501,6 +519,62 @@
 
             var buttons = [];
             var panels = [];
+
+            var profileButtons = [];
+            if (profileIds.length > 1) {
+              var profileList = document.createElement('div');
+              profileList.className = 'plan-tab-list home-profile-tabs';
+              profileList.setAttribute('role', 'tablist');
+              profileList.setAttribute('aria-label', 'Workload profile');
+              box.appendChild(profileList);
+              profileIds.forEach(function (profileId) {
+                var button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'plan-tab' + (profileId === currentProfile ? ' is-active' : '');
+                button.setAttribute('role', 'tab');
+                button.setAttribute('aria-selected', profileId === currentProfile ? 'true' : 'false');
+                button.tabIndex = profileId === currentProfile ? 0 : -1;
+                button.textContent = profileLabel(profileId);
+                button.addEventListener('click', function () {
+                  activateProfile(profileId);
+                });
+                button.addEventListener('keydown', function (event) {
+                  var offset = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+                  if (!offset) return;
+                  event.preventDefault();
+                  var idx = profileButtons.findIndex(function (entry) { return entry.button === button; });
+                  var next = profileButtons[(idx + offset + profileButtons.length) % profileButtons.length];
+                  next.button.focus();
+                  next.button.click();
+                });
+                profileList.appendChild(button);
+                profileButtons.push({ id: profileId, button: button });
+              });
+            }
+
+            function activateProfile(profileId) {
+              currentProfile = profileId;
+              profileButtons.forEach(function (entry) {
+                var active = entry.id === profileId;
+                entry.button.classList.toggle('is-active', active);
+                entry.button.setAttribute('aria-selected', active ? 'true' : 'false');
+                entry.button.tabIndex = active ? 0 : -1;
+              });
+              try {
+                window.sessionStorage.setItem('ocgo-profile-tab', profileId);
+              } catch (ignore) {}
+              panels.forEach(function (panel) { renderHomePlanPanel(panel); });
+              enhanceTables(box);
+            }
+
+            function renderHomePlanPanel(panel) {
+              var plan = panel._planPayload || {};
+              var view = (plan.profiles && plan.profiles[currentProfile]) || plan;
+              while (panel.firstChild) panel.removeChild(panel.firstChild);
+              panel.appendChild(buildHomePlanTable(view));
+              panel.appendChild(buildHomePlanDetails(view));
+            }
+
             planIds.forEach(function (planId, index) {
               var slug = planId.replace(/[^a-z0-9]+/gi, '-');
               var button = document.createElement('button');
@@ -521,9 +595,8 @@
               panel.setAttribute('role', 'tabpanel');
               panel.setAttribute('aria-labelledby', button.id);
               panel.hidden = index !== 0;
-              var plan = payload.plans[planId] || {};
-              panel.appendChild(buildHomePlanTable(plan));
-              panel.appendChild(buildHomePlanDetails(plan));
+              panel._planPayload = payload.plans[planId] || {};
+              renderHomePlanPanel(panel);
               box.appendChild(panel);
               panels.push(panel);
 
@@ -561,7 +634,7 @@
             enhanceTables(article);
             enhanceHomeRunMeta(article, payload);
           })
-          .catch(function () { /* The picks card is a bonus; the static links still work. */ });
+          .catch(function () { /* The picks section is a bonus; the static links still work. */ });
       }
 
       function enhanceTables(article) {

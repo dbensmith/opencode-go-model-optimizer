@@ -264,12 +264,14 @@ jobs:
           snapshot_args=(--snapshot out/snapshot.json)
           privacy_args=(--allow-global-region --allow-free-training)
 
-          # The consumer endpoint is the all-plan select collection. The primary
-          # plan at the top level follows the snapshot plan, and ``plans`` holds
-          # every plan with the same per-plan schema as ``select --plan``.
+          # The consumer endpoint is the all-plan, all-profile select collection.
+          # The primary plan at the top level follows the snapshot plan, and
+          # ``plans`` holds every plan with the same per-plan schema as
+          # ``select --plan``; each plan entry also carries every workload
+          # profile under ``profiles``.
           optimizer_status=0
           uv run opencode-go-model-optimizer select "${snapshot_args[@]}" \
-            --format json --explain --top-n 3 "${privacy_args[@]}" \
+            --all-profiles --format json --explain --top-n 3 "${privacy_args[@]}" \
             > out/site/select.json 2> out/select.err || optimizer_status=$?
           if [[ "$optimizer_status" -eq 0 ]]; then
             uv run opencode-go-model-optimizer select "${snapshot_args[@]}" \

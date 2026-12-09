@@ -179,6 +179,61 @@ def test_cli_select_json(tmp_path, capsys):
     assert data["names"]["light"] == "Beta Pro"
     assert data["names"]["free"] == "Epsilon Free"
     assert "excluded" not in data
+    assert "profiles" not in data["plans"]["go"]
+
+
+def test_cli_select_all_profiles_json(tmp_path, capsys):
+    snap_path = create_temp_snapshot(tmp_path)
+    rc = main(["select", "--format", "json", "--all-profiles", "--snapshot", str(snap_path)])
+    assert rc == 0
+    data = json.loads(capsys.readouterr().out)
+    assert list(data["profiles"]) == ["general", "coding", "reasoning", "fast"]
+    assert data["tiers"] == data["plans"]["go"]["tiers"]
+    assert data["tiers"] == data["plans"]["go"]["profiles"]["general"]["tiers"]
+    for profile in ("general", "coding", "reasoning", "fast"):
+        entry = data["plans"]["go"]["profiles"][profile]
+        assert entry["settings"]["profile"] == profile
+        assert entry["plan"] == "go"
+        assert "excluded" not in entry
+    assert data["plans"]["go-plus"]["profiles"]["fast"]["settings"]["profile"] == "fast"
+    assert "profiles" not in data["plans"]["go"]["profiles"]["coding"]
+
+
+def test_cli_select_all_profiles_single_plan(tmp_path, capsys):
+    snap_path = create_temp_snapshot(tmp_path)
+    rc = main(
+        [
+            "select",
+            "--plan",
+            "go",
+            "--format",
+            "json",
+            "--all-profiles",
+            "--snapshot",
+            str(snap_path),
+        ]
+    )
+    assert rc == 0
+    data = json.loads(capsys.readouterr().out)
+    assert "plans" not in data
+    assert data["profiles"]["coding"]["settings"]["profile"] == "coding"
+    assert data["tiers"] == data["profiles"]["general"]["tiers"]
+
+
+def test_cli_select_all_profiles_table_sections(tmp_path, capsys):
+    snap_path = create_temp_snapshot(tmp_path)
+    rc = main(["select", "--format", "table", "--all-profiles", "--snapshot", str(snap_path)])
+    assert rc == 0
+    out = capsys.readouterr().out
+    for profile in ("general", "coding", "reasoning", "fast"):
+        assert f"Profile: {profile}" in out
+
+
+def test_cli_select_all_profiles_rejects_env(tmp_path):
+    snap_path = create_temp_snapshot(tmp_path)
+    with pytest.raises(SystemExit) as excinfo:
+        main(["select", "--format", "env", "--all-profiles", "--snapshot", str(snap_path)])
+    assert excinfo.value.code == 2
 
 
 def test_cli_select_table(tmp_path, capsys):

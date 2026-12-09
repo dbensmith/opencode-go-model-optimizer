@@ -1,6 +1,7 @@
 """Command line interface for opencode-go-model-optimizer."""
 
 import argparse
+import json
 import math
 import os
 import sys
@@ -8,7 +9,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 import httpx
 
@@ -21,6 +22,7 @@ from opencode_go_model_optimizer.cli_parser import (
 from opencode_go_model_optimizer.cli_parser import _split_prefer_item, parse_args
 from opencode_go_model_optimizer.engine.criteria import SelectionCriteria, passes_privacy
 from opencode_go_model_optimizer.engine.diff import diff_snapshots
+from opencode_go_model_optimizer.engine.pareto import PROFILE_SPECS
 from opencode_go_model_optimizer.engine.tiers import (
     BenchmarksUnavailableError,
     TierSelection,
@@ -320,6 +322,21 @@ def _enrich_benchmark_error(
     return BenchmarksUnavailableError(message, transient=metadata.benchmark_error_transient)
 
 
+def _snapshot_block(loaded: LoadedSnapshot) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Provenance stamps and snapshot info shared by the select formatters."""
+    snap = loaded.snapshot
+    stamps = provenance(snap.opencode_fetched_at, snap.intelligence_fetched_at)
+    snapshot_info: dict[str, Any] = {
+        "source": loaded.source,
+        "benchmark_source": snap.metadata.benchmark_source,
+    }
+    if snap.metadata.benchmark_error:
+        snapshot_info["benchmark_error"] = snap.metadata.benchmark_error
+    if snap.metadata.benchmark_stats:
+        snapshot_info["benchmark_stats"] = snap.metadata.benchmark_stats
+    return stamps, snapshot_info
+
+
 def _format_select_output(
     fmt: str,
     loaded: LoadedSnapshot,
@@ -332,16 +349,7 @@ def _format_select_output(
     tiers = selection.primary
     fallbacks = selection.candidates if criteria.top_n > 1 else None
     names = tier_display_names(tiers, selection.models)
-    snap = loaded.snapshot
-    stamps = provenance(snap.opencode_fetched_at, snap.intelligence_fetched_at)
-    snapshot_info: dict[str, object] = {
-        "source": loaded.source,
-        "benchmark_source": snap.metadata.benchmark_source,
-    }
-    if snap.metadata.benchmark_error:
-        snapshot_info["benchmark_error"] = snap.metadata.benchmark_error
-    if snap.metadata.benchmark_stats:
-        snapshot_info["benchmark_stats"] = snap.metadata.benchmark_stats
+    stamps, snapshot_info = _snapshot_block(loaded)
 
     formatters: dict[str, Callable[[], str]] = {
         "json": lambda: format_select_json(
@@ -383,15 +391,7 @@ def _format_select_all_output(
 ) -> str:
     """Format every plan's tier selections according to --format."""
     snap = loaded.snapshot
-    stamps = provenance(snap.opencode_fetched_at, snap.intelligence_fetched_at)
-    snapshot_info: dict[str, object] = {
-        "source": loaded.source,
-        "benchmark_source": snap.metadata.benchmark_source,
-    }
-    if snap.metadata.benchmark_error:
-        snapshot_info["benchmark_error"] = snap.metadata.benchmark_error
-    if snap.metadata.benchmark_stats:
-        snapshot_info["benchmark_stats"] = snap.metadata.benchmark_stats
+    stamps, snapshot_info = _snapshot_block(loaded)
 
     tiers = {name: entry.primary for name, entry in selections.items()}
     names = {
@@ -438,6 +438,67 @@ def _format_select_all_output(
     return format_select_all_compact(tiers, names=names)
 
 
+def _format_all_profiles_output(
+    fmt: str,
+    loaded: LoadedSnapshot,
+    by_profile: dict[str, dict[str, PlanSelection]],
+    profiles: tuple[str, ...],
+    primary_profile: str,
+    single_plan: str | None,
+    explain: bool,
+) -> str:
+    """Format selections for every workload profile (--all-profiles).
+
+    JSON nests each selected plan's profiles under a ``profiles`` key (or, for
+    all plans, under every plan entry); table and compact print one section
+    per profile. The primary profile's payload stays at the top level.
+    """
+    if fmt == "json":
+        stamps, snapshot_info = _snapshot_block(loaded)
+
+        def payload_of(entry: PlanSelection) -> dict[str, Any]:
+            return select_json_payload(
+                entry.primary,
+                plan=entry.plan,
+                provenance=stamps,
+                explanations=(
+                    explain_tiers(entry.primary, entry.models, entry.criteria) if explain else None
+                ),
+                excluded=entry.excluded if explain else None,
+                fallbacks=entry.candidates if entry.criteria.top_n > 1 else None,
+                names=tier_display_names(entry.primary, entry.models),
+                snapshot_info=snapshot_info,
+                settings=settings_payload(entry.criteria),
+            )
+
+        if single_plan is not None:
+            base = payload_of(by_profile[primary_profile][single_plan])
+            base["profiles"] = {
+                profile: payload_of(by_profile[profile][single_plan]) for profile in profiles
+            }
+            return json.dumps(base, indent=2)
+        payloads = {name: payload_of(entry) for name, entry in by_profile[primary_profile].items()}
+        all_payloads = {
+            profile: {name: payload_of(entry) for name, entry in by_profile[profile].items()}
+            for profile in profiles
+        }
+        snap = loaded.snapshot
+        primary_plan = snap.plan if snap.plan in payloads else next(iter(payloads))
+        return format_select_all_json(payloads, primary_plan=primary_plan, profiles=all_payloads)
+
+    sections = []
+    for profile in profiles:
+        selections = by_profile[profile]
+        criteria = next(iter(selections.values())).criteria
+        if single_plan is not None:
+            entry = selections[single_plan]
+            out = _format_select_output(fmt, loaded, entry, criteria, entry.plan, explain)
+        else:
+            out = _format_select_all_output(fmt, loaded, selections, criteria, explain)
+        sections.append(f"Profile: {profile}\n{out}")
+    return "\n\n".join(sections)
+
+
 def _prepare_selection_context(
     args: argparse.Namespace,
 ) -> tuple[LoadedSnapshot, list[NormalizedModel], str, SelectionCriteria]:
@@ -455,10 +516,10 @@ def _prepare_selection_context(
     return loaded, models, plan, criteria
 
 
-def _prepare_all_plan_selections(
+def _prepare_selections(
     args: argparse.Namespace,
-) -> tuple[LoadedSnapshot, dict[str, PlanSelection], SelectionCriteria]:
-    """Load one snapshot and select every plan from the same model data."""
+) -> tuple[LoadedSnapshot, dict[str, dict[str, PlanSelection]], tuple[str, ...], SelectionCriteria]:
+    """Load one snapshot and select every requested plan under each profile."""
     loaded = _load_or_fetch_snapshot(
         args.snapshot,
         plan=args.plan or "go",
@@ -467,43 +528,71 @@ def _prepare_all_plan_selections(
     )
     snap = loaded.snapshot
     base_criteria = _criteria_from_args(args)
-    selections: dict[str, PlanSelection] = {}
-    preferred_issues: dict[tuple[str, str, str], list[str]] = {}
-    for requested_plan in PLANS:
-        plan = effective_plan(snap.plan, requested_plan, snap.models)
-        models = plan_models(snap.models, plan)
-        criteria = replace(base_criteria, plan=plan)
-        try:
-            selection = select_tiers(models, criteria)
-        except BenchmarksUnavailableError as exc:
-            raise _enrich_benchmark_error(exc, snap.metadata) from exc
-        for issue in _preferred_issues(models, selection, criteria):
-            preferred_issues.setdefault(issue, []).append(requested_plan)
-        selections[requested_plan] = PlanSelection(
-            plan,
-            selection.models,
-            criteria,
-            selection.primary,
-            selection.candidates,
-            selection.excluded,
-        )
-    for (tier, model_id, reason), plan_names in preferred_issues.items():
-        suffix = ""
-        if len(plan_names) < len(selections):
+    profiles = tuple(PROFILE_SPECS) if getattr(args, "all_profiles", False) else (args.profile,)
+    requested_plans = PLANS if args.plan is None else (args.plan,)
+    by_profile: dict[str, dict[str, PlanSelection]] = {}
+    preferred_issues: dict[tuple[str, str, str, str], list[str]] = {}
+    for profile in profiles:
+        selections: dict[str, PlanSelection] = {}
+        for requested_plan in requested_plans:
+            plan = effective_plan(snap.plan, requested_plan, snap.models)
+            models = plan_models(snap.models, plan)
+            criteria = replace(base_criteria, plan=plan, profile=profile)
+            try:
+                selection = select_tiers(models, criteria)
+            except BenchmarksUnavailableError as exc:
+                raise _enrich_benchmark_error(exc, snap.metadata) from exc
+            for issue in _preferred_issues(models, selection, criteria):
+                preferred_issues.setdefault((*issue, profile), []).append(requested_plan)
+            selections[requested_plan] = PlanSelection(
+                plan,
+                selection.models,
+                criteria,
+                selection.primary,
+                selection.candidates,
+                selection.excluded,
+            )
+        by_profile[profile] = selections
+    multi_profile = len(profiles) > 1
+    for (tier, model_id, reason, profile), plan_names in preferred_issues.items():
+        suffix = f" for profile '{profile}'" if multi_profile else ""
+        if len(plan_names) < len(requested_plans):
             label = "plan" if len(plan_names) == 1 else "plans"
-            suffix = f" for {label} " + ", ".join(f"'{name}'" for name in plan_names)
+            suffix += f" for {label} " + ", ".join(f"'{name}'" for name in plan_names)
         print(
             f"{_PROG}: warning: preferred model '{model_id}' for tier '{tier}' "
             f"{reason}{suffix}; ignoring",
             file=sys.stderr,
         )
-    return loaded, selections, base_criteria
+    return loaded, by_profile, profiles, base_criteria
 
 
 def handle_select(args: argparse.Namespace) -> int:
     """Handle the 'select' command."""
+    if getattr(args, "all_profiles", False):
+        loaded, by_profile, profiles, _ = _prepare_selections(args)
+        out = _format_all_profiles_output(
+            args.format, loaded, by_profile, profiles, args.profile, args.plan, args.explain
+        )
+        _write_output(out, args.output)
+        empty = [
+            f"{profile}:{plan}:{tier}"
+            for profile, selections in by_profile.items()
+            for plan, entry in selections.items()
+            for tier in _TIERS
+            if not entry.primary.get(tier)
+        ]
+        if args.strict and empty:
+            print(
+                f"{_PROG}: error: no model available for tier(s): {', '.join(empty)}",
+                file=sys.stderr,
+            )
+            return 3
+        return 0
+
     if args.plan is None:
-        loaded, selections, criteria = _prepare_all_plan_selections(args)
+        loaded, by_profile, _, criteria = _prepare_selections(args)
+        selections = by_profile[args.profile]
         out = _format_select_all_output(
             args.format,
             loaded=loaded,

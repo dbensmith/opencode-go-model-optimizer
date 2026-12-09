@@ -41,6 +41,11 @@ consumers keep working.
 `--top-n N` adds ordered `fallbacks` per tier. `--explain` adds per-tier metrics and rationale,
 plus each plan's `excluded` list of dropped models and reasons.
 
+`--all-profiles` selects under every workload profile instead of just `--profile`. JSON nests
+a `profiles` map (profile ID to full single-plan payload) inside each plan entry, with the
+plan entry itself staying the `--profile` payload; `table` and `compact` print one section
+per profile. `env` and `github-output` reject the flag.
+
 See [JSON output](outputs.md) for the full payload contract.
 
 ## `rank`

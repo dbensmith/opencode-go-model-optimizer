@@ -89,13 +89,24 @@ def format_select_all_json(
     plans: dict[str, dict[str, Any]],
     *,
     primary_plan: str,
+    profiles: dict[str, dict[str, dict[str, Any]]] | None = None,
 ) -> str:
     """Format every plan as one versioned collection keyed by plan ID.
 
     The primary plan's fields stay at the top level for compatibility with the
     original single-plan payload. Consumers that understand ``plans`` should
     read only that map; its entries have the same schema as ``select --plan``.
+
+    When ``profiles`` is given (profile -> plan -> payload), each plan entry
+    gains a ``profiles`` map of that plan's payload under every workload
+    profile, with the plan entry itself remaining the primary profile's
+    payload for backward compatibility.
     """
+    if profiles:
+        plans = {
+            name: {**payload, "profiles": {p: profiles[p][name] for p in profiles}}
+            for name, payload in plans.items()
+        }
     primary = plans[primary_plan]
     payload = {
         **primary,
