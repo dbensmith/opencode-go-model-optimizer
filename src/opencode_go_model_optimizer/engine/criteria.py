@@ -40,7 +40,7 @@ class SelectionCriteria:
 
 def has_benchmark_data(m: NormalizedModel) -> bool:
     """Return whether a model has Artificial Analysis benchmark data."""
-    return m.aa_iq is not None or m.aa_coding is not None
+    return m.aa_iq is not None or m.aa_coding is not None or bool(m.aa_categories)
 
 
 def catalogue_eligibility_reason(m: NormalizedModel, *, plan: str) -> str | None:

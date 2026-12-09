@@ -142,9 +142,9 @@ def _build_parent_parsers() -> tuple[
     ranking = argparse.ArgumentParser(add_help=False)
     ranking.add_argument(
         "--profile",
-        choices=["general", "coding", "reasoning", "fast"],
+        choices=["general", "engineering", "fast"],
         default="general",
-        help="Workload profile for token mix and benchmark weighting (default: general)",
+        help="Workload profile (AA category scoring) (default: general)",
     )
     ranking.add_argument(
         "--cache-ttl",
@@ -216,9 +216,9 @@ def _build_parent_parsers() -> tuple[
         choices=["auto", "tokens", "estimate"],
         default="auto",
         help=(
-            "Quota burn basis: tokens (synthetic token mix x price), estimate (computed "
-            "requests per plan, scaled by price multipliers), auto (estimate unless "
-            "--tokens or a non-general --profile is given) (default: auto)"
+            "Quota burn basis: estimate (computed requests per plan, scaled by price "
+            "multipliers), tokens (synthetic token mix x price), auto (estimate unless "
+            "--tokens is given) (default: auto)"
         ),
     )
     filt.add_argument(
@@ -313,7 +313,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--all-profiles",
         action="store_true",
         help=(
-            "Select under every workload profile (general, coding, reasoning, fast) "
+            "Select under every workload profile (general, engineering, fast) "
             "instead of just --profile; JSON nests each plan's profiles, table/compact "
             "print one section per profile"
         ),

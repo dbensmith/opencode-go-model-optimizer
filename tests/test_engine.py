@@ -13,7 +13,11 @@ from opencode_go_model_optimizer.engine import (
     WorkloadProfile,
     model_burn,
 )
-from opencode_go_model_optimizer.engine.criteria import SelectionCriteria, is_eligible_free
+from opencode_go_model_optimizer.engine.criteria import (
+    SelectionCriteria,
+    has_benchmark_data,
+    is_eligible_free,
+)
 from opencode_go_model_optimizer.engine.free_tier import rank_free_models, recency_key
 from opencode_go_model_optimizer.engine.pareto import (
     compute_burn_pct,
@@ -373,7 +377,7 @@ def test_allocate_tiers():
     assert set(tiers.keys()) == {"heavy", "balanced", "light", "free"}
     assert tiers["heavy"] == "opencode-go/alpha-max"
     assert tiers["balanced"] == "opencode-go/beta-pro"
-    assert tiers["light"] == "opencode-go/beta-pro"
+    assert tiers["light"] == "opencode-go/beta-flash"
     assert tiers["free"] == "opencode-go/epsilon-free"
 
 
@@ -456,7 +460,8 @@ def test_compute_burn_pct_uses_request_estimate():
     assert compute_burn_pct(m, basis="estimate") == 20.0
     assert compute_burn_pct(m, basis="tokens") == compute_quota_burn_pct(m)
     assert resolve_burn_basis("auto") == "estimate"
-    assert resolve_burn_basis("auto", profile="coding") == "tokens"
+    assert resolve_burn_basis("auto", profile="engineering") == "estimate"
+    assert resolve_burn_basis("auto", profile="fast", token_mix=(1, 2, 3)) == "tokens"
 
 
 def test_compute_burn_pct_without_estimate_falls_back_to_tokens():
@@ -465,21 +470,35 @@ def test_compute_burn_pct_without_estimate_falls_back_to_tokens():
 
 
 def test_effective_quality():
-    # Both IQ and coding index present: 0.7 * iq + 0.3 * coding
+    # Both IQ and coding index present: general uses intelligence only
     m_both = make_model("m1", aa_iq=80.0, aa_coding=90.0)
-    assert abs(effective_quality(m_both) - (0.7 * 80.0 + 0.3 * 90.0)) < 1e-9
+    assert effective_quality(m_both) == 80.0
+    # Engineering profile uses the engineering index
+    assert effective_quality(m_both, profile="engineering") == 90.0
+    # Explicit weights keep the legacy intelligence/coding blend
+    assert abs(effective_quality(m_both, weights=(0.7, 0.3)) - (0.7 * 80.0 + 0.3 * 90.0)) < 1e-9
 
-    # Only IQ present
+    # Only IQ present: engineering falls back to intelligence
     m_iq = make_model("m2", aa_iq=75.0)
     assert effective_quality(m_iq) == 75.0
+    assert effective_quality(m_iq, profile="engineering") == 75.0
 
-    # Only coding present
+    # Only coding present: general falls back to engineering
     m_coding = make_model("m3", aa_coding=85.0)
     assert effective_quality(m_coding) == 85.0
+    assert effective_quality(m_coding, profile="engineering") == 85.0
 
     # Neither present
     m_none = make_model("m4")
     assert effective_quality(m_none) == 0.0
+
+
+def test_effective_quality_category_fallback():
+    # Only a non-headline capability score: still benchmarked, used as quality
+    m = make_model("cat-only", aa_categories={"legal": 66.0})
+    assert has_benchmark_data(m) is True
+    assert effective_quality(m) == 66.0
+    assert effective_quality(m, profile="engineering") == 66.0
 
 
 def test_evaluate_pareto_edge_cases():
@@ -669,7 +688,7 @@ def test_rank_catalog_annotates_tiers_and_skips():
 
 def test_rank_json_includes_effective_quality():
     model = make_model("benchmarked", aa_iq=80.0, aa_coding=90.0, output=1.0)
-    criteria = SelectionCriteria(profile="coding", weights=(0.2, 0.8))
+    criteria = SelectionCriteria(profile="engineering", weights=(0.2, 0.8))
     (item,) = json.loads(format_rank_json(rank_catalog([model], criteria)))["models"]
 
     assert item["effective_quality"] == 88.0
@@ -731,7 +750,7 @@ def test_min_context_filtering():
 
 
 def test_workload_profiles():
-    assert set(PROFILE_SPECS.keys()) == {"general", "coding", "reasoning", "fast"}
+    assert set(PROFILE_SPECS.keys()) == {"general", "engineering", "fast"}
 
     m = make_model(
         "test-mod",
@@ -744,48 +763,39 @@ def test_workload_profiles():
         speed_tps=120.0,
     )
 
-    # Turn costs vary by profile
+    # Turn costs vary by profile (fallback mixes)
     cost_gen = compute_turn_cost(m, profile="general")
-    cost_coding = compute_turn_cost(m, profile="coding")
-    cost_reasoning = compute_turn_cost(m, profile="reasoning")
+    cost_eng = compute_turn_cost(m, profile="engineering")
     cost_fast = compute_turn_cost(m, profile="fast")
     with pytest.raises(KeyError):
         compute_turn_cost(m, profile="unknown_profile")
-    assert cost_coding > cost_gen
-    assert cost_reasoning > cost_gen
+    assert cost_eng > cost_gen
     assert cost_fast < cost_gen
 
-    # Quota burns vary by profile
+    # Quota burns vary by profile mix under the tokens basis
     burn_gen = compute_quota_burn_pct(m, profile="general")
-    burn_coding = compute_quota_burn_pct(m, profile="coding")
-    assert burn_coding > burn_gen
+    burn_eng = compute_quota_burn_pct(m, profile="engineering")
+    assert burn_eng > burn_gen
 
-    # Effective quality formulas
-    q_gen = effective_quality(m, profile="general")
-    assert abs(q_gen - (0.7 * 50.0 + 0.3 * 40.0)) < 1e-6
+    # Quality is the profile's AA category rating
+    assert effective_quality(m, profile="general") == 50.0
+    assert effective_quality(m, profile="engineering") == 40.0
 
-    q_coding = effective_quality(m, profile="coding")
-    assert abs(q_coding - (0.4 * 50.0 + 0.6 * 40.0)) < 1e-6
-
-    q_reasoning = effective_quality(m, profile="reasoning")
-    assert abs(q_reasoning - (0.85 * 50.0 + 0.15 * 40.0)) < 1e-6
-
-    # Fast profile with TPS
+    # Fast profile scales intelligence by TPS
     q_fast = effective_quality(m, profile="fast")
-    base_fast = 0.7 * 50.0 + 0.3 * 40.0
-    expected_fast = base_fast * (0.85 + 0.15 * min(2.0, 120.0 / 100.0))
+    expected_fast = 50.0 * (0.85 + 0.15 * min(2.0, 120.0 / 100.0))
     assert abs(q_fast - expected_fast) < 1e-6
 
     # Fast profile capped at 2.0x TPS
     m_hyper = make_model("hyper", aa_iq=50.0, aa_coding=40.0, speed_tps=300.0)
     q_hyper = effective_quality(m_hyper, profile="fast")
-    assert abs(q_hyper - (base_fast * (0.85 + 0.15 * 2.0))) < 1e-6
+    assert abs(q_hyper - (50.0 * (0.85 + 0.15 * 2.0))) < 1e-6
 
     # Fast profile without TPS or zero TPS
     m_no_tps = make_model("no-tps", aa_iq=50.0, aa_coding=40.0)
-    assert effective_quality(m_no_tps, profile="fast") == base_fast
+    assert effective_quality(m_no_tps, profile="fast") == 50.0
     m_zero_tps = make_model("zero-tps", aa_iq=50.0, aa_coding=40.0, speed_tps=0.0)
-    assert effective_quality(m_zero_tps, profile="fast") == base_fast
+    assert effective_quality(m_zero_tps, profile="fast") == 50.0
 
     # Evaluate pareto and allocate tiers with profiles
     models = _get_fixture_models()
@@ -793,15 +803,15 @@ def test_workload_profiles():
         mod.aa_iq = 50.0 - idx
         mod.aa_coding = 45.0 - idx
 
-    evaluated_coding = evaluate_pareto(models, profile="coding")
-    assert all(x.composite_burn_pct is not None for x in evaluated_coding)
+    evaluated_eng = evaluate_pareto(models, profile="engineering")
+    assert all(x.composite_burn_pct is not None for x in evaluated_eng)
     assert all(
-        x.effective_quality == effective_quality(m, profile="coding")
-        for x, m in zip(evaluated_coding, models, strict=True)
+        x.effective_quality == effective_quality(m, profile="engineering")
+        for x, m in zip(evaluated_eng, models, strict=True)
     )
 
-    tiers_coding = _tiers(models, profile="coding")
-    assert set(tiers_coding.keys()) == {"heavy", "balanced", "light", "free"}
+    tiers_eng = _tiers(models, profile="engineering")
+    assert set(tiers_eng.keys()) == {"heavy", "balanced", "light", "free"}
 
     ranked_fast = _rank(models, profile="fast")
     assert len(ranked_fast) > 0
@@ -1307,7 +1317,7 @@ def test_custom_token_mix_and_quality_weights():
     )
 
     assert effective_quality(m, weights=(0.5, 0.5)) == 50.0
-    assert effective_quality(m) == 54.0
+    assert effective_quality(m) == 60.0  # general profile: intelligence index only
     assert abs(effective_quality(m, weights=(1.0, 0.0)) - 60.0) < 1e-9
     (evaluated,) = evaluate_pareto([m], weights=(0.5, 0.5))
     assert evaluated.effective_quality == 50.0
@@ -1387,26 +1397,23 @@ def test_tier_selection_rankings():
 
 
 def test_profile_specs_sync_and_exports():
-    assert set(PROFILE_SPECS.keys()) == {"general", "coding", "reasoning", "fast"}
+    assert set(PROFILE_SPECS.keys()) == {"general", "engineering", "fast"}
 
     for spec in PROFILE_SPECS.values():
         assert isinstance(spec, WorkloadProfile)
 
     assert PROFILE_SPECS["general"] == WorkloadProfile(
-        token_mix=(750, 60000, 250), iq_weight=0.7, coding_weight=0.3, speed_scaled=False
+        token_mix=(750, 60000, 250), aa_category="intelligence", speed_scaled=False
     )
-    assert PROFILE_SPECS["coding"] == WorkloadProfile(
-        token_mix=(1500, 100000, 800), iq_weight=0.4, coding_weight=0.6, speed_scaled=False
-    )
-    assert PROFILE_SPECS["reasoning"] == WorkloadProfile(
-        token_mix=(1000, 40000, 2000), iq_weight=0.85, coding_weight=0.15, speed_scaled=False
+    assert PROFILE_SPECS["engineering"] == WorkloadProfile(
+        token_mix=(1500, 100000, 800), aa_category="engineering", speed_scaled=False
     )
     assert PROFILE_SPECS["fast"] == WorkloadProfile(
-        token_mix=(500, 20000, 150), iq_weight=0.7, coding_weight=0.3, speed_scaled=True
+        token_mix=(500, 20000, 150), aa_category="intelligence", speed_scaled=True
     )
 
     with pytest.raises(FrozenInstanceError):
-        PROFILE_SPECS["general"].iq_weight = 0.5  # type: ignore[misc]
+        PROFILE_SPECS["general"].aa_category = "engineering"  # type: ignore[misc]
 
     for sym in ("WorkloadProfile", "PROFILE_SPECS", "model_burn"):
         assert sym in engine_pkg.__all__

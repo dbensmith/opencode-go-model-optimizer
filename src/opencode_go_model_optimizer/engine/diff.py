@@ -118,6 +118,7 @@ def _capabilities(m: NormalizedModel) -> dict[str, Any]:
         "max_output": m.limit.output,
         "aa_iq": m.aa_iq,
         "aa_coding": m.aa_coding,
+        "aa_categories": dict(m.aa_categories),
         "speed_tps": m.speed_tps,
     }
 

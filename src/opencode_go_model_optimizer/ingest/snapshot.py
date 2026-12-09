@@ -127,6 +127,14 @@ def merge_catalogue_metadata(
                 m.aa_coding = bench.get("coding")
             if m.speed_tps is None:
                 m.speed_tps = bench.get("tps")
+            if not m.aa_categories:
+                categories = bench.get("categories")
+                if isinstance(categories, dict):
+                    m.aa_categories = {
+                        str(k): float(v)
+                        for k, v in categories.items()
+                        if isinstance(v, (int, float)) and not isinstance(v, bool)
+                    }
     return models
 
 

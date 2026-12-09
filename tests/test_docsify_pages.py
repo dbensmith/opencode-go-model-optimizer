@@ -449,7 +449,6 @@ def test_docs_clean_hardcoded_examples() -> None:
     tier_text = (_ROOT / "docs" / "explanation" / "tier-selection.md").read_text(encoding="utf-8")
     assert "```mermaid" in tier_text
     assert "flowchart TD" in tier_text
-    assert "xychart-beta" in tier_text
 
 
 def test_relative_doc_links_resolve() -> None:

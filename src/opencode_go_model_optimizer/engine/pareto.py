@@ -21,37 +21,31 @@ STD_OUT = 250
 
 @dataclass(frozen=True)
 class WorkloadProfile:
-    """Token mix and quality-weighting parameters for a workload profile."""
+    """Fallback token mix and Artificial Analysis category for a workload profile.
+
+    Burn normally comes from the console's per-model request estimates
+    (``estimate`` basis), so the token mix only matters when an estimate is
+    missing or ``--tokens``/``--burn-basis tokens`` is requested. Quality is
+    the profile's AA category rating (see ``effective_quality``).
+    """
 
     token_mix: tuple[int, int, int]
-    iq_weight: float
-    coding_weight: float
+    aa_category: str = "intelligence"
     speed_scaled: bool = False
 
 
 PROFILE_SPECS: dict[str, WorkloadProfile] = {
     "general": WorkloadProfile(
         token_mix=(STD_IN, STD_CACHE, STD_OUT),
-        iq_weight=0.7,
-        coding_weight=0.3,
-        speed_scaled=False,
+        aa_category="intelligence",
     ),
-    "coding": WorkloadProfile(
+    "engineering": WorkloadProfile(
         token_mix=(1500, 100000, 800),
-        iq_weight=0.4,
-        coding_weight=0.6,
-        speed_scaled=False,
-    ),
-    "reasoning": WorkloadProfile(
-        token_mix=(1000, 40000, 2000),
-        iq_weight=0.85,
-        coding_weight=0.15,
-        speed_scaled=False,
+        aa_category="engineering",
     ),
     "fast": WorkloadProfile(
         token_mix=(500, 20000, 150),
-        iq_weight=0.7,
-        coding_weight=0.3,
+        aa_category="intelligence",
         speed_scaled=True,
     ),
 }
@@ -105,11 +99,11 @@ BURN_BASES = ("auto", "tokens", "estimate")
 def resolve_burn_basis(
     basis: str, profile: str = "general", token_mix: tuple[int, int, int] | None = None
 ) -> str:
-    """Resolve ``auto`` to ``estimate`` (default mix) or ``tokens`` (custom mix or profile)."""
+    """Resolve ``auto`` to ``estimate`` unless a custom token mix is given."""
     if basis not in BURN_BASES:
         raise ValueError(f"unknown burn basis {basis!r}; choose from {', '.join(BURN_BASES)}")
     if basis == "auto":
-        return "estimate" if token_mix is None and profile == "general" else "tokens"
+        return "tokens" if token_mix is not None else "estimate"
     return basis
 
 
@@ -135,24 +129,45 @@ def compute_burn_pct(
     return compute_quota_burn_pct(m, profile=profile, token_mix=token_mix)
 
 
+def _aa_category_score(m: NormalizedModel, category: str) -> float | None:
+    """Return a model's score for an AA category, when published."""
+    if category == "intelligence":
+        return m.aa_iq
+    if category == "engineering":
+        return m.aa_coding
+    return m.aa_categories.get(category)
+
+
+def _fallback_score(m: NormalizedModel) -> float:
+    """First available AA score: intelligence, engineering, then any category."""
+    for value in (m.aa_iq, m.aa_coding, *(m.aa_categories[k] for k in sorted(m.aa_categories))):
+        if value is not None:
+            return float(value)
+    return 0.0
+
+
 def effective_quality(
     m: NormalizedModel,
     profile: str = "general",
     weights: tuple[float, float] | None = None,
 ) -> float:
-    """Compute effective quality score combining intelligence and coding indices."""
+    """Compute effective quality from the profile's AA category rating.
+
+    ``general`` and ``fast`` use the Intelligence Index, ``engineering`` uses
+    the Engineering Index; a missing category falls back to any published AA
+    score. Explicit ``weights`` keep the legacy intelligence/coding blend.
+    ``fast`` additionally scales quality by output speed.
+    """
     spec = PROFILE_SPECS[profile]
-    if m.aa_iq is not None and m.aa_coding is not None:
-        iq_weight, coding_weight = (
-            weights if weights is not None else (spec.iq_weight, spec.coding_weight)
-        )
-        base_q = iq_weight * m.aa_iq + coding_weight * m.aa_coding
-    elif m.aa_iq is not None:
-        base_q = float(m.aa_iq)
-    elif m.aa_coding is not None:
-        base_q = float(m.aa_coding)
+    if weights is not None:
+        iq_weight, coding_weight = weights
+        if m.aa_iq is not None and m.aa_coding is not None:
+            base_q = iq_weight * m.aa_iq + coding_weight * m.aa_coding
+        else:
+            base_q = _fallback_score(m)
     else:
-        base_q = 0.0
+        scored = _aa_category_score(m, spec.aa_category)
+        base_q = float(scored) if scored is not None else _fallback_score(m)
 
     if spec.speed_scaled and base_q > 0 and m.speed_tps is not None and m.speed_tps > 0:
         return base_q * (0.85 + 0.15 * min(2.0, m.speed_tps / 100.0))

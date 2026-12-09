@@ -146,7 +146,7 @@ def test_snapshot_lifecycle(tmp_path):
 
     models = parse_catalogue_http(data)
     snap = create_snapshot(models, privacy=parse_privacy(mdx_text))
-    assert snap.schema_version == 2
+    assert snap.schema_version == 3
     assert snap.plan == "go"
     assert len(snap.models) == 14
 
@@ -506,7 +506,7 @@ def test_cache_snapshot_paths_and_operations(tmp_path):
 
     # 5. save_cached_snapshot and load_cached_snapshot roundtrip
     snap = Snapshot(
-        schema_version=2,
+        schema_version=3,
         opencode_fetched_at="2026-01-01T00:00:00Z",
         plan="go",
         models=[make_model("cached-m")],
@@ -684,7 +684,7 @@ def test_cross_plan_cache_sharing(tmp_path):
             plan_allowances={"go": 15.0, "go-plus": 60.0, "go-teams": float("inf")},
         )
         snap_go = Snapshot(
-            schema_version=2,
+            schema_version=3,
             opencode_fetched_at="2026-01-01T00:00:00Z",
             plan="go",
             models=[model],
@@ -827,9 +827,57 @@ def test_fetch_aa_benchmarks_robust_parsing():
         transport=httpx.MockTransport(lambda r: httpx.Response(200, json=api_response))
     )
     bench = fetch_aa_benchmarks("k", client=client)
-    assert bench["null-evals"] == {"iq": None, "coding": None, "tps": 10.0}
+    assert bench["null-evals"] == {"iq": None, "coding": None, "tps": 10.0, "categories": {}}
     assert bench["list-evals"]["iq"] is None
-    assert bench["bad-number"] == {"iq": None, "coding": 42.5, "tps": None}
+    assert bench["bad-number"] == {"iq": None, "coding": 42.5, "tps": None, "categories": {}}
+
+
+def test_fetch_aa_benchmarks_collects_capability_categories():
+    api_response = {
+        "data": [
+            {
+                "slug": "cat-model",
+                "evaluations": {
+                    "artificial_analysis_intelligence_index": 50.0,
+                    "artificial_analysis_engineering_index": 44.0,
+                    "artificial_analysis_finance_and_accounting_index": 42,
+                    "artificial_analysis_strategy_and_ops_index": 47.5,
+                    "artificial_analysis_legal_index": None,
+                    "artificial_analysis_healthcare_and_medical_index": "39",
+                    "artificial_analysis_economics_index": 39.25,
+                },
+                "performance_v3": {"mean_output_tokens_per_second": 80},
+            }
+        ]
+    }
+    client = httpx.Client(
+        transport=httpx.MockTransport(lambda r: httpx.Response(200, json=api_response))
+    )
+    bench = fetch_aa_benchmarks("k", client=client)
+    assert bench["cat-model"]["categories"] == {
+        "finance_and_accounting": 42.0,
+        "strategy_and_ops": 47.5,
+        "healthcare_and_medical": 39.0,
+        "economics": 39.25,
+    }
+
+
+def test_create_snapshot_attaches_aa_categories():
+    model = NormalizedModel(id="cat-model", name="Cat Model")
+    snap = create_snapshot(
+        [model],
+        aa_benchmarks={
+            "catmodel": {
+                "iq": 50.0,
+                "coding": 44.0,
+                "tps": 80.0,
+                "categories": {"legal": 36.0, "economics": 39.0},
+            }
+        },
+    )
+    merged = snap.models[0]
+    assert merged.aa_categories == {"legal": 36.0, "economics": 39.0}
+    assert merged.aa_iq == 50.0
 
 
 def test_fetch_aa_benchmarks_v2_paginates_and_reads_performance_v3():
@@ -874,8 +922,8 @@ def test_fetch_aa_benchmarks_v2_paginates_and_reads_performance_v3():
     bench = fetch_aa_benchmarks("k", client=client)
 
     assert seen == [1, 2]
-    assert bench["model-one"] == {"iq": 50.5, "coding": None, "tps": 123.4}
-    assert bench["model-two"] == {"iq": 60.0, "coding": None, "tps": 55.5}
+    assert bench["model-one"] == {"iq": 50.5, "coding": None, "tps": 123.4, "categories": {}}
+    assert bench["model-two"] == {"iq": 60.0, "coding": None, "tps": 55.5, "categories": {}}
 
 
 def test_fetch_aa_benchmarks_ignores_deprecated_performance_fields():
@@ -1155,7 +1203,7 @@ def test_fetch_aa_benchmarks_invalid_payloads_and_error_reporting():
 def test_save_snapshot_atomic_replace_keeps_old_on_failure(tmp_path, monkeypatch):
     import os
 
-    snap = Snapshot(schema_version=2, opencode_fetched_at="t", plan="go", models=[])
+    snap = Snapshot(schema_version=3, opencode_fetched_at="t", plan="go", models=[])
     path = tmp_path / "snap.json"
     save_snapshot(snap, path)
     before = path.read_text()
@@ -1188,7 +1236,7 @@ def test_load_snapshot_rejects_old_schema_and_incomplete_models(tmp_path):
 
     old = dict(payload, schema_version=1)
     path.write_text(json.dumps(old), encoding="utf-8")
-    with pytest.raises(ValueError, match="snapshot schema v1, expected v2; re-run fetch"):
+    with pytest.raises(ValueError, match="snapshot schema v1, expected v3; re-run fetch"):
         load_snapshot(path)
 
     model = dict(payload["models"][0])
