@@ -26,6 +26,7 @@ STANDARD_TIERS = ["heavy", "balanced", "light", "free"]
 PAID_TIERS = ("heavy", "balanced", "light")
 HEAVY_QUALITY_RATIO = 0.9
 BALANCED_QUALITY_RATIO = 0.6
+LIGHT_QUALITY_RATIO = 0.4
 
 
 class BenchmarksUnavailableError(ValueError):
@@ -203,10 +204,15 @@ def _rank_paid_tiers(
     balanced_pool = [
         m for m in frontier if quality(m) >= best_quality * BALANCED_QUALITY_RATIO
     ] or frontier
+    # A zero-burn model is always the lowest-burn frontier member, so light needs a
+    # quality floor or a much weaker free model would win it over a capable paid one.
+    light_pool = [
+        m for m in frontier if quality(m) >= best_quality * LIGHT_QUALITY_RATIO
+    ] or frontier
     return {
         "heavy": sorted(heavy_pool, key=lambda m: value_key(m, include_speed=True)),
         "balanced": sorted(balanced_pool, key=lambda m: value_key(m, include_speed=False)),
-        "light": sorted(frontier, key=light_key),
+        "light": sorted(light_pool, key=light_key),
     }
 
 

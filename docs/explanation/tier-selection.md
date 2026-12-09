@@ -131,10 +131,14 @@ Let `best` be the highest quality on the frontier. The tier rankings are:
 | --- | --- |
 | `heavy` | Highest `quality / burn` among frontier models with quality at least 90% of `best` |
 | `balanced` | Highest `quality / burn` among frontier models with quality at least 60% of `best` |
-| `light` | Lowest burn on the frontier, then highest quality, BPE and speed |
+| `light` | Lowest burn among frontier models with quality at least 40% of `best`, then highest quality, BPE and speed |
 
 The quality bands are inclusive. If a band is empty, that tier's pool falls back to the full
 frontier.
+
+`light` has a quality floor as well as `heavy` and `balanced`: a zero-burn model is always the
+lowest-burn frontier member, so without it a much weaker free model would win `light` over a
+capable paid one.
 
 The allocator then fills `heavy`, `balanced` and `light` in that order, preferring a model not
 already claimed. A later tier moves to the next candidate in its ranking rather than duplicate

@@ -373,7 +373,7 @@ def test_allocate_tiers():
     assert set(tiers.keys()) == {"heavy", "balanced", "light", "free"}
     assert tiers["heavy"] == "opencode-go/alpha-max"
     assert tiers["balanced"] == "opencode-go/beta-pro"
-    assert tiers["light"] == "opencode-go/beta-flash"
+    assert tiers["light"] == "opencode-go/beta-pro"
     assert tiers["free"] == "opencode-go/epsilon-free"
 
 
@@ -565,9 +565,10 @@ def test_allocate_tiers_pareto_comprehensive():
     tiers_cutoffs = _tiers(catalog)
     assert tiers_cutoffs["heavy"] == "opencode-go/f-heavy"
     # f-bal is the best quality-per-burn among models at least 60% as capable as heavy;
-    # f-light is below that floor, so light stays f-light.
+    # f-light is below the light quality floor, so light shares f-bal, the lowest-burn
+    # model in the pool.
     assert tiers_cutoffs["balanced"] == "opencode-go/f-bal"
-    assert tiers_cutoffs["light"] == "opencode-go/f-light"
+    assert tiers_cutoffs["light"] == "opencode-go/f-bal"
     assert tiers_cutoffs["free"] == "opencode-go/free-1"
 
     # 3. Small benchmarked list: tiers are still populated (sharing when needed)
@@ -1007,6 +1008,19 @@ def test_allocate_tiers_pareto_reuses_frontier_when_smaller_than_tiers():
     assert tiers["balanced"] == "opencode-go/m-heavy"
     assert tiers["light"] == "opencode-go/m-heavy"
     assert tiers["free"] == "opencode-go/m-free"
+
+
+def test_light_quality_floor_rejects_weak_zero_burn_model():
+    strong = make_model("strong-cheap", aa_iq=50.0, output=1.0, monthly_allowance=100.0)
+    weak_free = make_model("weak-free", aa_iq=10.0)
+
+    tiers = _tiers([strong, weak_free])
+    assert tiers["free"] == "opencode-go/weak-free"
+    # Without the floor, zero burn would make weak-free the light pick.
+    assert tiers["light"] == "opencode-go/strong-cheap"
+
+    # The band is a floor, not a hard filter: with nothing else, the weak model still fills it.
+    assert _tiers([weak_free])["light"] == "opencode-go/weak-free"
 
 
 def test_pareto_light_tier_ignores_dominated_models():
