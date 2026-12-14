@@ -234,26 +234,6 @@ def format_select_all_compact(
     return "\n".join(lines)
 
 
-def _tier_kv_lines(
-    entries: Iterable[
-        tuple[str | None, dict[str, str], dict[str, list[str]] | None, dict[str, str] | None]
-    ],
-    line: Callable[[str | None, str, str, str], str],
-) -> str:
-    """Format per-entry primary, name, then fallback lines (``STANDARD_TIERS`` order)."""
-    lines: list[str] = []
-    for plan, tiers, fallbacks, names in entries:
-        lines.extend(line(plan, tier, "", tiers.get(tier, "")) for tier in STANDARD_TIERS)
-        if names is not None:
-            lines.extend(line(plan, tier, "name", names.get(tier, "")) for tier in STANDARD_TIERS)
-        if fallbacks is not None:
-            lines.extend(
-                line(plan, tier, "fallbacks", ",".join(fallbacks.get(tier, [])))
-                for tier in STANDARD_TIERS
-            )
-    return "\n".join(lines)
-
-
 def _plan_slug(plan: str) -> str:
     """Return an environment/output-safe plan identifier."""
     return "".join(char if char.isalnum() else "_" for char in plan).strip("_").upper()
@@ -308,11 +288,27 @@ def _format_kv(
     provenance: dict[str, Any] | None,
     header: str | None,
 ) -> str:
-    """Provenance lines (unscoped), optional header line, then per-entry tier lines."""
+    """Provenance lines (unscoped), optional header line, then per-entry tier lines.
+
+    Per entry: primary, name, then fallback lines in ``STANDARD_TIERS`` order.
+    """
     lines = _provenance_lines(provenance, partial(_kv_line, style, None))
     if header is not None:
         lines.append(header)
-    return "\n".join([*lines, _tier_kv_lines(entries, partial(_kv_line, style))])
+    line = partial(_kv_line, style)
+    tier_lines: list[str] = []
+    for plan, tiers, fallbacks, names in entries:
+        tier_lines.extend(line(plan, tier, "", tiers.get(tier, "")) for tier in STANDARD_TIERS)
+        if names is not None:
+            tier_lines.extend(
+                line(plan, tier, "name", names.get(tier, "")) for tier in STANDARD_TIERS
+            )
+        if fallbacks is not None:
+            tier_lines.extend(
+                line(plan, tier, "fallbacks", ",".join(fallbacks.get(tier, [])))
+                for tier in STANDARD_TIERS
+            )
+    return "\n".join([*lines, "\n".join(tier_lines)])
 
 
 def format_select_env(

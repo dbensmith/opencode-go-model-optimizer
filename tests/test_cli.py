@@ -374,13 +374,13 @@ def test_cli_rank_filters(snap_path, capsys):
     assert free_models[0]["id"] == "sierra-free"
 
 
-def test_cli_select_plan_switch(tmp_path):
+def test_cli_select_plan_switch(tmp_path, capsys):
     out_snap_go = tmp_path / "snap_go.json"
     out_snap_plus = tmp_path / "snap_plus.json"
 
     with patched_sources(parse_catalogue_http(CATALOGUE_HTTP_DATA), docs=MDX_TEXT):
-        main(["fetch", "--plan", "go", "--out", str(out_snap_go)])
-        main(["fetch", "--plan", "go-plus", "--out", str(out_snap_plus)])
+        run_cli(capsys, "fetch", "--plan", "go", "--out", str(out_snap_go))
+        run_cli(capsys, "fetch", "--plan", "go-plus", "--out", str(out_snap_plus))
 
     snap_go = json.loads(out_snap_go.read_text(encoding="utf-8"))
     snap_plus = json.loads(out_snap_plus.read_text(encoding="utf-8"))
