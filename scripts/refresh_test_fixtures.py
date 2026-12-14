@@ -54,6 +54,8 @@ def resolve_snapshot_url(explicit: str | None = None) -> str:
     Precedence: ``--url``, then ``$OGMO_SNAPSHOT_URL``, then the Pages URL
     derived from this checkout's ``origin`` remote. A custom Pages domain
     cannot be derived from the remote; pass it via ``--url``/the env var.
+    The derived URL may redirect to the canonical custom-domain URL; set
+    ``$OGMO_SNAPSHOT_URL`` to that canonical URL to skip the redirect.
     """
     if explicit:
         return explicit

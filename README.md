@@ -30,17 +30,19 @@ flowchart LR
 ## Use the published picks
 
 CI refreshes the picks every eight hours (07:00, 15:00 and 23:00 UTC) and on pushes to `main`.
-Reading them needs no install or API key. The payload is served from the publishing repository's
-GitHub Pages site at `https://<owner>.github.io/ogmo/select.json`, where `<owner>` is the
-repository owner — the first component of this repository's `github.com/<owner>/ogmo` URL:
+Reading them needs no install or API key. The canonical payload URL is
+<https://ogmo.dev/ogmo/select.json>: the `ogmo.dev` domain belongs to the organization site and
+serves each repository's Pages site under its repository path. (For a fork, use that fork's own
+Pages base URL instead — conventionally `https://<owner>.github.io/ogmo/select.json`, where
+`<owner>` is the repository owner.)
 
 ```bash
 # All plans in one response, keyed by plan ID
-curl -s https://<owner>.github.io/ogmo/select.json \
+curl -s https://ogmo.dev/ogmo/select.json \
   | jq '.plans | with_entries(.value = .value.tiers)'
 
 # One plan's picks
-curl -s https://<owner>.github.io/ogmo/select.json \
+curl -s https://ogmo.dev/ogmo/select.json \
   | jq '.plans["go-plus"].tiers'
 ```
 
