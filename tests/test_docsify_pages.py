@@ -463,7 +463,9 @@ def test_relative_doc_links_resolve() -> None:
     for page in pages:
         for raw in link_re.findall(page.read_text(encoding="utf-8")):
             target = raw.split(" ", 1)[0].strip("<>")
-            if not target or target.startswith(("#", "http://", "https://", "mailto:")):
+            # "{{...}}" targets (e.g. {{REPO_URL}}) are substituted when the
+            # site is published/rendered, so they are not repo files.
+            if not target or target.startswith(("#", "http://", "https://", "mailto:", "{{")):
                 continue
             target = target.split("#", 1)[0].split("?", 1)[0]
             if not target:
@@ -508,17 +510,26 @@ def test_composite_action_and_hardening() -> None:
 
 def test_no_hardcoded_personal_or_repo_identifiers() -> None:
     dirs_to_check = ["docs", "scripts", ".github", "src", "tests"]
-    files_to_check = ["pyproject.toml", "README.md"]
+    files_to_check = ["pyproject.toml", "README.md", "CONTRIBUTING.md"]
 
     forbidden_patterns = [
         re.compile(
-            r"github\.com/(?!example/repo)[a-zA-Z0-9_-]+/(?:ogmo|opencode-go-model-optimizer)",
+            r"github\.com/(?!example/)[a-zA-Z0-9_-]+/(?:ogmo|opencode-go-model-optimizer)",
+            re.IGNORECASE,
+        ),
+        re.compile(
+            r"https?://(?!example\.github\.io)[a-zA-Z0-9-]+\.github\.io/[a-zA-Z0-9_-]+",
             re.IGNORECASE,
         ),
         re.compile(
             r"raw\.githubusercontent\.com/(?!<owner>/|anomalyco/)[a-zA-Z0-9_-]+/", re.IGNORECASE
         ),
         re.compile(r"authors\s*=\s*\[\s*\{\s*name\s*=", re.IGNORECASE),
+        # Past/former owner logins. Split so this file does not itself match
+        # the patterns it defines; URL patterns above cannot self-match
+        # because their escaped literals differ from the text they match.
+        re.compile("dbens" + "mith", re.IGNORECASE),
+        re.compile("ogm" + "odev", re.IGNORECASE),
     ]
 
     all_paths = []
@@ -529,7 +540,8 @@ def test_no_hardcoded_personal_or_repo_identifiers() -> None:
                 [
                     f
                     for f in d_path.rglob("*")
-                    if f.is_file() and f.suffix in (".py", ".yml", ".json", ".md", ".html", "")
+                    if f.is_file()
+                    and f.suffix in (".py", ".yml", ".yaml", ".json", ".md", ".html", ".sh", "")
                 ]
             )
     for f_name in files_to_check:

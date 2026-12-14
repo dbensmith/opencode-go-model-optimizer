@@ -3,8 +3,8 @@
 Pareto-efficient `heavy`, `balanced`, `light` and `free` model picks for every OpenCode Go plan,
 published as stable JSON.
 
-- **Docs & latest picks:** <https://ogmodev.github.io/ogmo/>
-- **Consumer JSON:** <https://ogmodev.github.io/ogmo/select.json>
+- **Docs:** [docs/_home.md](docs/_home.md) — the published site and its latest picks are generated from `docs/`
+- **Consumer JSON:** see [Use the published picks](#use-the-published-picks)
 
 ## What it does
 
@@ -30,15 +30,17 @@ flowchart LR
 ## Use the published picks
 
 CI refreshes the picks every eight hours (07:00, 15:00 and 23:00 UTC) and on pushes to `main`.
-Reading them needs no install or API key.
+Reading them needs no install or API key. The payload is served from the publishing repository's
+GitHub Pages site at `https://<owner>.github.io/ogmo/select.json`, where `<owner>` is the
+repository owner — the first component of this repository's `github.com/<owner>/ogmo` URL:
 
 ```bash
 # All plans in one response, keyed by plan ID
-curl -s https://ogmodev.github.io/ogmo/select.json \
+curl -s https://<owner>.github.io/ogmo/select.json \
   | jq '.plans | with_entries(.value = .value.tiers)'
 
 # One plan's picks
-curl -s https://ogmodev.github.io/ogmo/select.json \
+curl -s https://<owner>.github.io/ogmo/select.json \
   | jq '.plans["go-plus"].tiers'
 ```
 
@@ -46,7 +48,7 @@ curl -s https://ogmodev.github.io/ogmo/select.json \
 payload per plan (`go`, `go-plus`, `go-teams`), each with `tiers`, `names`, `fallbacks`, `snapshot`,
 `settings` and provenance timestamps. Top-level `plan`, `tiers` and related fields mirror the
 primary plan for older consumers. See the
-[JSON output reference](https://ogmodev.github.io/ogmo/#/reference/outputs)
+[JSON output reference](docs/reference/outputs.md)
 for every field.
 
 The same site publishes `rank.json`, `models.json`, the per-plan `plans/*.json` aliases,
@@ -95,21 +97,21 @@ unused models, so a tier moves to its next candidate before duplicating an earli
 | `diff` | Compare two snapshots (default `table`) |
 | `fetch` | Capture a normalized, timestamped snapshot |
 
-See the [CLI reference](https://ogmodev.github.io/ogmo/#/reference/cli)
+See the [CLI reference](docs/reference/cli.md)
 for every option, exit code and environment variable.
 
 ## Documentation
 
 The published docs are organized by the job you are doing:
 
-- [Getting started](https://ogmodev.github.io/ogmo/#/getting-started) — install, run and read your first selection
-- [Consume the published JSON](https://ogmodev.github.io/ogmo/#/how-to/consume-published-json)
-- [Tune picks for a workload](https://ogmodev.github.io/ogmo/#/how-to/choose-models-for-a-workload)
-- [Enforce privacy](https://ogmodev.github.io/ogmo/#/how-to/enforce-privacy)
-- [Snapshots & offline](https://ogmodev.github.io/ogmo/#/how-to/snapshots)
-- [Automate in CI](https://ogmodev.github.io/ogmo/#/how-to/automate-in-ci)
-- [How picks are made](https://ogmodev.github.io/ogmo/#/explanation/tier-selection)
-- [Data & freshness](https://ogmodev.github.io/ogmo/#/explanation/data-sources)
+- [Getting started](docs/getting-started.md) — install, run and read your first selection
+- [Consume the published JSON](docs/how-to/consume-published-json.md)
+- [Tune picks for a workload](docs/how-to/choose-models-for-a-workload.md)
+- [Enforce privacy](docs/how-to/enforce-privacy.md)
+- [Snapshots & offline](docs/how-to/snapshots.md)
+- [Automate in CI](docs/how-to/automate-in-ci.md)
+- [How picks are made](docs/explanation/tier-selection.md)
+- [Data & freshness](docs/explanation/data-sources.md)
 
 ## Development
 
