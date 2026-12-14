@@ -12,9 +12,9 @@ from opencode_go_model_optimizer.engine.tiers import (
     HEAVY_QUALITY_RATIO,
     PAID_TIERS,
 )
-from opencode_go_model_optimizer.numbers import finite_float
+from opencode_go_model_optimizer.numbers import finite_float, finite_float_or_zero
 
-from .common import _has_benchmarks, _model_burn_pct, _model_quality, _short_id
+from .common import _has_benchmarks, _model_burn_pct, _model_quality, _short_id, _write_text
 
 _SVG_CSS_STYLES = """
     :root {
@@ -231,8 +231,8 @@ def _render_catalog_ranking_svg(rank_models: list[dict[str, Any]]) -> str:
             f"{rank_s} {html.escape(short_id)}</text>"
         )
 
-        iq = finite_float(m.get("aa_iq")) or 0.0
-        coding = finite_float(m.get("aa_engineering")) or 0.0
+        iq = finite_float_or_zero(m.get("aa_iq"))
+        coding = finite_float_or_zero(m.get("aa_engineering"))
         burn = _model_burn_pct(m) or 0.0
         for val, y_pos, fill, label in (
             (iq, y_base + 6, "var(--c-blue)", f"{iq:.1f}"),
@@ -293,8 +293,8 @@ def _render_multi_plan_comparison_svg(plan_payloads: dict[str, dict[str, Any]]) 
             f'<text x="{tier_x + tier_w / 2:.1f}" y="345" text-anchor="middle" font-size="13" font-weight="600" fill="var(--text)">{tier}</text>'
         )
         for p_idx, p_name, ex in tier_entries:
-            allow_f = finite_float(ex.get("monthly_allowance")) or 0.0
-            burn_f = finite_float(ex.get("quota_burn_pct")) or 0.0
+            allow_f = finite_float_or_zero(ex.get("monthly_allowance"))
+            burn_f = finite_float_or_zero(ex.get("quota_burn_pct"))
             slot_x = tier_x + (tier_w * 0.06) + p_idx * plan_slot_w
             h_allow = max(0.0, (allow_f / p_max_val) * p_ph)
             h_burn = max(0.0, (min(burn_f, p_max_val) / p_max_val) * p_ph)
@@ -322,7 +322,6 @@ def generate_analysis_svgs(
     balanced_cutoff: float,
 ) -> list[str]:
     """Generate crisp, self-contained SVG charts for live Pareto analysis."""
-    charts_dir.mkdir(parents=True, exist_ok=True)
     specs = [
         (
             "pareto-frontier.svg",
@@ -341,5 +340,5 @@ def generate_analysis_svgs(
             ("multi-plan-comparison.svg", _render_multi_plan_comparison_svg(plan_payloads))
         )
     for filename, content in specs:
-        (charts_dir / filename).write_text(content, encoding="utf-8")
+        _write_text(charts_dir / filename, content)
     return [filename for filename, _ in specs]

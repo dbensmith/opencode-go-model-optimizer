@@ -26,6 +26,15 @@ def _format_diff_value(value: Any) -> str:
     return str(value)
 
 
+def _append_section(
+    sections: list[str], title: str, headers: list[str], rows: list[list[Any]]
+) -> None:
+    """Append a titled section table, skipping it when there are no rows."""
+    if rows:
+        sections.append(title)
+        sections.append(render_table(headers, rows))
+
+
 def format_diff_table(diff: SnapshotDiff) -> str:
     """Format a snapshot diff as human-readable ASCII table sections."""
     new_line = render_provenance_line(
@@ -46,48 +55,40 @@ def format_diff_table(diff: SnapshotDiff) -> str:
     sections: list[str] = [header]
 
     for title, model_ids in (("Added models:", diff.added), ("Removed models:", diff.removed)):
-        if model_ids:
-            sections.append(title)
-            sections.append(render_table(["Model ID"], [[model_id] for model_id in model_ids]))
+        _append_section(sections, title, ["Model ID"], [[model_id] for model_id in model_ids])
 
-    if diff.status_changes:
-        sections.append("Status changes:")
-        sections.append(
-            render_table(
-                ["Model ID", "Old", "New"],
-                [
-                    [model_id, change["old"], change["new"]]
-                    for model_id, change in diff.status_changes.items()
-                ],
-            )
-        )
+    _append_section(
+        sections,
+        "Status changes:",
+        ["Model ID", "Old", "New"],
+        [
+            [model_id, change["old"], change["new"]]
+            for model_id, change in diff.status_changes.items()
+        ],
+    )
     for title, changes in (
         ("Pricing / allowance changes:", diff.pricing_changes),
         ("Capability / benchmark changes:", diff.capability_changes),
         ("Privacy / region changes:", diff.privacy_changes),
     ):
-        if changes:
-            sections.append(title)
-            sections.append(
-                render_table(
-                    ["Model ID", "Field", "Old", "New"],
-                    [
-                        [model_id, field, _format_diff_value(old), _format_diff_value(new)]
-                        for model_id, fields in changes.items()
-                        for field, (old, new) in fields.items()
-                    ],
-                )
-            )
-    if diff.tier_changes:
-        sections.append("Tier changes:")
-        sections.append(
-            render_table(
-                ["Tier", "Old", "New"],
-                [
-                    [tier, change["old"] or "None", change["new"] or "None"]
-                    for tier, change in diff.tier_changes.items()
-                ],
-            )
+        _append_section(
+            sections,
+            title,
+            ["Model ID", "Field", "Old", "New"],
+            [
+                [model_id, field, _format_diff_value(old), _format_diff_value(new)]
+                for model_id, fields in changes.items()
+                for field, (old, new) in fields.items()
+            ],
         )
+    _append_section(
+        sections,
+        "Tier changes:",
+        ["Tier", "Old", "New"],
+        [
+            [tier, change["old"] or "None", change["new"] or "None"]
+            for tier, change in diff.tier_changes.items()
+        ],
+    )
 
     return "\n\n".join(sections)

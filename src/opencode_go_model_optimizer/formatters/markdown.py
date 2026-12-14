@@ -6,12 +6,9 @@ import json
 import math
 import re
 from collections.abc import Callable, Iterable
-from typing import Any, TypeGuard
+from typing import Any
 
-
-def is_number(val: Any) -> TypeGuard[int | float]:
-    """Return True when ``val`` is an int or float (excluding bool)."""
-    return isinstance(val, (int, float)) and not isinstance(val, bool)
+from opencode_go_model_optimizer.numbers import is_number
 
 
 def fence_for(text: str) -> str:
@@ -46,6 +43,13 @@ def format_cost_value(val: Any, *, zero_is_free: bool = True) -> str:
     if is_number(val):
         return "Free" if zero_is_free and val == 0 else f"${val:.2f}/1M"
     return str(val)
+
+
+def format_turn_cost(value: Any) -> str:
+    """Format a per-turn USD cost value, or ``-`` when it is unavailable."""
+    if is_number(value):
+        return f"${value:.4f}"
+    return "-"
 
 
 def format_int(val: Any) -> str:

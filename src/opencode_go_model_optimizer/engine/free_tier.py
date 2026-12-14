@@ -3,7 +3,11 @@
 from collections.abc import Set as AbstractSet
 
 from opencode_go_model_optimizer.engine.criteria import is_eligible_free
-from opencode_go_model_optimizer.ingest.models import NormalizedModel, matches_any_id
+from opencode_go_model_optimizer.ingest.models import (
+    DEFAULT_PLAN,
+    NormalizedModel,
+    matches_any_id,
+)
 
 
 def recency_key(m: NormalizedModel) -> tuple[tuple[int, ...], int, str]:
@@ -14,7 +18,7 @@ def recency_key(m: NormalizedModel) -> tuple[tuple[int, ...], int, str]:
 def rank_free_models(
     models: list[NormalizedModel],
     skip_models: AbstractSet[str] | None = None,
-    plan: str = "go",
+    plan: str = DEFAULT_PLAN,
 ) -> list[NormalizedModel]:
     """Rank eligible free models by release date desc, context desc, model id asc."""
     skips = skip_models or frozenset()

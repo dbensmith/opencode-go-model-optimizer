@@ -23,7 +23,7 @@ from opencode_go_model_optimizer.ingest.snapshot import (
 )
 from tests.conftest import CATALOGUE_HTTP_DATA as OC
 from tests.conftest import MDX_TEXT as MDX
-from tests.conftest import SYNTHETIC_AA_BENCHMARKS
+from tests.conftest import SYNTHETIC_AA_BENCHMARKS, run_cli_capture
 from tests.factories import make_model
 
 
@@ -220,49 +220,53 @@ def _snapshot_file(tmp_path: Path) -> Path:
     return path
 
 
-def _select(tmp_path, capsys, *flags):
-    rc = main(["select", "--snapshot", str(_snapshot_file(tmp_path)), *flags])
-    cap = capsys.readouterr()
-    assert rc == 0
-    return json.loads(cap.out), cap.err
+@pytest.fixture
+def privacy_snapshot(tmp_path: Path) -> Path:
+    return _snapshot_file(tmp_path)
 
 
-def test_cli_flags_filter_free_tier(tmp_path, capsys):
-    out, _ = _select(tmp_path, capsys)
+def _select(capsys, path: Path, *flags):
+    out, err = run_cli_capture(capsys, "select", "--snapshot", str(path), *flags)
+    return json.loads(out), err
+
+
+def test_cli_flags_filter_free_tier(privacy_snapshot, capsys):
+    out, _ = _select(capsys, privacy_snapshot)
     assert out["tiers"]["free"] == "opencode-go/free-plain"
-    out, _ = _select(tmp_path, capsys, "--allow-free-training")
+    out, _ = _select(capsys, privacy_snapshot, "--allow-free-training")
     assert out["tiers"]["free"] == "opencode-go/free-train"
-    out, _ = _select(tmp_path, capsys, "--allow-global-region")
+    out, _ = _select(capsys, privacy_snapshot, "--allow-global-region")
     assert out["tiers"]["free"] == "opencode-go/free-global"
-    out, _ = _select(tmp_path, capsys, "--allow-global-region", "--allow-free-training")
+    out, _ = _select(capsys, privacy_snapshot, "--allow-global-region", "--allow-free-training")
     assert out["tiers"]["free"] == "opencode-go/free-global"
-    out, _ = _select(tmp_path, capsys, "--require-zdr")
+    out, _ = _select(capsys, privacy_snapshot, "--require-zdr")
     assert out["tiers"]["free"] == "opencode-go/free-plain"
-    out, _ = _select(tmp_path, capsys, "--require-zdr", "--allow-global-region")
+    out, _ = _select(capsys, privacy_snapshot, "--require-zdr", "--allow-global-region")
     assert out["tiers"]["free"] == "opencode-go/free-global"
-    out, _ = _select(tmp_path, capsys, "--max-retention-days", "0", "--top-n", "3")
+    out, _ = _select(capsys, privacy_snapshot, "--max-retention-days", "0", "--top-n", "3")
     assert "opencode-go/paid" not in json.dumps(out["fallbacks"])
 
 
-def test_pinned_model_excluded_by_privacy_warns(tmp_path, capsys):
-    out, err = _select(tmp_path, capsys, "--prefer", "free=free-global")
+def test_pinned_model_excluded_by_privacy_warns(privacy_snapshot, capsys):
+    out, err = _select(capsys, privacy_snapshot, "--prefer", "free=free-global")
     assert "preferred model 'free-global' for tier 'free' excluded by privacy filters" in err
     assert out["tiers"]["free"] != "opencode-go/free-global"
-    out, err = _select(tmp_path, capsys, "--prefer", "free=free-global", "--allow-global-region")
+    out, err = _select(
+        capsys, privacy_snapshot, "--prefer", "free=free-global", "--allow-global-region"
+    )
     assert "excluded by privacy" not in err
     assert out["tiers"]["free"] == "opencode-go/free-global"
 
 
-def test_explain_and_rank_include_privacy(tmp_path, capsys):
-    out, _ = _select(tmp_path, capsys, "--explain", "--allow-global-region")
+def test_explain_and_rank_include_privacy(privacy_snapshot, capsys):
+    out, _ = _select(capsys, privacy_snapshot, "--explain", "--allow-global-region")
     assert out["explanations"]["free"]["privacy"]["requires_global_region"] is True
-    path = _snapshot_file(tmp_path)
     assert (
         main(
             [
                 "rank",
                 "--snapshot",
-                str(path),
+                str(privacy_snapshot),
                 "--format",
                 "json",
                 "--allow-global-region",
@@ -278,7 +282,7 @@ def test_explain_and_rank_include_privacy(tmp_path, capsys):
             [
                 "rank",
                 "--snapshot",
-                str(path),
+                str(privacy_snapshot),
                 "--format",
                 "table",
                 "--allow-global-region",

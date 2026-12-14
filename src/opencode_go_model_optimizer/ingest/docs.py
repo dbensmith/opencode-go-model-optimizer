@@ -7,7 +7,7 @@ from typing import Any
 
 import httpx
 
-from opencode_go_model_optimizer.ingest.http import client_scope
+from opencode_go_model_optimizer.ingest.http import get_text
 
 DOCS_URL = "https://raw.githubusercontent.com/anomalyco/opencode/dev/services/site/src/docs/content/console/go.mdx"
 
@@ -126,7 +126,4 @@ def fetch_docs_mdx(
     client: httpx.Client | None = None,
 ) -> str:
     """Fetch raw OpenCode Go documentation MDX."""
-    with client_scope(client) as http:
-        response = http.get(url)
-        response.raise_for_status()
-        return response.text
+    return get_text(client, url)

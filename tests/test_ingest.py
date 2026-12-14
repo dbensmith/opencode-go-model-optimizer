@@ -61,7 +61,14 @@ from opencode_go_model_optimizer.ingest.snapshot import (
     save_snapshot,
 )
 from opencode_go_model_optimizer.timestamps import format_timestamp
-from tests.conftest import FIXTURES_DIR, TEST_CONSOLE_PROFILES, isolated_env
+from tests.conftest import (
+    CATALOGUE_HTTP_DATA,
+    FIXTURES_DIR,
+    MDX_TEXT,
+    TEST_CONSOLE_PROFILES,
+    mock_http_client,
+    patched_sources,
+)
 from tests.factories import make_model
 
 
@@ -98,14 +105,11 @@ def test_parse_catalogue_cli():
 
     delta = next(m for m in models if m.id == "delta-contributor")
     assert delta.is_zero_cost is True
-    assert delta.is_zero_cost is True
 
 
 def test_parse_catalogue_http():
 
-    http_text = (FIXTURES_DIR / "catalogue_http.json").read_text(encoding="utf-8")
-    data = json.loads(http_text)
-    models = parse_catalogue_http(data)
+    models = parse_catalogue_http(CATALOGUE_HTTP_DATA)
 
     assert len(models) == 14
     alpha = models[0]
@@ -141,11 +145,8 @@ def test_parse_catalogue_http_uses_opencode_go_provider_not_owned_by():
 
 
 def test_snapshot_lifecycle(tmp_path):
-    mdx_text = (FIXTURES_DIR / "go_docs.mdx").read_text(encoding="utf-8")
-    data = json.loads((FIXTURES_DIR / "catalogue_http.json").read_text(encoding="utf-8"))
-
-    models = parse_catalogue_http(data)
-    snap = create_snapshot(models, privacy=parse_privacy(mdx_text))
+    models = parse_catalogue_http(CATALOGUE_HTTP_DATA)
+    snap = create_snapshot(models, privacy=parse_privacy(MDX_TEXT))
     assert snap.schema_version == 4
     assert snap.plan == "go"
     assert len(snap.models) == 14
@@ -258,6 +259,15 @@ def test_parse_catalogue_cli_edge_cases():
 
 def _http_ok(payload):
     return httpx.Response(200, json=payload, request=httpx.Request("GET", "http://test"))
+
+
+def _aa_fetch(payload=None, *, handler=None, api_key="k"):
+    """Fetch AA benchmarks through a mock client; return (result, errors, stats)."""
+    client = mock_http_client(handler or (lambda request: httpx.Response(200, json=payload)))
+    errors: list[str] = []
+    stats: dict[str, object] = {}
+    result = fetch_aa_benchmarks(api_key, client=client, errors=errors, stats=stats)
+    return result, errors, stats
 
 
 def test_fetch_catalogue_http_primary_does_not_call_cli():
@@ -386,9 +396,7 @@ def test_fetch_aa_benchmarks():
 
     # 1. Success with client=None (creates own client)
     with patch("httpx.Client.get") as mock_get:
-        mock_get.return_value = httpx.Response(
-            200, json=api_response, request=httpx.Request("GET", "http://test")
-        )
+        mock_get.return_value = _http_ok(api_response)
         benchmarks = fetch_aa_benchmarks("valid-key")
         assert "model-slug-1" in benchmarks
         assert "modelslug1" in benchmarks
@@ -452,30 +460,17 @@ def test_fetch_and_build_with_aa_key():
     # Test fetch_and_build_snapshot with AA_API_KEY env set
     dummy_model = make_model("snap-m", name="Snap Model", plan_allowances={"go": 50.0})
 
-    with (
-        patch.dict(os.environ, {"AA_API_KEY": "dummy-key"}),
-        patch(
-            "opencode_go_model_optimizer.ingest.snapshot.fetch_catalogue",
-            return_value=[dummy_model],
-        ),
-        patch(
-            "opencode_go_model_optimizer.ingest.snapshot.fetch_docs_mdx",
-            return_value="",
-        ),
-        patch(
-            "opencode_go_model_optimizer.ingest.snapshot.fetch_aa_benchmarks",
-            return_value={"snapmodel": {"iq": 65.0, "engineering": 60.0, "tps": 30.0}},
-        ),
-        patch(
-            "opencode_go_model_optimizer.ingest.snapshot.fetch_models_dev",
-            return_value={
-                "snap-m": {
-                    "release_date": "2026-02-01",
-                    "context": 256000,
-                    "output": 32000,
-                }
-            },
-        ),
+    with patched_sources(
+        [dummy_model],
+        models_dev={
+            "snap-m": {
+                "release_date": "2026-02-01",
+                "context": 256000,
+                "output": 32000,
+            }
+        },
+        aa_return={"snapmodel": {"iq": 65.0, "engineering": 60.0, "tps": 30.0}},
+        env={"AA_API_KEY": "dummy-key"},
     ):
         snap = fetch_and_build_snapshot(plan="go")
         assert len(snap.models) == 1
@@ -547,9 +542,8 @@ def test_same_plan_cache_load_applies_request_estimate(tmp_path):
         request_estimates={"go": estimate},
     )
     snap = Snapshot(opencode_fetched_at="2026-01-01T00:00:00Z", plan="go", models=[model])
-    with patch.dict(os.environ, {"XDG_CACHE_HOME": str(tmp_path)}):
-        save_cached_snapshot(snap)
-        loaded = load_cached_snapshot("go", ttl_seconds=3600)
+    save_cached_snapshot(snap)
+    loaded = load_cached_snapshot("go", ttl_seconds=3600)
 
     assert loaded is not None
     assert loaded.models[0].request_estimate == estimate
@@ -559,17 +553,7 @@ def test_fetch_and_build_snapshot_custom_client():
     # Test fetch_and_build_snapshot with user-provided client (should not close user client)
     custom_client = httpx.Client()
     dummy_model = make_model("custom-m", plan_allowances={"go": 15.0})
-    with (
-        patch(
-            "opencode_go_model_optimizer.ingest.snapshot.fetch_catalogue",
-            return_value=[dummy_model],
-        ),
-        patch("opencode_go_model_optimizer.ingest.snapshot.fetch_docs_mdx", return_value=""),
-        patch(
-            "opencode_go_model_optimizer.ingest.snapshot.fetch_models_dev",
-            return_value={},
-        ),
-    ):
+    with patched_sources([dummy_model]):
         snap = fetch_and_build_snapshot(plan="go", client=custom_client)
         assert len(snap.models) == 1
         assert not custom_client.is_closed
@@ -639,25 +623,7 @@ def test_fetch_and_build_snapshot_benchmark_matching_by_id_and_name():
     target_mod1 = make_model("m_coding", name="Target 1", plan_allowances={"go": 15.0})
     target_mod2 = make_model("unmatched-id", name="Pretty Model v1", plan_allowances={"go": 15.0})
 
-    with (
-        patch(
-            "opencode_go_model_optimizer.ingest.snapshot.fetch_catalogue",
-            return_value=[target_mod1, target_mod2],
-        ),
-        patch(
-            "opencode_go_model_optimizer.ingest.snapshot.fetch_docs_mdx",
-            return_value="",
-        ),
-        patch(
-            "opencode_go_model_optimizer.ingest.snapshot.fetch_aa_benchmarks",
-            return_value=aa,
-        ),
-        patch(
-            "opencode_go_model_optimizer.ingest.snapshot.fetch_models_dev",
-            return_value={},
-        ),
-        patch.dict("os.environ", isolated_env(AA_API_KEY="k"), clear=True),
-    ):
+    with patched_sources([target_mod1, target_mod2], aa_return=aa, env={"AA_API_KEY": "k"}):
         snap = fetch_and_build_snapshot(plan="go")
         by_id = {m.id: m for m in snap.models}
 
@@ -676,37 +642,36 @@ def test_norm_name_lru_cache():
 
 
 def test_cross_plan_cache_sharing(tmp_path):
-    with patch.dict(os.environ, {"XDG_CACHE_HOME": str(tmp_path)}):
-        # Save a fresh cache for plan="go" with plan_allowances for "go-plus" and "go-teams"
-        model = make_model(
-            "multi-plan-mod",
-            monthly_allowance=15.0,
-            plan_allowances={"go": 15.0, "go-plus": 60.0, "go-teams": float("inf")},
-        )
-        snap_go = Snapshot(
-            schema_version=4,
-            opencode_fetched_at="2026-01-01T00:00:00Z",
-            plan="go",
-            models=[model],
-            metadata=SnapshotMetadata(),
-        )
-        save_cached_snapshot(snap_go)
+    # Save a fresh cache for plan="go" with plan_allowances for "go-plus" and "go-teams"
+    model = make_model(
+        "multi-plan-mod",
+        monthly_allowance=15.0,
+        plan_allowances={"go": 15.0, "go-plus": 60.0, "go-teams": float("inf")},
+    )
+    snap_go = Snapshot(
+        schema_version=4,
+        opencode_fetched_at="2026-01-01T00:00:00Z",
+        plan="go",
+        models=[model],
+        metadata=SnapshotMetadata(),
+    )
+    save_cached_snapshot(snap_go)
 
-        # Loading "go-plus" when snapshot-go-plus.json does not exist hits the shared "go" cache
-        shared_plus = load_cached_snapshot("go-plus", ttl_seconds=3600)
-        assert shared_plus is not None
-        assert shared_plus.plan == "go-plus"
-        assert shared_plus.models[0].monthly_allowance == 60.0
+    # Loading "go-plus" when snapshot-go-plus.json does not exist hits the shared "go" cache
+    shared_plus = load_cached_snapshot("go-plus", ttl_seconds=3600)
+    assert shared_plus is not None
+    assert shared_plus.plan == "go-plus"
+    assert shared_plus.models[0].monthly_allowance == 60.0
 
-        shared_teams = load_cached_snapshot("go-teams", ttl_seconds=3600)
-        assert shared_teams is not None
-        assert shared_teams.plan == "go-teams"
-        assert shared_teams.models[0].monthly_allowance == float("inf")
+    shared_teams = load_cached_snapshot("go-teams", ttl_seconds=3600)
+    assert shared_teams is not None
+    assert shared_teams.plan == "go-teams"
+    assert shared_teams.models[0].monthly_allowance == float("inf")
 
-        # Corrupt other plan cache file triggers exception branch and returns None
-        target_file = get_cache_snapshot_path("go")
-        target_file.write_text("{ corrupt json", encoding="utf-8")
-        assert load_cached_snapshot("go-plus", ttl_seconds=3600) is None
+    # Corrupt other plan cache file triggers exception branch and returns None
+    target_file = get_cache_snapshot_path("go")
+    target_file.write_text("{ corrupt json", encoding="utf-8")
+    assert load_cached_snapshot("go-plus", ttl_seconds=3600) is None
 
 
 def test_parse_models_dev_payload():
@@ -755,18 +720,14 @@ def test_fetch_models_dev_success_and_failure():
     payload = {"opencode-go": {"models": {"m": {"release_date": "2026-01-01"}}}}
 
     with patch("httpx.Client.get") as mock_get:
-        mock_get.return_value = httpx.Response(
-            200, json=payload, request=httpx.Request("GET", "http://test")
-        )
+        mock_get.return_value = _http_ok(payload)
         assert fetch_models_dev() == {"m": {"release_date": "2026-01-01"}}
 
     with patch("httpx.Client.get", side_effect=httpx.HTTPError("offline")):
         assert fetch_models_dev() == {}
 
     custom_client = MagicMock()
-    custom_client.get.return_value = httpx.Response(
-        200, json=payload, request=httpx.Request("GET", "http://test")
-    )
+    custom_client.get.return_value = _http_ok(payload)
     assert fetch_models_dev(client=custom_client) == {"m": {"release_date": "2026-01-01"}}
     custom_client.close.assert_not_called()
 
@@ -823,9 +784,7 @@ def test_fetch_aa_benchmarks_robust_parsing():
             },
         ]
     }
-    client = httpx.Client(
-        transport=httpx.MockTransport(lambda r: httpx.Response(200, json=api_response))
-    )
+    client = mock_http_client(lambda r: httpx.Response(200, json=api_response))
     bench = fetch_aa_benchmarks("k", client=client)
     assert bench["null-evals"] == {"iq": None, "engineering": None, "tps": 10.0, "categories": {}}
     assert bench["list-evals"]["iq"] is None
@@ -850,9 +809,7 @@ def test_fetch_aa_benchmarks_collects_capability_categories():
             }
         ]
     }
-    client = httpx.Client(
-        transport=httpx.MockTransport(lambda r: httpx.Response(200, json=api_response))
-    )
+    client = mock_http_client(lambda r: httpx.Response(200, json=api_response))
     bench = fetch_aa_benchmarks("k", client=client)
     assert bench["cat-model"]["categories"] == {
         "finance_and_accounting": 42.0,
@@ -918,7 +875,7 @@ def test_fetch_aa_benchmarks_v2_paginates_and_reads_performance_v3():
         seen.append(page)
         return httpx.Response(200, json=pages[page])
 
-    client = httpx.Client(transport=httpx.MockTransport(handler))
+    client = mock_http_client(handler)
     bench = fetch_aa_benchmarks("k", client=client)
 
     assert seen == [1, 2]
@@ -945,9 +902,7 @@ def test_fetch_aa_benchmarks_ignores_deprecated_performance_fields():
         },
         {"slug": "legacy-top-level", "median_output_tokens_per_second": 999.0},
     ]
-    client = httpx.Client(
-        transport=httpx.MockTransport(lambda r: httpx.Response(200, json={"data": items}))
-    )
+    client = mock_http_client(lambda r: httpx.Response(200, json={"data": items}))
 
     bench = fetch_aa_benchmarks("k", client=client)
 
@@ -958,10 +913,9 @@ def test_fetch_aa_benchmarks_ignores_deprecated_performance_fields():
 
 
 def test_fetch_aa_benchmarks_rejects_non_object_payload():
-    client = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, json=[])))
-    errors: list[str] = []
+    result, errors, _stats = _aa_fetch([])
 
-    assert fetch_aa_benchmarks("k", client=client, errors=errors) == {}
+    assert result == {}
     assert errors == ["Artificial Analysis fetch failed (ValueError)"]
 
 
@@ -969,11 +923,9 @@ def test_fetch_aa_benchmarks_reports_http_status_without_leaking_key():
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(401, json={"error": "API key is required"})
 
-    client = httpx.Client(transport=httpx.MockTransport(handler))
-    errors: list[str] = []
-    bench = fetch_aa_benchmarks("super-secret-key", client=client, errors=errors)
+    result, errors, _stats = _aa_fetch(handler=handler, api_key="super-secret-key")
 
-    assert bench == {}
+    assert result == {}
     assert errors == ["Artificial Analysis returned HTTP 401 (API key is required)"]
     assert "super-secret-key" not in " ".join(errors)
 
@@ -988,7 +940,7 @@ def test_fetch_aa_benchmarks_429_reports_reset_and_retry_without_leaking_key():
             headers={"x-ratelimit-reset": "1795895369", "retry-after": "70023"},
         )
 
-    client = httpx.Client(transport=httpx.MockTransport(handler))
+    client = mock_http_client(handler)
     errors: list[str] = []
     assert fetch_aa_benchmarks("super-secret-key", client=client, errors=errors) == {}
     assert errors == ["Artificial Analysis returned HTTP 429 (resets at 2026-11-28T19:49:29Z)"]
@@ -1003,7 +955,7 @@ def test_fetch_aa_benchmarks_429_reports_reset_and_retry_without_leaking_key():
             headers={"retry-after": "120"},
         )
 
-    client2 = httpx.Client(transport=httpx.MockTransport(handler_retry_only))
+    client2 = mock_http_client(handler_retry_only)
     errors2: list[str] = []
     assert fetch_aa_benchmarks("k", client=client2, errors=errors2) == {}
     assert errors2 == [
@@ -1023,15 +975,12 @@ def test_classify_aa_failure_distinguishes_transient_from_real():
 def test_fetch_aa_benchmarks_records_classification_in_stats(tmp_path):
     from opencode_go_model_optimizer.ingest.artificial_analysis import clear_aa_rate_limit
 
-    with patch.dict(os.environ, {"XDG_CACHE_HOME": str(tmp_path)}):
-        for status, expected in ((429, True), (401, False), (500, True)):
-            client = httpx.Client(
-                transport=httpx.MockTransport(lambda _r, s=status: httpx.Response(s))
-            )
-            stats: dict[str, object] = {}
-            assert fetch_aa_benchmarks("k", client=client, errors=[], stats=stats) == {}
-            assert stats["error_transient"] is expected
-            clear_aa_rate_limit()
+    for status, expected in ((429, True), (401, False), (500, True)):
+        client = mock_http_client(lambda _r, s=status: httpx.Response(s))
+        stats: dict[str, object] = {}
+        assert fetch_aa_benchmarks("k", client=client, errors=[], stats=stats) == {}
+        assert stats["error_transient"] is expected
+        clear_aa_rate_limit()
 
 
 def test_fetch_aa_benchmarks_effort_dedup_and_alias_matching():
@@ -1130,9 +1079,7 @@ def test_fetch_aa_benchmarks_effort_dedup_and_alias_matching():
             "evaluations": {"artificial_analysis_intelligence_index": 40.0},
         },
     ]
-    client = httpx.Client(
-        transport=httpx.MockTransport(lambda r: httpx.Response(200, json={"data": items}))
-    )
+    client = mock_http_client(lambda r: httpx.Response(200, json={"data": items}))
     bench = fetch_aa_benchmarks("k", client=client)
 
     models = [
@@ -1177,9 +1124,7 @@ def test_aa_exact_release_beats_generic_id():
             "evaluations": {"artificial_analysis_intelligence_index": 32.6},
         },
     ]
-    client = httpx.Client(
-        transport=httpx.MockTransport(lambda r: httpx.Response(200, json={"data": items}))
-    )
+    client = mock_http_client(lambda r: httpx.Response(200, json={"data": items}))
     bench = fetch_aa_benchmarks("k", client=client)
     model = make_model(
         "model-a",
@@ -1192,17 +1137,12 @@ def test_aa_exact_release_beats_generic_id():
 
 def test_fetch_aa_benchmarks_invalid_payloads_and_error_reporting():
     for bad_payload in ("not-a-container", {"data": "not-a-list"}):
-        client = httpx.Client(
-            transport=httpx.MockTransport(lambda r, p=bad_payload: httpx.Response(200, json=p))
-        )
-        errors: list[str] = []
-        assert fetch_aa_benchmarks("k", client=client, errors=errors) == {}
+        result, errors, _stats = _aa_fetch(bad_payload)
+        assert result == {}
         assert errors == ["Artificial Analysis fetch failed (ValueError)"]
 
 
 def test_save_snapshot_atomic_replace_keeps_old_on_failure(tmp_path, monkeypatch):
-    import os
-
     snap = Snapshot(schema_version=4, opencode_fetched_at="t", plan="go", models=[])
     path = tmp_path / "snap.json"
     save_snapshot(snap, path)
@@ -1221,8 +1161,6 @@ def test_save_snapshot_atomic_replace_keeps_old_on_failure(tmp_path, monkeypatch
 
 
 def _umask() -> int:
-    import os
-
     mask = os.umask(0)
     os.umask(mask)
     return mask
@@ -1247,11 +1185,10 @@ def test_load_snapshot_rejects_old_schema_and_incomplete_models(tmp_path):
         load_snapshot(path)
 
     # An old cached snapshot counts as no cache at all.
-    with patch.dict(os.environ, {"XDG_CACHE_HOME": str(tmp_path)}):
-        cache_path = save_cached_snapshot(Snapshot.model_validate(payload))
-        assert cache_path is not None
-        cache_path.write_text(json.dumps(old), encoding="utf-8")
-        assert load_cached_snapshot(ttl_seconds=math.inf) is None
+    cache_path = save_cached_snapshot(Snapshot.model_validate(payload))
+    assert cache_path is not None
+    cache_path.write_text(json.dumps(old), encoding="utf-8")
+    assert load_cached_snapshot(ttl_seconds=math.inf) is None
 
 
 def test_lookup_named_row_matches_id_or_name():
@@ -1307,10 +1244,6 @@ def test_extract_multipliers_malformed():
 
 
 def test_fetch_catalogue_http_empty_models(monkeypatch):
-    from unittest.mock import MagicMock
-
-    from opencode_go_model_optimizer.ingest.catalogue import fetch_catalogue
-
     mock_client = MagicMock()
     mock_resp = MagicMock()
     mock_resp.status_code = 200
@@ -1442,8 +1375,6 @@ def test_create_snapshot_unsupported_multiplier_warning():
 
 
 def test_source_recorder_untracked_url():
-    import httpx
-
     from opencode_go_model_optimizer.ingest.snapshot import _SourceRecorder
 
     recorder = _SourceRecorder()
@@ -1473,13 +1404,12 @@ def _go_catalogue_item(model_id: str = "alpha", **go: object) -> dict:
     }
 
 
+def _parse(*items, **kwargs):
+    return parse_catalogue_http({"object": "list", "data": list(items)}, **kwargs)
+
+
 def test_catalogue_http_reads_go_usage_and_privacy_flags():
-    (model,) = parse_catalogue_http(
-        {
-            "object": "list",
-            "data": [_go_catalogue_item("alpha", training=True, zdr=False, limited_regions=True)],
-        }
-    )
+    (model,) = _parse(_go_catalogue_item("alpha", training=True, zdr=False, limited_regions=True))
     assert model.model_type == "chat"
     assert model.plan_allowances == {"go": 15.0, "go-plus": 60.0, "go-teams": 20.0}
     assert model.privacy is not None
@@ -1493,13 +1423,13 @@ def test_catalogue_http_reads_go_usage_and_privacy_flags():
 def test_catalogue_http_skips_null_go_usage_for_free_models():
     item = _go_catalogue_item("free", monthly_usage=None)
     item["cost"] = {"text": {"input": {"price": 0, "cache": {"read": 0}}, "output": {"price": 0}}}
-    (model,) = parse_catalogue_http({"object": "list", "data": [item]})
+    (model,) = _parse(item)
     assert model.plan_allowances == {}
     assert model.is_zero_cost is True
 
 
 def test_create_snapshot_uses_catalogue_allowances_without_docs_pricing():
-    models = parse_catalogue_http({"object": "list", "data": [_go_catalogue_item("alpha")]})
+    models = _parse(_go_catalogue_item("alpha"))
     snap = create_snapshot(models)
 
     alpha = next(m for m in snap.models if m.id == "alpha")
@@ -1517,7 +1447,7 @@ def test_non_chat_models_are_excluded_from_tiers():
     chat = _go_catalogue_item("chat-model")
     embedding = _go_catalogue_item("embedding-model")
     embedding["type"] = "embedding"
-    models = parse_catalogue_http({"object": "list", "data": [chat, embedding]})
+    models = _parse(chat, embedding)
     for m in models:
         m.aa_iq = 60.0
         m.aa_engineering = 55.0
@@ -1541,19 +1471,14 @@ def _item_with_prices(model_id: str, inp: float, cache: float, out: float, **go)
 
 
 def test_catalogue_http_computes_console_request_estimates():
-    (model,) = parse_catalogue_http(
-        {
-            "object": "list",
-            "data": [
-                _item_with_prices(
-                    "test-model",
-                    1.0,
-                    0.5,
-                    2.0,
-                    monthly_usage={"go": 15, "go-plus": 60, "go-teams": 16},
-                )
-            ],
-        },
+    (model,) = _parse(
+        _item_with_prices(
+            "test-model",
+            1.0,
+            0.5,
+            2.0,
+            monthly_usage={"go": 15, "go-plus": 60, "go-teams": 16},
+        ),
         profiles=TEST_CONSOLE_PROFILES,
     )
     assert model.request_estimates["go"].per_5h == 114
@@ -1563,39 +1488,29 @@ def test_catalogue_http_computes_console_request_estimates():
 
 
 def test_catalogue_http_request_estimates_use_default_profile():
-    (model,) = parse_catalogue_http(
-        {
-            "object": "list",
-            "data": [
-                _item_with_prices(
-                    "unknown-model",
-                    1.0,
-                    0.5,
-                    2.0,
-                    monthly_usage={"go": 15, "go-plus": 60, "go-teams": 16},
-                )
-            ],
-        },
+    (model,) = _parse(
+        _item_with_prices(
+            "unknown-model",
+            1.0,
+            0.5,
+            2.0,
+            monthly_usage={"go": 15, "go-plus": 60, "go-teams": 16},
+        ),
         profiles=RequestProfiles(default=(800, 65_000, 250), by_model={}),
     )
     assert model.request_estimates["go"].per_5h == 89
 
 
 def test_catalogue_http_ignores_unpublished_go_requests():
-    (model,) = parse_catalogue_http(
-        {
-            "object": "list",
-            "data": [
-                _item_with_prices(
-                    "test-model",
-                    1.0,
-                    0.5,
-                    2.0,
-                    monthly_usage={"go": 15, "go-plus": 60, "go-teams": 16},
-                    requests=100,
-                )
-            ],
-        },
+    (model,) = _parse(
+        _item_with_prices(
+            "test-model",
+            1.0,
+            0.5,
+            2.0,
+            monthly_usage={"go": 15, "go-plus": 60, "go-teams": 16},
+            requests=100,
+        ),
         profiles=RequestProfiles(default=(1, 1, 1), by_model={"test-model": (1, 1, 1)}),
     )
     # go.requests is never published; estimates come from the console profile instead.
@@ -1606,25 +1521,20 @@ def test_catalogue_http_ignores_unpublished_go_requests():
 def test_catalogue_http_request_estimates_are_unlimited_for_free_models():
     item = _go_catalogue_item("free", monthly_usage=None)
     item["cost"] = {"text": {"input": {"price": 0, "cache": {"read": 0}}, "output": {"price": 0}}}
-    (model,) = parse_catalogue_http({"object": "list", "data": [item]})
+    (model,) = _parse(item)
     for plan in ("go", "go-plus", "go-teams"):
         assert model.request_estimates[plan].per_5h == float("inf")
 
 
 def test_apply_plan_attaches_matching_request_estimate():
-    (model,) = parse_catalogue_http(
-        {
-            "object": "list",
-            "data": [
-                _item_with_prices(
-                    "test-model",
-                    1.0,
-                    0.5,
-                    2.0,
-                    monthly_usage={"go": 15, "go-plus": 60, "go-teams": 16},
-                )
-            ],
-        },
+    (model,) = _parse(
+        _item_with_prices(
+            "test-model",
+            1.0,
+            0.5,
+            2.0,
+            monthly_usage={"go": 15, "go-plus": 60, "go-teams": 16},
+        ),
         profiles=TEST_CONSOLE_PROFILES,
     )
     apply_plan([model], "go-plus")
@@ -1700,7 +1610,7 @@ def test_fetch_console_profiles_reads_the_component_bundle():
             return httpx.Response(200, text=js)
         return httpx.Response(500)
 
-    client = httpx.Client(transport=httpx.MockTransport(handler))
+    client = mock_http_client(handler)
     profiles = fetch_console_profiles(client=client)
     assert profiles is not None
     assert profiles.by_model["m"] == (1, 2, 3)
@@ -1708,7 +1618,7 @@ def test_fetch_console_profiles_reads_the_component_bundle():
 
 def test_fetch_console_profiles_reports_failure():
     errors: list[str] = []
-    client = httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(503)))
+    client = mock_http_client(lambda _: httpx.Response(503))
     assert fetch_console_profiles(client=client, errors=errors) is None
     assert errors and "console profile fetch failed" in errors[0]
 
@@ -1734,14 +1644,7 @@ def test_fetch_and_build_applies_scraped_console_profiles():
         cache_read=0.5,
         plan_allowances={"go": 15.0},
     )
-    with (
-        patch(
-            "opencode_go_model_optimizer.ingest.snapshot.fetch_catalogue",
-            return_value=[model],
-        ),
-        patch("opencode_go_model_optimizer.ingest.snapshot.fetch_docs_mdx", return_value=""),
-        patch("opencode_go_model_optimizer.ingest.snapshot.fetch_models_dev", return_value={}),
-    ):
+    with patched_sources([model]):
         snap = fetch_and_build_snapshot(plan="go")
     assert snap.models[0].request_estimates["go"].per_5h == 114
 
@@ -1755,12 +1658,7 @@ def test_fetch_and_build_fails_without_console_profiles():
         plan_allowances={"go": 15.0},
     )
     with (
-        patch(
-            "opencode_go_model_optimizer.ingest.snapshot.fetch_catalogue",
-            return_value=[model],
-        ),
-        patch("opencode_go_model_optimizer.ingest.snapshot.fetch_docs_mdx", return_value=""),
-        patch("opencode_go_model_optimizer.ingest.snapshot.fetch_models_dev", return_value={}),
+        patched_sources([model]),
         patch(
             "opencode_go_model_optimizer.ingest.snapshot.fetch_console_profiles",
             return_value=None,
@@ -1785,61 +1683,58 @@ def test_artificial_analysis_module_exports_and_lookup():
 
 
 def test_aa_benchmark_cache_lifecycle(tmp_path):
-    from datetime import UTC, datetime
-
     from opencode_go_model_optimizer.ingest.artificial_analysis import (
         get_aa_cache_path,
         load_cached_aa_benchmarks_with_age,
         save_cached_aa_benchmarks,
     )
 
-    with patch.dict(os.environ, {"XDG_CACHE_HOME": str(tmp_path)}):
-        assert save_cached_aa_benchmarks({}) is None
+    assert save_cached_aa_benchmarks({}) is None
+    assert load_cached_aa_benchmarks_with_age(ttl_seconds=3600) is None
+
+    data = {"glm5": {"iq": 88.0, "engineering": 82.0, "tps": 90.0}}
+    saved = save_cached_aa_benchmarks(data)
+    assert saved == get_aa_cache_path()
+    assert saved is not None and saved.exists()
+
+    assert load_cached_aa_benchmarks_with_age(ttl_seconds=0) is None
+    loaded = load_cached_aa_benchmarks_with_age(ttl_seconds=3600)
+    assert loaded is not None and loaded[0] == data
+
+    # Age is computed from payload fetched_at even when mtime is brand new (CI restore).
+    old_ts = datetime.fromtimestamp(time.time() - 7200, tz=UTC).isoformat(timespec="seconds")
+    saved.write_text(
+        json.dumps({"schema_version": 2, "fetched_at": old_ts, "benchmarks": data}),
+        encoding="utf-8",
+    )
+    assert load_cached_aa_benchmarks_with_age(ttl_seconds=3600) is None
+    loaded_age = load_cached_aa_benchmarks_with_age(ttl_seconds=86400)
+    assert loaded_age is not None
+    assert loaded_age[0] == data
+    assert loaded_age[1] >= 7199
+
+    # A missing or unparseable fetched_at means no cache (never a file-mtime guess).
+    saved.write_text(json.dumps({"schema_version": 2, "benchmarks": data}), encoding="utf-8")
+    assert load_cached_aa_benchmarks_with_age(ttl_seconds=3600) is None
+    saved.write_text(
+        json.dumps({"schema_version": 2, "fetched_at": "bad-ts", "benchmarks": data}),
+        encoding="utf-8",
+    )
+    assert load_cached_aa_benchmarks_with_age(ttl_seconds=math.inf) is None
+    with patch("time.time", return_value=time.time() + 4000):
         assert load_cached_aa_benchmarks_with_age(ttl_seconds=3600) is None
 
-        data = {"glm5": {"iq": 88.0, "engineering": 82.0, "tps": 90.0}}
-        saved = save_cached_aa_benchmarks(data)
-        assert saved == get_aa_cache_path()
-        assert saved is not None and saved.exists()
+    saved.write_text('{"schema_version": 99, "benchmarks": {}}', encoding="utf-8")
+    assert load_cached_aa_benchmarks_with_age(ttl_seconds=3600) is None
 
-        assert load_cached_aa_benchmarks_with_age(ttl_seconds=0) is None
-        loaded = load_cached_aa_benchmarks_with_age(ttl_seconds=3600)
-        assert loaded is not None and loaded[0] == data
+    saved.write_text("{corrupt", encoding="utf-8")
+    assert load_cached_aa_benchmarks_with_age(ttl_seconds=3600) is None
 
-        # Age is computed from payload fetched_at even when mtime is brand new (CI restore).
-        old_ts = datetime.fromtimestamp(time.time() - 7200, tz=UTC).isoformat(timespec="seconds")
-        saved.write_text(
-            json.dumps({"schema_version": 2, "fetched_at": old_ts, "benchmarks": data}),
-            encoding="utf-8",
-        )
-        assert load_cached_aa_benchmarks_with_age(ttl_seconds=3600) is None
-        loaded_age = load_cached_aa_benchmarks_with_age(ttl_seconds=86400)
-        assert loaded_age is not None
-        assert loaded_age[0] == data
-        assert loaded_age[1] >= 7199
-
-        # A missing or unparseable fetched_at means no cache (never a file-mtime guess).
-        saved.write_text(json.dumps({"schema_version": 2, "benchmarks": data}), encoding="utf-8")
-        assert load_cached_aa_benchmarks_with_age(ttl_seconds=3600) is None
-        saved.write_text(
-            json.dumps({"schema_version": 2, "fetched_at": "bad-ts", "benchmarks": data}),
-            encoding="utf-8",
-        )
-        assert load_cached_aa_benchmarks_with_age(ttl_seconds=math.inf) is None
-        with patch("time.time", return_value=time.time() + 4000):
-            assert load_cached_aa_benchmarks_with_age(ttl_seconds=3600) is None
-
-        saved.write_text('{"schema_version": 99, "benchmarks": {}}', encoding="utf-8")
-        assert load_cached_aa_benchmarks_with_age(ttl_seconds=3600) is None
-
-        saved.write_text("{corrupt", encoding="utf-8")
-        assert load_cached_aa_benchmarks_with_age(ttl_seconds=3600) is None
-
-        with patch(
-            "opencode_go_model_optimizer.ingest.cache.atomic_write_text",
-            side_effect=OSError("disk full"),
-        ):
-            assert save_cached_aa_benchmarks(data) is None
+    with patch(
+        "opencode_go_model_optimizer.ingest.cache.atomic_write_text",
+        side_effect=OSError("disk full"),
+    ):
+        assert save_cached_aa_benchmarks(data) is None
 
 
 def test_aa_rate_limit_cooldown_lifecycle_and_zero_request_short_circuit(tmp_path):
@@ -1851,155 +1746,148 @@ def test_aa_rate_limit_cooldown_lifecycle_and_zero_request_short_circuit(tmp_pat
     )
 
     secret_key = "aa_super_secret_token"
-    with patch.dict(os.environ, {"XDG_CACHE_HOME": str(tmp_path)}):
-        assert load_aa_rate_limit() is None
-        assert save_aa_rate_limit(int(time.time()) - 10) is None
-        assert save_aa_rate_limit(True) is None
-        assert save_aa_rate_limit(0) is None
-        assert save_aa_rate_limit(10**20) is None
+    assert load_aa_rate_limit() is None
+    assert save_aa_rate_limit(int(time.time()) - 10) is None
+    assert save_aa_rate_limit(True) is None
+    assert save_aa_rate_limit(0) is None
+    assert save_aa_rate_limit(10**20) is None
 
-        future_reset = int(time.time()) + 3600
-        calls = 0
+    future_reset = int(time.time()) + 3600
+    calls = 0
 
-        def handler_429(request: httpx.Request) -> httpx.Response:
-            nonlocal calls
-            calls += 1
-            return httpx.Response(
-                429,
-                headers={
-                    "x-ratelimit-limit": "100",
-                    "x-ratelimit-remaining": "not-an-int",
-                    "x-ratelimit-reset": str(future_reset),
-                },
-                json={"error": f"Rate limit exceeded {secret_key}"},
-            )
-
-        client = httpx.Client(transport=httpx.MockTransport(handler_429))
-        errors1: list[str] = []
-        stats1: dict[str, object] = {}
-        assert fetch_aa_benchmarks(secret_key, client=client, errors=errors1, stats=stats1) == {}
-        assert calls == 1
-        assert stats1["requests"] == 1
-        assert stats1["ratelimit_limit"] == 100
-        assert "ratelimit_remaining" not in stats1
-        assert get_aa_ratelimit_path().exists()
-        assert secret_key not in get_aa_ratelimit_path().read_text(encoding="utf-8")
-
-        # Second call during cooldown makes ZERO HTTP requests.
-        errors2: list[str] = []
-        stats2: dict[str, object] = {}
-        assert fetch_aa_benchmarks(secret_key, client=client, errors=errors2, stats=stats2) == {}
-        assert calls == 1
-        assert stats2["requests"] == 0
-        assert stats2["cooldown_active"] is True
-        assert "skipped live request during local cooldown" in errors2[0]
-
-        # Retry-After fallback when x-ratelimit-reset is absent.
-        clear_aa_rate_limit()
-        assert load_aa_rate_limit() is None
-
-        def handler_retry_after(request: httpx.Request) -> httpx.Response:
-            return httpx.Response(429, headers={"retry-after": "120"}, json={"error": "slow down"})
-
-        retry_client = httpx.Client(transport=httpx.MockTransport(handler_retry_after))
-        assert fetch_aa_benchmarks("k", client=retry_client, errors=[]) == {}
-        loaded_rl = load_aa_rate_limit()
-        assert loaded_rl is not None
-        assert loaded_rl["reset_at"] > time.time()
-
-        # Successful live fetch clears any leftover expired/stale cooldown file.
-        clear_aa_rate_limit()
-        ok_client = httpx.Client(
-            transport=httpx.MockTransport(
-                lambda _: httpx.Response(
-                    200,
-                    headers={"x-ratelimit-limit": "100", "x-ratelimit-remaining": "99"},
-                    json={"data": [{"slug": "m1", "name": "M1", "evaluations": {}}]},
-                )
-            )
+    def handler_429(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return httpx.Response(
+            429,
+            headers={
+                "x-ratelimit-limit": "100",
+                "x-ratelimit-remaining": "not-an-int",
+                "x-ratelimit-reset": str(future_reset),
+            },
+            json={"error": f"Rate limit exceeded {secret_key}"},
         )
-        ok_stats: dict[str, object] = {}
-        res = fetch_aa_benchmarks("k", client=ok_client, stats=ok_stats)
-        assert "m1" in res
-        assert ok_stats["requests"] == 1
-        assert ok_stats["pages_fetched"] == 1
-        assert ok_stats["ratelimit_remaining"] == 99
-        assert not get_aa_ratelimit_path().exists()
 
-        # Corrupt / expired / invalid reset / invalid save paths handled cleanly.
-        rl_path = save_aa_rate_limit(int(time.time()) + 60)
-        assert rl_path is not None
-        rl_path.write_text(
-            json.dumps({"schema_version": 1, "reset_at": int(time.time()) - 5}),
-            encoding="utf-8",
+    result1, _errors1, stats1 = _aa_fetch(handler=handler_429, api_key=secret_key)
+    assert result1 == {}
+    assert calls == 1
+    assert stats1["requests"] == 1
+    assert stats1["ratelimit_limit"] == 100
+    assert "ratelimit_remaining" not in stats1
+    assert get_aa_ratelimit_path().exists()
+    assert secret_key not in get_aa_ratelimit_path().read_text(encoding="utf-8")
+
+    # Second call during cooldown makes ZERO HTTP requests.
+    result2, errors2, stats2 = _aa_fetch(handler=handler_429, api_key=secret_key)
+    assert result2 == {}
+    assert calls == 1
+    assert stats2["requests"] == 0
+    assert stats2["cooldown_active"] is True
+    assert "skipped live request during local cooldown" in errors2[0]
+
+    # Retry-After fallback when x-ratelimit-reset is absent.
+    clear_aa_rate_limit()
+    assert load_aa_rate_limit() is None
+
+    def handler_retry_after(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(429, headers={"retry-after": "120"}, json={"error": "slow down"})
+
+    retry_client = mock_http_client(handler_retry_after)
+    assert fetch_aa_benchmarks("k", client=retry_client, errors=[]) == {}
+    loaded_rl = load_aa_rate_limit()
+    assert loaded_rl is not None
+    assert loaded_rl["reset_at"] > time.time()
+
+    # Successful live fetch clears any leftover expired/stale cooldown file.
+    clear_aa_rate_limit()
+    ok_client = mock_http_client(
+        lambda _: httpx.Response(
+            200,
+            headers={"x-ratelimit-limit": "100", "x-ratelimit-remaining": "99"},
+            json={"data": [{"slug": "m1", "name": "M1", "evaluations": {}}]},
         )
-        assert load_aa_rate_limit() is None
-        rl_path.write_text("{bad", encoding="utf-8")
-        assert load_aa_rate_limit() is None
-        rl_path.write_text('{"schema_version": 2}', encoding="utf-8")
-        assert load_aa_rate_limit() is None
-        with patch(
-            "opencode_go_model_optimizer.ingest.cache.atomic_write_text",
-            side_effect=OSError("full"),
-        ):
-            assert save_aa_rate_limit(int(time.time()) + 60) is None
+    )
+    ok_stats: dict[str, object] = {}
+    res = fetch_aa_benchmarks("k", client=ok_client, stats=ok_stats)
+    assert "m1" in res
+    assert ok_stats["requests"] == 1
+    assert ok_stats["pages_fetched"] == 1
+    assert ok_stats["ratelimit_remaining"] == 99
+    assert not get_aa_ratelimit_path().exists()
+
+    # Corrupt / expired / invalid reset / invalid save paths handled cleanly.
+    rl_path = save_aa_rate_limit(int(time.time()) + 60)
+    assert rl_path is not None
+    rl_path.write_text(
+        json.dumps({"schema_version": 1, "reset_at": int(time.time()) - 5}),
+        encoding="utf-8",
+    )
+    assert load_aa_rate_limit() is None
+    rl_path.write_text("{bad", encoding="utf-8")
+    assert load_aa_rate_limit() is None
+    rl_path.write_text('{"schema_version": 2}', encoding="utf-8")
+    assert load_aa_rate_limit() is None
+    with patch(
+        "opencode_go_model_optimizer.ingest.cache.atomic_write_text",
+        side_effect=OSError("full"),
+    ):
+        assert save_aa_rate_limit(int(time.time()) + 60) is None
 
 
 def test_aa_preflight_quota_guard_aborts_incomplete_pagination(tmp_path):
     from opencode_go_model_optimizer.ingest.artificial_analysis import load_aa_rate_limit
 
-    with patch.dict(os.environ, {"XDG_CACHE_HOME": str(tmp_path)}):
-        # remaining=1 but total_pages=4 -> needs 3 more pages -> aborts after page 1.
-        pages_hit = 0
+    # remaining=1 but total_pages=4 -> needs 3 more pages -> aborts after page 1.
+    pages_hit = 0
 
-        def handler_low_quota(request: httpx.Request) -> httpx.Response:
-            nonlocal pages_hit
-            pages_hit += 1
-            return httpx.Response(
-                200,
-                headers={
-                    "x-ratelimit-limit": "100",
-                    "x-ratelimit-remaining": "1",
-                    "x-ratelimit-reset": str(int(time.time()) + 1800),
-                },
-                json={
-                    "data": [{"slug": "m1", "name": "M1", "evaluations": {}}],
-                    "pagination": {"current_page": 1, "total_pages": 4, "has_more": True},
-                },
-            )
-
-        client = httpx.Client(transport=httpx.MockTransport(handler_low_quota))
-        errors: list[str] = []
-        assert fetch_aa_benchmarks("k", client=client, errors=errors) == {}
-        assert pages_hit == 1
-        assert (
-            "quota too low to finish pagination (1 request(s) remaining, 3 more page(s) needed"
-            in errors[0]
+    def handler_low_quota(request: httpx.Request) -> httpx.Response:
+        nonlocal pages_hit
+        pages_hit += 1
+        return httpx.Response(
+            200,
+            headers={
+                "x-ratelimit-limit": "100",
+                "x-ratelimit-remaining": "1",
+                "x-ratelimit-reset": str(int(time.time()) + 1800),
+            },
+            json={
+                "data": [{"slug": "m1", "name": "M1", "evaluations": {}}],
+                "pagination": {"current_page": 1, "total_pages": 4, "has_more": True},
+            },
         )
 
-        # remaining=0 mid-pagination -> saves cooldown file as well.
-        zero_pages = 0
+    client = mock_http_client(handler_low_quota)
+    errors: list[str] = []
+    assert fetch_aa_benchmarks("k", client=client, errors=errors) == {}
+    assert pages_hit == 1
+    assert (
+        "quota too low to finish pagination (1 request(s) remaining, 3 more page(s) needed"
+        in errors[0]
+    )
 
-        def handler_zero_mid(request: httpx.Request) -> httpx.Response:
-            nonlocal zero_pages
-            zero_pages += 1
-            return httpx.Response(
-                200,
-                headers={
-                    "x-ratelimit-limit": "100",
-                    "x-ratelimit-remaining": "0",
-                    "x-ratelimit-reset": str(int(time.time()) + 1800),
-                },
-                json={
-                    "data": [{"slug": "m1", "name": "M1", "evaluations": {}}],
-                    "pagination": {"has_more": True},
-                },
-            )
+    # remaining=0 mid-pagination -> saves cooldown file as well.
+    zero_pages = 0
 
-        zero_client = httpx.Client(transport=httpx.MockTransport(handler_zero_mid))
-        assert fetch_aa_benchmarks("k", client=zero_client, errors=[]) == {}
-        assert zero_pages == 1
-        assert load_aa_rate_limit() is not None
+    def handler_zero_mid(request: httpx.Request) -> httpx.Response:
+        nonlocal zero_pages
+        zero_pages += 1
+        return httpx.Response(
+            200,
+            headers={
+                "x-ratelimit-limit": "100",
+                "x-ratelimit-remaining": "0",
+                "x-ratelimit-reset": str(int(time.time()) + 1800),
+            },
+            json={
+                "data": [{"slug": "m1", "name": "M1", "evaluations": {}}],
+                "pagination": {"has_more": True},
+            },
+        )
+
+    zero_client = mock_http_client(handler_zero_mid)
+    assert fetch_aa_benchmarks("k", client=zero_client, errors=[]) == {}
+    assert zero_pages == 1
+    assert load_aa_rate_limit() is not None
 
 
 def test_fetch_and_build_snapshot_uses_and_populates_aa_cache(tmp_path):
@@ -2104,111 +1992,83 @@ def test_fetch_and_build_snapshot_uses_and_populates_aa_cache(tmp_path):
         assert snap_cool.intelligence_fetched_at is None
 
 
-def test_failed_aa_fetch_serves_cache_of_any_age(tmp_path, capsys):
-    """Stale-if-error: a failed refresh uses the last cached benchmarks, however old."""
-    from opencode_go_model_optimizer.ingest.artificial_analysis import save_cached_aa_benchmarks
+_AA_DATA = {"snapmodel": {"iq": 70.0, "engineering": 65.0, "tps": 80.0}}
 
-    model = make_model("snap-m", name="Snap Model", output=2.0, plan_allowances={"go": 50.0})
-    aa_data = {"snapmodel": {"iq": 70.0, "engineering": 65.0, "tps": 80.0}}
-    stale_at = format_timestamp(datetime.now(UTC) - timedelta(days=9))
-    save_cached_aa_benchmarks(aa_data, fetched_at=stale_at)
 
-    def fake_fetch(api_key, client=None, errors=None, stats=None):
+def _erroring_aa_fetch(message):
+    def fetch(api_key, client=None, errors=None, stats=None):
         if errors is not None:
-            errors.append("Artificial Analysis returned HTTP 429")
+            errors.append(message)
         return {}
 
-    with (
-        patch.dict(os.environ, isolated_env(AA_API_KEY="k"), clear=True),
-        patch("opencode_go_model_optimizer.ingest.snapshot.fetch_catalogue", return_value=[model]),
-        patch("opencode_go_model_optimizer.ingest.snapshot.fetch_docs_mdx", return_value=""),
-        patch("opencode_go_model_optimizer.ingest.snapshot.fetch_models_dev", return_value={}),
-        patch(
-            "opencode_go_model_optimizer.ingest.snapshot.fetch_aa_benchmarks",
-            side_effect=fake_fetch,
+    return fetch
+
+
+def _stale_aa_cache():
+    from opencode_go_model_optimizer.ingest.artificial_analysis import save_cached_aa_benchmarks
+
+    stale_at = format_timestamp(datetime.now(UTC) - timedelta(days=9))
+    save_cached_aa_benchmarks(_AA_DATA, fetched_at=stale_at)
+    return stale_at
+
+
+@pytest.mark.parametrize(
+    ("env_extra", "aa_fetch", "expected_error", "error_fragment"),
+    [
+        (
+            {"AA_API_KEY": "k"},
+            _erroring_aa_fetch("Artificial Analysis returned HTTP 429"),
+            "Artificial Analysis returned HTTP 429",
+            "HTTP 429",
         ),
-    ):
+        ({}, None, "AA_API_KEY is not set", "AA_API_KEY is not set"),
+    ],
+)
+def test_failed_aa_fetch_serves_stale_cache(
+    env_extra, aa_fetch, expected_error, error_fragment, capsys
+):
+    """Stale-if-error: a failed refresh uses the last cached benchmarks, however old."""
+    stale_at = _stale_aa_cache()
+    model = make_model("snap-m", name="Snap Model", output=2.0, plan_allowances={"go": 50.0})
+
+    with patched_sources([model], aa_side_effect=aa_fetch, env=env_extra):
         snap = fetch_and_build_snapshot(plan="go", aa_cache_ttl=3600)
 
     assert snap.metadata.benchmark_source == "aa_stale"
-    assert snap.metadata.benchmark_error == "Artificial Analysis returned HTTP 429"
+    assert snap.metadata.benchmark_error == expected_error
     assert snap.intelligence_fetched_at == stale_at
     assert snap.models[0].aa_iq == 70.0
     err = capsys.readouterr().err
     assert "warning: Artificial Analysis fetch failed; using cached benchmarks" in err
-    assert stale_at in err and "HTTP 429" in err and "old)" in err
+    assert stale_at in err and error_fragment in err and "old)" in err
 
 
-def test_failed_aa_fetch_without_cache_has_no_benchmarks(capsys):
+@pytest.mark.parametrize(
+    ("env_extra", "aa_fetch", "expected_error", "warning_fragment"),
+    [
+        (
+            {"AA_API_KEY": "k"},
+            _erroring_aa_fetch("Artificial Analysis returned HTTP 401"),
+            "Artificial Analysis returned HTTP 401",
+            "HTTP 401",
+        ),
+        ({}, None, "AA_API_KEY is not set", "benchmarks unavailable"),
+    ],
+)
+def test_aa_fetch_failure_without_cache_has_no_benchmarks(
+    env_extra, aa_fetch, expected_error, warning_fragment, capsys
+):
     """With no cached benchmarks at all, a failed refresh yields no AA data."""
     model = make_model("snap-m", name="Snap Model", output=2.0, plan_allowances={"go": 50.0})
 
-    def fake_fetch(api_key, client=None, errors=None, stats=None):
-        if errors is not None:
-            errors.append("Artificial Analysis returned HTTP 401")
-        return {}
-
-    with (
-        patch.dict(os.environ, isolated_env(AA_API_KEY="k"), clear=True),
-        patch("opencode_go_model_optimizer.ingest.snapshot.fetch_catalogue", return_value=[model]),
-        patch("opencode_go_model_optimizer.ingest.snapshot.fetch_docs_mdx", return_value=""),
-        patch("opencode_go_model_optimizer.ingest.snapshot.fetch_models_dev", return_value={}),
-        patch(
-            "opencode_go_model_optimizer.ingest.snapshot.fetch_aa_benchmarks",
-            side_effect=fake_fetch,
-        ),
-    ):
+    with patched_sources([model], aa_side_effect=aa_fetch, env=env_extra):
         snap = fetch_and_build_snapshot(plan="go", aa_cache_ttl=3600)
 
     assert snap.metadata.benchmark_source == "none"
-    assert snap.metadata.benchmark_error == "Artificial Analysis returned HTTP 401"
+    assert snap.metadata.benchmark_error == expected_error
     assert snap.intelligence_fetched_at is None
     assert all(m.aa_iq is None for m in snap.models)
-    assert any("HTTP 401" in w for w in snap.warnings)
-
-
-def test_keyless_run_uses_any_age_aa_cache(tmp_path, capsys):
-    """No key means no live fetch: any cached benchmarks are served as stale."""
-    from opencode_go_model_optimizer.ingest.artificial_analysis import save_cached_aa_benchmarks
-
-    model = make_model("snap-m", name="Snap Model", output=2.0, plan_allowances={"go": 50.0})
-    aa_data = {"snapmodel": {"iq": 70.0, "engineering": 65.0, "tps": 80.0}}
-    stale_at = format_timestamp(datetime.now(UTC) - timedelta(days=9))
-    save_cached_aa_benchmarks(aa_data, fetched_at=stale_at)
-
-    with (
-        patch.dict(os.environ, isolated_env(), clear=True),
-        patch("opencode_go_model_optimizer.ingest.snapshot.fetch_catalogue", return_value=[model]),
-        patch("opencode_go_model_optimizer.ingest.snapshot.fetch_docs_mdx", return_value=""),
-        patch("opencode_go_model_optimizer.ingest.snapshot.fetch_models_dev", return_value={}),
-    ):
-        snap = fetch_and_build_snapshot(plan="go", aa_cache_ttl=3600)
-
-    assert snap.metadata.benchmark_source == "aa_stale"
-    assert snap.metadata.benchmark_error == "AA_API_KEY is not set"
-    assert snap.intelligence_fetched_at == stale_at
-    assert snap.models[0].aa_iq == 70.0
-    err = capsys.readouterr().err
-    assert "warning: Artificial Analysis fetch failed; using cached benchmarks" in err
-    assert "AA_API_KEY is not set" in err and stale_at in err and "old)" in err
-
-
-def test_keyless_run_without_aa_cache_has_no_benchmarks(capsys):
-    """A key-less run with no cache at all keeps the non-zero ranking failure."""
-    model = make_model("snap-m", name="Snap Model", output=2.0, plan_allowances={"go": 50.0})
-    with (
-        patch.dict(os.environ, isolated_env(), clear=True),
-        patch("opencode_go_model_optimizer.ingest.snapshot.fetch_catalogue", return_value=[model]),
-        patch("opencode_go_model_optimizer.ingest.snapshot.fetch_docs_mdx", return_value=""),
-        patch("opencode_go_model_optimizer.ingest.snapshot.fetch_models_dev", return_value={}),
-    ):
-        snap = fetch_and_build_snapshot(plan="go", aa_cache_ttl=3600)
-
-    assert snap.metadata.benchmark_source == "none"
-    assert snap.metadata.benchmark_error == "AA_API_KEY is not set"
-    assert snap.intelligence_fetched_at is None
-    assert all(m.aa_iq is None for m in snap.models)
-    assert any("benchmarks unavailable" in w for w in snap.warnings)
+    assert any(warning_fragment in w for w in snap.warnings)
 
 
 def test_fetch_and_build_snapshot_infinite_aa_ttl_any_age_then_live(tmp_path):
@@ -2229,7 +2089,7 @@ def test_fetch_and_build_snapshot_infinite_aa_ttl_any_age_then_live(tmp_path):
             stats.update({"requests": 4, "pages_fetched": 4})
         return live_data
 
-    client = httpx.Client(transport=httpx.MockTransport(fail_if_requested))
+    client = mock_http_client(fail_if_requested)
     with (
         patch.dict(os.environ, {"XDG_CACHE_HOME": str(tmp_path), "AA_API_KEY": "k"}, clear=True),
         patch(

@@ -7,7 +7,6 @@ numbers, so the verifier reads the hydrated rows' screen-reader values — see
 scripts/verify_console_hydration.py.
 """
 
-import importlib.util
 import os
 import shlex
 import subprocess
@@ -17,12 +16,10 @@ from unittest.mock import Mock
 import pytest
 
 from opencode_go_model_optimizer.ingest.console import RequestProfiles
+from tests.conftest import load_script
 
 _SCRIPT_PATH = Path(__file__).resolve().parents[2] / "scripts" / "verify_console_hydration.py"
-_SPEC = importlib.util.spec_from_file_location("verify_console_hydration", _SCRIPT_PATH)
-assert _SPEC and _SPEC.loader
-_MOD = importlib.util.module_from_spec(_SPEC)
-_SPEC.loader.exec_module(_MOD)
+_MOD = load_script("verify_console_hydration", _SCRIPT_PATH)
 
 
 def test_main_fetches_console_profiles_once(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -7,8 +7,11 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
+from typing import Any
 
 import httpx
+
+from opencode_go_model_optimizer.constants import PROG
 
 
 def package_version() -> str:
@@ -19,7 +22,7 @@ def package_version() -> str:
         return "0+unknown"
 
 
-USER_AGENT = f"opencode-go-model-optimizer/{package_version()}"
+USER_AGENT = f"{PROG}/{package_version()}"
 
 
 @contextmanager
@@ -30,6 +33,22 @@ def client_scope(client: httpx.Client | None) -> Iterator[httpx.Client]:
         return
     with httpx.Client(timeout=10.0, headers={"User-Agent": USER_AGENT}) as owned:
         yield owned
+
+
+def get_text(client: httpx.Client | None, url: str, **kwargs: Any) -> str:
+    """GET ``url`` and return the response text, raising on HTTP error status."""
+    with client_scope(client) as http:
+        response = http.get(url, **kwargs)
+        response.raise_for_status()
+        return response.text
+
+
+def get_json(client: httpx.Client | None, url: str, **kwargs: Any) -> Any:
+    """GET ``url`` and return the decoded JSON body, raising on HTTP error status."""
+    with client_scope(client) as http:
+        response = http.get(url, **kwargs)
+        response.raise_for_status()
+        return response.json()
 
 
 def _default_file_mode() -> int:

@@ -1,53 +1,19 @@
 """Tests for snapshot drift diffing."""
 
-import math
-
 import pytest
 
 from opencode_go_model_optimizer.engine.diff import diff_snapshots
 from opencode_go_model_optimizer.engine.tiers import BenchmarksUnavailableError
-from opencode_go_model_optimizer.ingest.models import (
-    NormalizedModel,
-    RequestEstimate,
-    Snapshot,
-    SnapshotMetadata,
-)
-from tests.factories import make_model
+from opencode_go_model_optimizer.ingest.models import NormalizedModel, Snapshot
+from tests.factories import attach_general_mix_estimates, make_model, make_snapshot
 
 
 def _snapshot(opencode_fetched_at: str, models: list[NormalizedModel]) -> Snapshot:
-    return Snapshot(
-        schema_version=4,
-        opencode_fetched_at=opencode_fetched_at,
-        plan="go",
-        models=models,
-        metadata=SnapshotMetadata(),
-    )
-
-
-def _with_estimates(models: list[NormalizedModel]) -> list[NormalizedModel]:
-    """Attach general-mix request estimates so tier assignment has finite burns."""
-    for m in models:
-        if m.is_zero_cost:
-            continue
-        turn = (
-            750 * (m.cost.input or 0.0)
-            + 60000 * (m.cost.cache_read or 0.0)
-            + 250 * (m.cost.output or 0.0)
-        ) / 1_000_000
-        allowance = m.plan_allowances.get("go", m.monthly_allowance)
-        if turn > 0 and allowance and math.isfinite(allowance):
-            per_month = allowance / turn
-            m.request_estimates = {
-                "go": RequestEstimate(
-                    per_5h=per_month * 0.2, per_week=per_month * 0.5, per_month=per_month
-                )
-            }
-    return models
+    return make_snapshot(models, fetched_at=opencode_fetched_at, plan="go")
 
 
 def _old_models() -> list[NormalizedModel]:
-    return _with_estimates(
+    return attach_general_mix_estimates(
         [
             make_model(
                 "changing-model",
@@ -84,7 +50,7 @@ def _old_models() -> list[NormalizedModel]:
 
 
 def _new_models() -> list[NormalizedModel]:
-    return _with_estimates(
+    return attach_general_mix_estimates(
         [
             make_model(
                 "changing-model",

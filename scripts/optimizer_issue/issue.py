@@ -6,36 +6,36 @@ from html import escape
 from typing import Any
 
 from opencode_go_model_optimizer.formatters.markdown import (
-    format_allowance_value,
-    format_burn,
-    format_cost_value,
-    format_float,
     format_int,
-    format_multiplier,
-    format_pareto,
     format_privacy,
     is_number,
     render_details_block,
     render_markdown_table,
     render_mermaid_flowchart,
     render_mermaid_xychart,
-    render_provenance_line,
     sanitize_mermaid_id,
 )
-from opencode_go_model_optimizer.numbers import finite_float
-from opencode_go_model_optimizer.timestamps import read_provenance
+from opencode_go_model_optimizer.ingest.models import PLANS
+from opencode_go_model_optimizer.numbers import finite_float_or_zero
 
 from .common import (
+    _aa_source_lines,
+    _explanation,
+    _explanation_values,
     _format_settings_lines,
     _has_benchmarks,
+    _join_lines,
     _normalize_site_url,
     _ordered_tiers,
+    _pareto_result_text,
     _render_full_catalog_section,
+    _render_report_header,
     _render_select_json_table,
     _select_json_table_data,
     _short_model_id,
     _site_file,
     _site_page,
+    _tier_parts,
     _tier_pick_id,
     render_html_table,
     stale_banner,
@@ -50,16 +50,39 @@ def _tier_flowchart_label(tier: str, explanations: dict[str, Any], tiers: dict[s
     pick = _tier_pick_id(tier, explanations, tiers)
     if pick == "None":
         return f"{tier}: None"
-    ex = explanations.get(tier) or {}
+    ex = _explanation(explanations, tier)
+    values = _explanation_values(ex)
     clean_id = _short_model_id(pick)
-    allow_str = format_allowance_value(ex.get("monthly_allowance"))
-    burn_val = ex.get("quota_burn_pct")
-    burn_part = f"{burn_val:.1f}% burn" if is_number(burn_val) else "- burn"
-    return f"{tier}: {clean_id} ({allow_str}, {burn_part})"
+    burn_part = f"{values['burn']} burn"
+    return f"{tier}: {clean_id} ({values['allowance']}, {burn_part})"
 
 
 def _series(explanations: dict[str, Any], tiers: list[str], key: str) -> list[float]:
-    return [round(finite_float(explanations.get(t, {}).get(key)) or 0.0, 1) for t in tiers]
+    return [round(finite_float_or_zero(explanations.get(t, {}).get(key)), 1) for t in tiers]
+
+
+def _xychart_section(
+    title: str,
+    tiers: list[str],
+    explanations: dict[str, Any],
+    *,
+    y_axis: str,
+    bar_keys: tuple[str, ...],
+    line_keys: tuple[str, ...],
+) -> list[str]:
+    """Render one guarded Mermaid xychart section for already-filtered tiers."""
+    if not tiers:
+        return []
+    return [
+        "",
+        *render_mermaid_xychart(
+            title,
+            tiers,
+            y_axis=y_axis,
+            bars=[_series(explanations, tiers, k) for k in bar_keys],
+            lines_series=[_series(explanations, tiers, k) for k in line_keys],
+        ),
+    ]
 
 
 def _render_benchmark_xychart(
@@ -75,18 +98,14 @@ def _render_benchmark_xychart(
         or (is_number(explanations.get(t, {}).get("quota_burn_pct")) and t != "free")
     ]
     chart_tiers = chart_tiers or active
-    if not chart_tiers:
-        return []
-    return [
-        "",
-        *render_mermaid_xychart(
-            "Tier Comparison: Benchmark Scores vs Quota Burn %",
-            chart_tiers,
-            y_axis='"Score / Burn %" 0 --> 100',
-            bars=[_series(explanations, chart_tiers, k) for k in ("aa_iq", "aa_engineering")],
-            lines_series=[_series(explanations, chart_tiers, "quota_burn_pct")],
-        ),
-    ]
+    return _xychart_section(
+        "Tier Comparison: Benchmark Scores vs Quota Burn %",
+        chart_tiers,
+        explanations,
+        y_axis='"Score / Burn %" 0 --> 100',
+        bar_keys=("aa_iq", "aa_engineering"),
+        line_keys=("quota_burn_pct",),
+    )
 
 
 def _render_allowance_xychart(
@@ -95,18 +114,14 @@ def _render_allowance_xychart(
     tiers: dict[str, Any],
 ) -> list[str]:
     paid = [t for t in ordered_tiers if t != "free" and _is_active_tier(t, explanations, tiers)]
-    if not paid:
-        return []
-    return [
-        "",
-        *render_mermaid_xychart(
-            "Paid Tier Allowance vs Output Cost",
-            paid,
-            y_axis='"Allowance ($) / Cost ($/1M)"',
-            bars=[_series(explanations, paid, "monthly_allowance")],
-            lines_series=[_series(explanations, paid, "output_cost_per_1m")],
-        ),
-    ]
+    return _xychart_section(
+        "Paid Tier Allowance vs Output Cost",
+        paid,
+        explanations,
+        y_axis='"Allowance ($) / Cost ($/1M)"',
+        bar_keys=("monthly_allowance",),
+        line_keys=("output_cost_per_1m",),
+    )
 
 
 def _render_visual_tier_summary(
@@ -157,7 +172,8 @@ def _render_tier_explanations(
         "eligible zero-cost `free` model.",
     ]
     for tier in ordered_tiers:
-        ex = explanations.get(tier) or {}
+        ex = _explanation(explanations, tier)
+        values = _explanation_values(ex)
         model_id = _tier_pick_id(tier, explanations, tiers)
         lines.extend(["", f"#### `{tier}` — `{model_id}`"])
         if model_id == "None" or "monthly_allowance" not in ex:
@@ -165,21 +181,20 @@ def _render_tier_explanations(
             continue
 
         lines.append(
-            f"- **Pricing & Allowance**: {format_allowance_value(ex.get('monthly_allowance'))} monthly allowance, "
-            f"{format_cost_value(ex.get('output_cost_per_1m'))} output cost, "
-            f"${(ex.get('turn_cost_usd') or 0.0):.4f}/turn"
+            f"- **Pricing & Allowance**: {values['allowance']} monthly allowance, "
+            f"{values['output']} output cost, "
+            f"{values['turn_or_zero']}/turn"
             + (
-                f", price multiplier `{format_multiplier(ex.get('price_multiplier'), ex.get('next_price_change'))}`"
+                f", price multiplier `{values['multiplier']}`"
                 if ex.get("price_multiplier") is not None
                 else ""
             )
             + "."
         )
-        burn_str = format_burn(ex.get("quota_burn_pct"), 2)
         req_5h = format_int(ex.get("requests_per_5h"))
         req_mo = format_int(ex.get("requests_per_month"))
         lines.append(
-            f"- **Quota Burn**: {burn_str} per 1k turns; "
+            f"- **Quota Burn**: {values['burn2']} per 1k turns; "
             f"estimated requests: {req_5h} / 5h, {req_mo} / month."
         )
         if any(
@@ -187,11 +202,11 @@ def _render_tier_explanations(
             for k in ("aa_iq", "aa_engineering", "speed_tps", "bpe", "is_pareto")
         ):
             lines.append(
-                f"- **Benchmarks & Pareto**: IQ `{format_float(ex.get('aa_iq'), 1)}`, "
-                f"Engineering `{format_float(ex.get('aa_engineering'), 1)}`, "
-                f"Speed `{format_float(ex.get('speed_tps'), 1)} tok/s`, "
-                f"BPE `{format_float(ex.get('bpe'), 3)}`, "
-                f"Pareto frontier `{format_pareto(ex.get('is_pareto'))}`."
+                f"- **Benchmarks & Pareto**: IQ `{values['iq']}`, "
+                f"Engineering `{values['engineering']}`, "
+                f"Speed `{values['speed']} tok/s`, "
+                f"BPE `{values['bpe']}`, "
+                f"Pareto frontier `{values['pareto']}`."
             )
         if ex.get("privacy") is not None:
             priv_text = format_privacy(ex.get("privacy")).rstrip(".")
@@ -215,29 +230,28 @@ def _plan_dom_id(plan: str) -> str:
 
 def _plan_detail_items(payload: dict[str, Any]) -> list[str]:
     """Render one plan's per-tier rationale as list items."""
-    explanations = payload.get("explanations") or {}
-    tiers = payload.get("tiers") or {}
-    fallbacks = payload.get("fallbacks") or {}
+    tiers, explanations, fallbacks = _tier_parts(payload)
     items: list[str] = []
     for tier in _ordered_tiers(explanations, tiers):
-        ex = explanations.get(tier) or {}
+        ex = _explanation(explanations, tier)
+        values = _explanation_values(ex)
         model_id = _tier_pick_id(tier, explanations, tiers)
         if model_id == "None" or "monthly_allowance" not in ex:
             items.append(f"<li><strong>{escape(tier)}</strong>: no eligible model.</li>")
             continue
 
         metrics = [
-            f"{format_allowance_value(ex.get('monthly_allowance'))} allowance",
-            f"{format_cost_value(ex.get('output_cost_per_1m'))} output cost",
-            f"${(ex.get('turn_cost_usd') or 0.0):.4f}/turn",
-            f"{format_burn(ex.get('quota_burn_pct'), 2)} burn per 1k turns",
+            f"{values['allowance']} allowance",
+            f"{values['output']} output cost",
+            f"{values['turn_or_zero']}/turn",
+            f"{values['burn2']} burn per 1k turns",
         ]
         if any(ex.get(k) is not None for k in ("aa_iq", "aa_engineering", "bpe")):
             metrics.extend(
                 [
-                    f"IQ {format_float(ex.get('aa_iq'), 1)}",
-                    f"Coding {format_float(ex.get('aa_engineering'), 1)}",
-                    f"BPE {format_float(ex.get('bpe'), 3)}",
+                    f"IQ {values['iq']}",
+                    f"Coding {values['engineering']}",
+                    f"BPE {values['bpe']}",
                 ]
             )
         next_picks = [_short_model_id(fid) for fid in (fallbacks.get(tier) or [])[1:] if fid]
@@ -307,9 +321,9 @@ def _render_plan_tabs(
 def _published_artifacts_section(site_base: str) -> list[str]:
     """Build the single-method list of every artifact published on Pages."""
     plan_links = " | ".join(
-        f"[{plan}]({_site_file(site_base, f'plans/{plan}.json')})"
-        for plan in ("go", "go-plus", "go-teams")
+        f"[{plan}]({_site_file(site_base, f'plans/{plan}.json')})" for plan in PLANS
     )
+    plan_label = " / ".join(f"`{plan}`" for plan in PLANS) + " top-3 choices"
     rows = [
         [
             "Live analysis, Pareto frontier & multi-plan fallbacks",
@@ -329,7 +343,7 @@ def _published_artifacts_section(site_base: str) -> list[str]:
             "Status of every catalogue model",
             f"[models.json]({_site_file(site_base, 'models.json')})",
         ],
-        ["`go` / `go-plus` / `go-teams` top-3 choices", plan_links],
+        [plan_label, plan_links],
         [
             "Free-tier choices across privacy/region flags",
             f"[free-matrix.json]({_site_file(site_base, 'free-matrix.json')})",
@@ -372,41 +386,36 @@ def render_issue_markdown(
     """Render the Actions summary and Docsify README for the Pareto-only pipeline."""
     site_base = _normalize_site_url(site_url)
     plan = select_payload["plan"]
-    stamps = read_provenance(select_payload)
-    snap_info = select_payload["snapshot"]
-    benchmark_source = snap_info["benchmark_source"]
+    benchmark_source = select_payload["snapshot"]["benchmark_source"]
 
     lines = stale_banner(select_payload, snapshot_payload)
+    pareto_label = (
+        _pareto_result_text(
+            pareto_status,
+            success_label="**SUCCEEDED**",
+            transient_text="Artificial Analysis failure",
+            failed_suffix="",
+        )
+        if pareto_status is not None
+        else None
+    )
     lines.extend(
-        [
+        _render_report_header(
             (
                 "# OpenCode Go Model Optimizer — Latest Tier Selections"
                 if compact
                 else "## OpenCode Go Model Optimizer — Latest Tier Selections"
             ),
-            "",
-            f"- {render_provenance_line(stamps, code=True)}",
-            f"- **Plan**: `{plan}` | **Snapshot**: `{snap_info['source']}` "
-            f"| **Benchmarks**: `{benchmark_source}`",
-        ]
+            select_payload,
+            run_url=run_url,
+            site_base=site_base,
+            include_pages_home=True,
+            pareto_status=pareto_label,
+            include_settings=False,
+        )
     )
-    if pareto_status is not None:
-        status_text = str(pareto_status)
-        if status_text == "0":
-            pareto_label = "**SUCCEEDED**"
-        elif status_text == "4":
-            pareto_label = "**UNAVAILABLE** (transient Artificial Analysis failure, exit `4`)"
-        else:
-            pareto_label = f"**FAILED** (exit `{status_text}`)"
-        lines.append(f"- **Pareto**: {pareto_label}")
-    if run_url:
-        lines.append(f"- **Workflow Run**: {run_url}")
-    if site_base:
-        lines.append(f"- **GitHub Pages**: {site_base}")
-        lines.append(f"- **All data & other choices**: {_site_page(site_base, 'data')}")
 
-    explanations = select_payload.get("explanations") or {}
-    tiers = select_payload.get("tiers") or {}
+    tiers, explanations, _ = _tier_parts(select_payload)
     plans = select_payload.get("plans") or {}
     if plan_tabs and len(plans) > 1:
         tab_lines, saw_aa = _render_plan_tabs(plans, primary_plan=plan)
@@ -439,5 +448,5 @@ def render_issue_markdown(
 
     has_aa_data = benchmark_source in ("aa_live", "aa_cache") or saw_aa
     if has_aa_data:
-        lines.extend(["", "---", "*Source: Artificial Analysis (artificialanalysis.ai)*"])
-    return "\n".join(lines) + "\n"
+        lines.extend(_aa_source_lines(rule=True))
+    return _join_lines(lines, mode="keep")

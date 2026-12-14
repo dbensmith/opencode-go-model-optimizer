@@ -15,14 +15,16 @@ from typing import Any
 
 import httpx
 
+from opencode_go_model_optimizer.constants import PROG as _PROG
 from opencode_go_model_optimizer.ingest.artificial_analysis import (
+    CachedBenchmarks,
     fetch_aa_benchmarks,
     load_cached_aa_benchmarks_with_age,
     lookup_aa_benchmark,
     save_cached_aa_benchmarks,
 )
 from opencode_go_model_optimizer.ingest.cache import (
-    get_cache_dir,
+    cache_path,
     read_json_object,
     write_cache_text,
 )
@@ -40,6 +42,7 @@ from opencode_go_model_optimizer.ingest.docs import (
 )
 from opencode_go_model_optimizer.ingest.http import atomic_write_text, client_scope
 from opencode_go_model_optimizer.ingest.models import (
+    DEFAULT_PLAN,
     PLANS,
     SNAPSHOT_SCHEMA_VERSION,
     NormalizedModel,
@@ -52,8 +55,6 @@ from opencode_go_model_optimizer.ingest.models import (
 )
 from opencode_go_model_optimizer.ingest.models_dev import MODELS_DEV_URL, fetch_models_dev
 from opencode_go_model_optimizer.timestamps import format_age, format_timestamp
-
-_PROG = "opencode-go-model-optimizer"
 
 __all__ = [
     "apply_plan",
@@ -244,7 +245,7 @@ def _collect_model_warnings(models: list[NormalizedModel], plan: str) -> list[st
 
 def create_snapshot(
     models: list[NormalizedModel],
-    plan: str = "go",
+    plan: str = DEFAULT_PLAN,
     aa_benchmarks: dict[str, dict[str, Any]] | None = None,
     source_catalogue: str = "live",
     source_docs: str = "live",
@@ -343,12 +344,12 @@ def load_snapshot(path: str | Path) -> Snapshot:
     return _validate_snapshot_payload(json.loads(p.read_text(encoding="utf-8")))
 
 
-def get_cache_snapshot_path(plan: str = "go") -> Path:
+def get_cache_snapshot_path(plan: str = DEFAULT_PLAN) -> Path:
     """Return filesystem path for the local cached snapshot."""
-    return get_cache_dir() / f"snapshot-{plan}.json"
+    return cache_path(f"snapshot-{plan}.json")
 
 
-def load_cached_snapshot(plan: str = "go", ttl_seconds: float = 3600) -> Snapshot | None:
+def load_cached_snapshot(plan: str = DEFAULT_PLAN, ttl_seconds: float = 3600) -> Snapshot | None:
     """Load cached snapshot if within TTL, else return None.
 
     Pass ``math.inf`` as the TTL to accept a cache file of any age.
@@ -426,7 +427,7 @@ class _SourceRecorder:
 
 
 def fetch_and_build_snapshot(
-    plan: str = "go",
+    plan: str = DEFAULT_PLAN,
     client: httpx.Client | None = None,
     aa_cache_ttl: float = 0,
 ) -> Snapshot:
@@ -510,15 +511,20 @@ def _fetch_and_build(
     benchmark_error: str | None = None
     benchmark_stats: dict[str, Any] | None = None
     intelligence_fetched_at: str | None = None
-    if cached_result is not None:
-        aa_benchmarks = cached_result.benchmarks
-        benchmark_source = "aa_cache"
-        intelligence_fetched_at = cached_result.fetched_at
+
+    def _adopt_cached_aa(result: CachedBenchmarks, source: str) -> None:
+        nonlocal aa_benchmarks, benchmark_source, benchmark_stats, intelligence_fetched_at
+        aa_benchmarks = result.benchmarks
+        benchmark_source = source
+        intelligence_fetched_at = result.fetched_at
         benchmark_stats = {
             "requests": 0,
             "cache_hit": True,
-            "cache_age_seconds": int(cached_result.age_seconds),
+            "cache_age_seconds": int(result.age_seconds),
         }
+
+    if cached_result is not None:
+        _adopt_cached_aa(cached_result, "aa_cache")
     elif aa_key and fetched_aa:
         if aa_stats:
             benchmark_stats = aa_stats
@@ -539,14 +545,7 @@ def _fetch_and_build(
             benchmark_stats = aa_stats
         stale = load_cached_aa_benchmarks_with_age(ttl_seconds=math.inf)
         if stale is not None:
-            aa_benchmarks = stale.benchmarks
-            benchmark_source = "aa_stale"
-            intelligence_fetched_at = stale.fetched_at
-            benchmark_stats = {
-                "requests": 0,
-                "cache_hit": True,
-                "cache_age_seconds": int(stale.age_seconds),
-            }
+            _adopt_cached_aa(stale, "aa_stale")
             print(
                 f"{_PROG}: warning: Artificial Analysis fetch failed; using cached benchmarks "
                 f"from {stale.fetched_at or 'unknown'} ({format_age(stale.fetched_at)} old): "

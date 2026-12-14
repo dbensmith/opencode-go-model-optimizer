@@ -15,7 +15,7 @@ from urllib.parse import urljoin
 
 import httpx
 
-from opencode_go_model_optimizer.ingest.http import client_scope
+from opencode_go_model_optimizer.ingest.http import client_scope, get_text
 
 CONSOLE_PAGE_URL = "https://opencode.ai/console/go"
 
@@ -86,11 +86,10 @@ def fetch_console_profiles(
     """
     try:
         with client_scope(client) as http:
-            response = http.get(page_url)
-            response.raise_for_status()
+            page_text = get_text(http, page_url)
             scripts = [
                 urljoin(page_url, src)
-                for src in _ASSET_JS_RE.findall(response.text)
+                for src in _ASSET_JS_RE.findall(page_text)
                 if "/_build/assets/" in src
             ]
             # The profile table is in the page's own component bundle; try those first.
@@ -100,11 +99,10 @@ def fetch_console_profiles(
             )
             for script_url in scripts:
                 try:
-                    script = http.get(script_url)
-                    script.raise_for_status()
+                    script_text = get_text(http, script_url)
                 except httpx.HTTPError:
                     continue
-                profiles = parse_console_profiles(script.text, source_url=page_url)
+                profiles = parse_console_profiles(script_text, source_url=page_url)
                 if profiles is not None:
                     return profiles
         reason = "console page contained no request-profile table"

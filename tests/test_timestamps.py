@@ -7,7 +7,9 @@ import pytest
 
 from opencode_go_model_optimizer.timestamps import (
     PROVENANCE_KEYS,
+    ensure_utc,
     format_timestamp,
+    now_iso,
     parse_timestamp,
     provenance,
     read_provenance,
@@ -52,3 +54,25 @@ def test_provenance_keys_and_read_roundtrip():
 
     generated = provenance()["generated_at"]
     assert _ISO_Z.fullmatch(generated) is not None
+
+
+def test_ensure_utc_naive_and_aware():
+    naive = datetime(2026, 11, 28, 7, 0, 12)
+    assert ensure_utc(naive) == datetime(2026, 11, 28, 7, 0, 12, tzinfo=UTC)
+    assert ensure_utc(naive).tzinfo == UTC
+
+    aware_utc = datetime(2026, 11, 28, 7, 0, 12, tzinfo=UTC)
+    assert ensure_utc(aware_utc) == aware_utc
+
+    shifted = datetime(2026, 11, 28, 17, 0, 12, tzinfo=timezone(timedelta(hours=10)))
+    converted = ensure_utc(shifted)
+    assert converted == datetime(2026, 11, 28, 7, 0, 12, tzinfo=UTC)
+    assert converted.tzinfo == UTC
+    assert format_timestamp(converted) == format_timestamp(shifted)
+
+
+def test_now_iso():
+    value = now_iso()
+    assert value.endswith("Z")
+    assert _ISO_Z.fullmatch(value) is not None
+    assert parse_timestamp(value).tzinfo == UTC

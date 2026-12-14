@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import json
 import math
+from collections.abc import Callable
 from html import escape
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from opencode_go_model_optimizer.engine.tiers import STANDARD_TIERS
 from opencode_go_model_optimizer.formatters.markdown import (
@@ -18,13 +19,14 @@ from opencode_go_model_optimizer.formatters.markdown import (
     format_multiplier,
     format_pareto,
     format_privacy,
-    is_number,
+    format_turn_cost,
     render_markdown_table,
     render_mermaid_pie,
     render_provenance_line,
     render_run_settings_lines,
 )
-from opencode_go_model_optimizer.numbers import finite_float
+from opencode_go_model_optimizer.ingest.models import PLANS
+from opencode_go_model_optimizer.numbers import finite_float, finite_float_or_zero
 from opencode_go_model_optimizer.timestamps import format_age, read_provenance
 
 _RANKED_CATALOG_COLUMN_NAMES = (
@@ -60,6 +62,11 @@ def _site_page(site_url: str, page: str) -> str:
     return f"{site_url}#/{page.lstrip('/')}"
 
 
+def _plan_artifact_rows(make_row: Callable[[str], list[str]]) -> list[list[str]]:
+    """Generate one published-plan row per plan in ``PLANS`` using a surface's row shape."""
+    return [make_row(plan) for plan in PLANS]
+
+
 def _model_burn_pct(m: dict[str, Any]) -> float | None:
     """Extract composite burn percentage from a serialized rank row."""
     return finite_float(m.get("composite_burn_pct"))
@@ -80,6 +87,22 @@ def _has_benchmarks(m: dict[str, Any]) -> bool:
     return m.get("aa_iq") is not None or m.get("aa_engineering") is not None
 
 
+def _tier_parts(
+    payload: dict[str, Any],
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    """Return ``(tiers, explanations, fallbacks)`` maps from a select payload."""
+    return (
+        payload.get("tiers") or {},
+        payload.get("explanations") or {},
+        payload.get("fallbacks") or {},
+    )
+
+
+def _explanation(explanations: dict[str, Any], tier: str) -> dict[str, Any]:
+    """Return one tier's explanation dict, or an empty dict when absent."""
+    return explanations.get(tier) or {}
+
+
 def _tier_pick_id(tier: str, explanations: dict[str, Any], tiers: dict[str, Any]) -> str:
     """Return a tier's explanation id, selected id, or the empty-tier marker."""
     return str(explanations.get(tier, {}).get("model_id") or tiers.get(tier) or "None")
@@ -87,7 +110,7 @@ def _tier_pick_id(tier: str, explanations: dict[str, Any], tiers: dict[str, Any]
 
 def _model_quality(m: dict[str, Any]) -> float:
     """Read effective quality from a serialized model entry."""
-    return finite_float(m.get("effective_quality")) or 0.0
+    return finite_float_or_zero(m.get("effective_quality"))
 
 
 def _ordered_tiers(explanations: dict[str, Any], tiers: dict[str, Any]) -> list[str]:
@@ -99,12 +122,36 @@ def _ordered_tiers(explanations: dict[str, Any], tiers: dict[str, Any]) -> list[
     return ordered
 
 
+def _explanation_values(ex: dict[str, Any]) -> dict[str, str]:
+    """Format one explanation/model dict's display values, preserving per-site semantics.
+
+    ``burn`` is 1dp and ``burn2`` is 2dp; ``turn`` is ``-`` on a miss while
+    ``turn_or_zero`` is ``$0.0000`` on a miss (via an explicit ``or 0.0``).
+    """
+    ex = ex or {}
+    turn_cost = ex.get("turn_cost_usd")
+    return {
+        "allowance": format_allowance_value(ex.get("monthly_allowance")),
+        "output": format_cost_value(ex.get("output_cost_per_1m")),
+        "context": format_int(ex.get("context")),
+        "burn": format_burn(ex.get("quota_burn_pct")),
+        "burn2": format_burn(ex.get("quota_burn_pct"), 2),
+        "turn": format_turn_cost(turn_cost),
+        "turn_or_zero": format_turn_cost(turn_cost or 0.0),
+        "iq": format_float(ex.get("aa_iq"), 1),
+        "engineering": format_float(ex.get("aa_engineering"), 1),
+        "speed": format_float(ex.get("speed_tps"), 1),
+        "bpe": format_float(ex.get("bpe"), 3),
+        "pareto": format_pareto(ex.get("is_pareto")),
+        "multiplier": format_multiplier(ex.get("price_multiplier"), ex.get("next_price_change")),
+    }
+
+
 def _select_json_table_data(
     payload: dict[str, Any], *, include_aa: bool
 ) -> tuple[list[str], list[list[str]], bool]:
     """Return headers, raw cells and AA presence for a select JSON payload."""
-    explanations = payload.get("explanations") or {}
-    tiers = payload.get("tiers") or {}
+    tiers, explanations, _ = _tier_parts(payload)
     headers = ["Tier", "Model ID", "Allowance", "Output Cost", "Context"]
     if include_aa:
         headers.extend(["AA IQ", "AA Engineering", "Speed (tok/s)", "BPE", "Pareto"])
@@ -113,33 +160,33 @@ def _select_json_table_data(
     saw_aa = False
     rows: list[list[str]] = []
     for tier in _ordered_tiers(explanations, tiers):
-        ex = explanations.get(tier) or {}
+        ex = _explanation(explanations, tier)
+        values = _explanation_values(ex)
         model_id = _tier_pick_id(tier, explanations, tiers)
         if any(ex.get(k) is not None for k in ("aa_iq", "aa_engineering", "speed_tps")):
             saw_aa = True
-        turn_cost = ex.get("turn_cost_usd")
         row = [
             tier,
             model_id,
-            format_allowance_value(ex.get("monthly_allowance")),
-            format_cost_value(ex.get("output_cost_per_1m")),
-            format_int(ex.get("context")),
+            values["allowance"],
+            values["output"],
+            values["context"],
         ]
         if include_aa:
             row.extend(
                 [
-                    format_float(ex.get("aa_iq"), 1),
-                    format_float(ex.get("aa_engineering"), 1),
-                    format_float(ex.get("speed_tps"), 1),
-                    format_float(ex.get("bpe"), 3),
-                    format_pareto(ex.get("is_pareto")),
+                    values["iq"],
+                    values["engineering"],
+                    values["speed"],
+                    values["bpe"],
+                    values["pareto"],
                 ]
             )
         row.extend(
             [
-                format_burn(ex.get("quota_burn_pct")),
-                f"${turn_cost:.4f}" if is_number(turn_cost) else "-",
-                format_multiplier(ex.get("price_multiplier"), ex.get("next_price_change")),
+                values["burn"],
+                values["turn"],
+                values["multiplier"],
             ]
         )
         rows.append(row)
@@ -190,15 +237,89 @@ def _format_settings_lines(
     ]
 
 
+def _meta_lines(
+    *,
+    run_url: str | None = None,
+    sha: str | None = None,
+    site_base: str | None = None,
+    include_pages_home: bool = False,
+    include_data_link: bool = False,
+) -> list[str]:
+    """Render the trailing run/commit/site metadata lines shared by report headers."""
+    lines: list[str] = []
+    if run_url:
+        lines.append(f"- **Workflow Run**: {run_url}")
+    if sha:
+        lines.append(f"- **Commit**: `{sha}`")
+    if site_base:
+        if include_pages_home:
+            lines.append(f"- **GitHub Pages**: {site_base}")
+        if include_data_link:
+            lines.append(f"- **All data & other choices**: {_site_page(site_base, 'data')}")
+    return lines
+
+
+def _pareto_outcome(status: str | int | None) -> str:
+    """Classify a Pareto exit status as ``ok``, ``unavailable``, or ``failed``."""
+    text = str(status)
+    if text == "0":
+        return "ok"
+    if text == "4":
+        return "unavailable"
+    return "failed"
+
+
+def _pareto_result_text(
+    status: str | int | None,
+    *,
+    success_label: str,
+    transient_text: str = "AA failure",
+    failed_suffix: str = "**",
+) -> str:
+    """Render the per-surface Pareto result label for an exit status.
+
+    Surfaces differ only in the success label, the transient-failure wording,
+    and a trailing ``**`` on the failure label; those are parameters here.
+    """
+    outcome = _pareto_outcome(status)
+    if outcome == "ok":
+        return success_label
+    if outcome == "unavailable":
+        return f"**UNAVAILABLE** (transient {transient_text}, exit `4`)"
+    return f"**FAILED** (exit `{status}`){failed_suffix}"
+
+
+def _join_lines(lines: list[str], *, mode: Literal["strip", "rstrip", "keep"]) -> str:
+    """Join rendered lines with a trailing newline, applying the site's trim mode."""
+    text = "\n".join(lines)
+    if mode == "strip":
+        return text.strip() + "\n"
+    if mode == "rstrip":
+        return text.rstrip() + "\n"
+    return text + "\n"
+
+
+def _aa_source_lines(*, rule: bool) -> list[str]:
+    """Render the Artificial Analysis attribution lines, with or without the rule above."""
+    source = "*Source: Artificial Analysis (artificialanalysis.ai)*"
+    return ["", "---", source] if rule else ["", source]
+
+
 def _render_report_header(
     heading: str,
     payload: dict[str, Any],
     *,
-    run_url: str | None,
-    site_base: str | None,
-    include_pages_home: bool,
+    run_url: str | None = None,
+    site_base: str | None = None,
+    include_pages_home: bool = False,
+    pareto_status: str | None = None,
+    include_settings: bool = True,
 ) -> list[str]:
-    """Render the common metadata header shared by run summaries and analysis pages."""
+    """Render the common metadata header shared by run summaries and analysis pages.
+
+    ``pareto_status`` is an already-rendered Pareto result label (see
+    ``_pareto_result_text``), or ``None`` to omit the line.
+    """
     plan = payload["plan"]
     stamp = read_provenance(payload)
     snapshot = payload["snapshot"]
@@ -211,13 +332,18 @@ def _render_report_header(
         f"- {render_provenance_line(stamp, code=True)}",
         f"- **Plan**: `{plan}` | **Snapshot**: `{snap_source}` | **Benchmarks**: `{benchmark_source}`",
     ]
-    if run_url:
-        lines.append(f"- **Workflow Run**: {run_url}")
-    if site_base:
-        if include_pages_home:
-            lines.append(f"- **GitHub Pages**: {site_base}")
-        lines.append(f"- **All data & other choices**: {_site_page(site_base, 'data')}")
-    lines.extend(_format_settings_lines(payload))
+    if pareto_status is not None:
+        lines.append(f"- **Pareto**: {pareto_status}")
+    lines.extend(
+        _meta_lines(
+            run_url=run_url,
+            site_base=site_base,
+            include_pages_home=include_pages_home,
+            include_data_link=True,
+        )
+    )
+    if include_settings:
+        lines.extend(_format_settings_lines(payload))
     return lines
 
 
@@ -225,11 +351,12 @@ def _ranked_catalog_cells(m: dict[str, Any]) -> list[str]:
     """Extract cell values for one full-catalog markdown table row."""
     model_id = m["full_id"]
     tier = m.get("tier", "-")
-    bpe_s = format_float(m.get("bpe"), 3)
-    iq_s = format_float(m.get("aa_iq"), 1)
-    eng_s = format_float(m.get("aa_engineering"), 1)
+    values = _explanation_values(m)
+    bpe_s = values["bpe"]
+    iq_s = values["iq"]
+    eng_s = values["engineering"]
     burn_s = format_burn(_model_burn_pct(m))
-    allowance_s = format_allowance_value(m.get("monthly_allowance"))
+    allowance_s = values["allowance"]
 
     output_s = "Free" if m.get("is_zero_cost") else format_cost_value(m["cost"]["output"])
 
@@ -295,7 +422,7 @@ def _catalog_composition_pie_lines(rank_models: list[dict[str, Any]]) -> list[st
     for m in rank_models:
         is_pareto = bool(m.get("is_pareto"))
         is_zero = bool(m.get("is_zero_cost"))
-        has_bm = m.get("aa_iq") is not None or m.get("aa_engineering") is not None
+        has_bm = _has_benchmarks(m)
 
         if is_pareto:
             pareto_count += 1
@@ -328,6 +455,25 @@ def _read_optional_text(path: str | Path | None) -> str:
     if not path or not (file_path := Path(path)).is_file():
         return ""
     return file_path.read_text(encoding="utf-8", errors="replace")
+
+
+def _write_text(path: str | Path, content: str) -> None:
+    """Write text to a file, creating parent directories. Non-atomic; no newline is added."""
+    out_path = Path(path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(content, encoding="utf-8")
+
+
+def _write_json(path: str | Path, obj: Any) -> None:
+    """Write an object as indented JSON with a trailing newline."""
+    _write_text(path, json.dumps(obj, indent=2) + "\n")
+
+
+def _load_optional_json(path: str | None) -> Any:
+    """Load JSON from a non-empty file, or ``None`` when missing/empty. Invalid JSON raises."""
+    if path and (json_path := Path(path)).is_file() and json_path.stat().st_size:
+        return _load_json(path)
+    return None
 
 
 def _load_rank_models(path: str | None) -> list[dict[str, Any]]:
@@ -416,8 +562,7 @@ def build_models_rows(
     ``excluded``), the rank JSON and, when available, the normalized snapshot so
     dropped and unranked models are named too.
     """
-    tiers = select_payload.get("tiers") or {}
-    explanations = select_payload.get("explanations") or {}
+    tiers, explanations, _ = _tier_parts(select_payload)
     excluded = {
         str(item.get("model_id")): "; ".join(str(r) for r in item.get("reasons") or [])
         for item in select_payload.get("excluded") or []
@@ -436,7 +581,7 @@ def build_models_rows(
     rows: list[dict[str, Any]] = []
     for model_id in sorted(model_ids):
         rank_row = rank_by_id.get(model_id) or {}
-        chosen_tier = next((t for t, mid in tiers.items() if mid == model_id), None)
+        chosen_tier = selected[model_id][0] if model_id in selected else None
         ex = explanations.get(chosen_tier) or {}
         snap_row = snapshot_by_id.get(model_id) or {}
         aa = rank_row or snap_row or ex

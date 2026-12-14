@@ -21,11 +21,10 @@ from opencode_go_model_optimizer.ingest.catalogue import parse_catalogue_http
 from opencode_go_model_optimizer.ingest.models import (
     NormalizedModel,
     PriceMultiplier,
-    RequestEstimate,
     Snapshot,
 )
-from tests.conftest import CATALOGUE_HTTP_DATA
-from tests.factories import make_model
+from tests.conftest import CATALOGUE_HTTP_DATA, run_cli
+from tests.factories import general_mix_turn_cost, make_model, request_estimate
 
 PEAK = {
     "utc_days": {"in": ["mon", "tue", "wed", "thu", "fri"]},
@@ -44,17 +43,8 @@ def dt(s: str) -> datetime:
 def model(mid="m", out=10.0, whens=(), **kw) -> NormalizedModel:
     kw.setdefault("aa_iq", 60.0)
     kw.setdefault("aa_engineering", 55.0)
-    turn = (750 * (out / 4) + 60000 * (out / 40) + 250 * out) / 1_000_000
-    per_month = 15.0 / turn
-    kw.setdefault(
-        "request_estimates",
-        {
-            "go": RequestEstimate(
-                per_5h=per_month * 0.2, per_week=per_month * 0.5, per_month=per_month
-            )
-        },
-    )
-    return make_model(
+    has_estimates = "request_estimates" in kw
+    m = make_model(
         mid,
         input=out / 4,
         output=out,
@@ -66,6 +56,9 @@ def model(mid="m", out=10.0, whens=(), **kw) -> NormalizedModel:
         multipliers=[PriceMultiplier(factor=f, when=w) for f, w in whens],
         **kw,
     )
+    if not has_estimates:
+        m.request_estimates = {"go": request_estimate(15.0 / general_mix_turn_cost(m))}
+    return m
 
 
 PEAKED = model(whens=[(2, PEAK)])
@@ -252,6 +245,7 @@ def test_diff_reports_added_and_removed_promo():
 
 
 def _snapshot_file(tmp_path):
+    # Kept local: save_snapshot writes indented JSON (indent=2), this file is compact.
     snap = Snapshot(opencode_fetched_at="t", models=_pool())
     p = tmp_path / "s.json"
     p.write_text(snap.model_dump_json())
@@ -259,8 +253,7 @@ def _snapshot_file(tmp_path):
 
 
 def _run(capsys, *argv):
-    assert main(list(argv)) == 0
-    return capsys.readouterr().out
+    return run_cli(capsys, *argv)
 
 
 def test_cli_explain_json_reports_multiplier_and_next_change(tmp_path, capsys):

@@ -38,7 +38,7 @@ import shlex
 import subprocess
 import sys
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -52,6 +52,7 @@ from opencode_go_model_optimizer.ingest.console import (
     fetch_console_profiles,
 )
 from opencode_go_model_optimizer.ingest.snapshot import plan_models
+from opencode_go_model_optimizer.numbers import parse_display_number
 
 # The #limits anchor deep-links to the full model table: every API model row renders
 # immediately at hydration, bypassing the featured subset and its count-labelled
@@ -60,6 +61,13 @@ CONSOLE_LIMITS_URL = f"{CONSOLE_PAGE_URL}#limits"
 
 SETTLE_POLLS = 3  # consecutive identical reads required before values count as settled
 POLL_INTERVAL = 0.75
+
+ROW_SELECTOR = "tr[data-model]:not([hidden])"
+
+_CHROMIUM_LAUNCH_KWARGS: dict[str, Any] = {
+    "headless": True,
+    "args": ["--no-sandbox", "--disable-dev-shm-usage"],
+}
 
 
 class VerifyError(Exception):
@@ -74,6 +82,23 @@ def _fail(msg: str) -> int:
 # --- Browser side ---------------------------------------------------------------
 
 
+def _hidden_row_count(page) -> int:
+    """Count model rows still carrying the ``hidden`` attribute."""
+    return page.eval_on_selector_all(
+        "tr[data-model]", "els => els.filter(e => e.hasAttribute('hidden')).length"
+    )
+
+
+def _poll_until(check: Callable[[], bool], timeout: float, interval: float = POLL_INTERVAL) -> bool:
+    """Poll ``check`` (check-before-sleep) until it passes or the deadline expires."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if check():
+            return True
+        time.sleep(interval)
+    return False
+
+
 def _reveal_all_rows(page, timeout: float) -> None:
     """Fallback: expand the table if the #limits anchor stopped revealing every row.
 
@@ -82,9 +107,7 @@ def _reveal_all_rows(page, timeout: float) -> None:
     model is rendered. Unexpanded rows stay ``hidden`` with stale prerendered values,
     so partial coverage is a verification failure, not a page property.
     """
-    hidden = page.eval_on_selector_all(
-        "tr[data-model]", "els => els.filter(e => e.hasAttribute('hidden')).length"
-    )
+    hidden = _hidden_row_count(page)
     if not hidden:
         return
     button = page.get_by_role("button", name=re.compile(r"view all \d+ models", re.IGNORECASE))
@@ -94,14 +117,14 @@ def _reveal_all_rows(page, timeout: float) -> None:
             "the page structure changed — inspect manually"
         )
     button.first.click()
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        hidden = page.eval_on_selector_all(
-            "tr[data-model]", "els => els.filter(e => e.hasAttribute('hidden')).length"
-        )
-        if not hidden:
-            return
-        time.sleep(POLL_INTERVAL)
+
+    def _revealed() -> bool:
+        nonlocal hidden
+        hidden = _hidden_row_count(page)
+        return not hidden
+
+    if _poll_until(_revealed, timeout):
+        return
     raise VerifyError(f"{hidden} model row(s) never rendered after 'VIEW ALL' within {timeout:g}s")
 
 
@@ -115,7 +138,7 @@ def _collect_final_rows(page) -> list[dict[str, Any]]:
     parsed so the caller can fail with the actual page content.
     """
     return page.eval_on_selector_all(
-        "tr[data-model]:not([hidden])",
+        ROW_SELECTOR,
         """rows => rows.map(e => {
         const sr = (kind) => e.querySelector(
             `td[data-allowance-type="${kind}"] span.sr-only`
@@ -136,7 +159,7 @@ def _parse_sr_values(text: str | None) -> tuple[float | None, float | None]:
     match = re.search(r"Go:\s*([^;]+?);\s*Go Plus:\s*(.+)$", text, re.IGNORECASE)
     if not match:
         return None, None
-    return _parse_display_number(match.group(1)), _parse_display_number(match.group(2))
+    return parse_display_number(match.group(1)), parse_display_number(match.group(2))
 
 
 def _finalize_rows(raw: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -163,7 +186,7 @@ def _finalize_rows(raw: list[dict[str, Any]]) -> list[dict[str, Any]]:
 def _collect_displayed_rows(page) -> list[dict[str, Any]]:
     """Read the animated visible cells of every rendered row, per plan and value type."""
     return page.eval_on_selector_all(
-        "tr[data-model]:not([hidden])",
+        ROW_SELECTOR,
         """rows => rows.map(e => {
         const cell = (kind, plan) => e.querySelector(
             `td[data-allowance-type="${kind}"] span[data-plan="${plan}"]`
@@ -182,21 +205,24 @@ def _collect_displayed_rows(page) -> list[dict[str, Any]]:
 
 def _wait_until_settled(page, timeout: float) -> list[dict[str, Any]]:
     """Poll the visible cells until they stop changing (the scene animates a count-up)."""
-    page.wait_for_selector("tr[data-model]:not([hidden])", timeout=timeout * 1000)
-    deadline = time.monotonic() + timeout
+    page.wait_for_selector(ROW_SELECTOR, timeout=timeout * 1000)
+    rows: list[dict[str, Any]] = []
     previous: str | None = None
     stable = 0
-    while time.monotonic() < deadline:
+
+    def _settled() -> bool:
+        nonlocal rows, previous, stable
         rows = _collect_displayed_rows(page)
         serialized = json.dumps(rows, sort_keys=True)
         if serialized == previous:
             stable += 1
-            if stable >= SETTLE_POLLS:
-                return rows
-        else:
-            stable = 0
-            previous = serialized
-        time.sleep(POLL_INTERVAL)
+            return stable >= SETTLE_POLLS
+        stable = 0
+        previous = serialized
+        return False
+
+    if _poll_until(_settled, timeout):
+        return rows
     raise VerifyError(
         f"console values did not settle within {timeout:g}s (animation still changing); "
         "refusing to confirm the visible cells — retry or raise --timeout"
@@ -213,7 +239,7 @@ def _cross_check(finals: list[dict[str, Any]], displayed: list[dict[str, Any]]) 
             diverged.append(f"{final['model']}: missing from settled visible rows")
             continue
         for field in ("requests_go", "requests_plus", "usage_go", "usage_plus"):
-            if final[field] != _parse_display_number(shown.get(field)):
+            if final[field] != parse_display_number(shown.get(field)):
                 diverged.append(
                     f"{final['model']}.{field}: sr-only={final[field]} displayed={shown.get(field)}"
                 )
@@ -282,10 +308,7 @@ def _rendered_rows(timeout: float, fast: bool = False) -> list[dict[str, Any]]:
     p = _start_playwright()
     try:
         try:
-            browser = p.chromium.launch(
-                headless=True,
-                args=["--no-sandbox", "--disable-dev-shm-usage"],
-            )
+            browser = p.chromium.launch(**_CHROMIUM_LAUNCH_KWARGS)
         except PlaywrightError as exc:
             message = str(exc)
             if "doesn't exist" in message or "Executable doesn't exist" in message:
@@ -298,10 +321,7 @@ def _rendered_rows(timeout: float, fast: bool = False) -> list[dict[str, Any]]:
             )
             if sys.platform == "linux" and missing_dependencies:
                 _install_browser_dependencies()
-                browser = p.chromium.launch(
-                    headless=True,
-                    args=["--no-sandbox", "--disable-dev-shm-usage"],
-                )
+                browser = p.chromium.launch(**_CHROMIUM_LAUNCH_KWARGS)
             else:
                 raise
         try:
@@ -309,7 +329,7 @@ def _rendered_rows(timeout: float, fast: bool = False) -> list[dict[str, Any]]:
             page.goto(CONSOLE_LIMITS_URL, timeout=timeout * 1000, wait_until="networkidle")
             # The sr-only spans of rendered rows hold the final hydrated values in the
             # same React render that un-hides the row, so they need no animation wait.
-            page.wait_for_selector("tr[data-model]:not([hidden])", timeout=timeout * 1000)
+            page.wait_for_selector(ROW_SELECTOR, timeout=timeout * 1000)
             _reveal_all_rows(page, timeout)
             finals = _finalize_rows(_collect_final_rows(page))
             unparsed = [r["model"] for r in finals if r["_unparsed"]]
@@ -346,22 +366,14 @@ def _compare(rows: list[dict[str, Any]], min_rows: int, profiles: RequestProfile
     rendered = {str(row["model"]) for row in rows}
 
     failures = 0
-    missing = sorted(expected - rendered)
-    if missing:
-        print(
-            f"ERROR: {len(missing)} API model(s) were not rendered by the console: "
-            + ", ".join(missing),
-            file=sys.stderr,
-        )
-        failures += 1
-    extra = sorted(rendered - expected)
-    if extra:
-        print(
-            f"ERROR: {len(extra)} rendered model(s) are not in the API catalogue: "
-            + ", ".join(extra),
-            file=sys.stderr,
-        )
-        failures += 1
+    coverage_checks = (
+        ("API model(s) were not rendered by the console", sorted(expected - rendered)),
+        ("rendered model(s) are not in the API catalogue", sorted(rendered - expected)),
+    )
+    for label, ids in coverage_checks:
+        if ids:
+            print(f"ERROR: {len(ids)} {label}: " + ", ".join(ids), file=sys.stderr)
+            failures += 1
 
     matched = mismatches = 0
     print(f"{'model':34s} {'go (rendered/ours)':>24s} {'go-plus (rendered/ours)':>26s}  verdict")
@@ -409,21 +421,6 @@ def _compare(rows: list[dict[str, Any]], min_rows: int, profiles: RequestProfile
         )
         failures += 1
     return 1 if (mismatches or failures) else 0
-
-
-def _parse_display_number(text: str | None) -> float | None:
-    """'2,640' -> 2640.0, '$200' -> 200.0, '∞' -> inf; None when unreadable."""
-    if text is None:
-        return None
-    s = text.strip().replace(",", "").replace("$", "")
-    if not s:
-        return None
-    if "∞" in s or s.lower() in ("unlimited", "inf"):
-        return float("inf")
-    try:
-        return float(s)
-    except ValueError:
-        return None
 
 
 def main(argv: Sequence[str] | None = None) -> int:

@@ -12,6 +12,8 @@ import re
 import subprocess
 from pathlib import Path
 
+from tests.conftest import js_regex
+
 _ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -30,11 +32,6 @@ def _file_pattern_regex(pattern: str) -> re.Pattern[str]:
     return re.compile(pattern[1:-1])
 
 
-def _match_string_regex(js_regex: str) -> re.Pattern[str]:
-    # Convert JS named capture groups (?<name>...) to Python (?P<name>...).
-    return re.compile(re.sub(r"\(\?<([a-zA-Z_][a-zA-Z0-9_]*)>", r"(?P<\1>", js_regex))
-
-
 def test_renovate_managers_pin_one_version_per_dependency() -> None:
     renovate = json.loads((_ROOT / ".github" / "renovate.json").read_text(encoding="utf-8"))
     managers = renovate.get("customManagers", [])
@@ -45,7 +42,7 @@ def test_renovate_managers_pin_one_version_per_dependency() -> None:
 
     for manager in managers:
         file_patterns = [_file_pattern_regex(p) for p in manager["managerFilePatterns"]]
-        matchers = [_match_string_regex(m) for m in manager["matchStrings"]]
+        matchers = [js_regex(m) for m in manager["matchStrings"]]
 
         # A manager must know the dependency's name from the regex or a template.
         assert "depNameTemplate" in manager or any(

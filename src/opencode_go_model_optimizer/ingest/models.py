@@ -3,20 +3,20 @@
 import math
 from collections.abc import Sequence
 from collections.abc import Set as AbstractSet
-from datetime import UTC, datetime
 from typing import Any
 
 from pydantic import BaseModel, Field, PrivateAttr, field_serializer, field_validator
 
-from opencode_go_model_optimizer.numbers import parse_inf_float, serialize_inf_float
+from opencode_go_model_optimizer.constants import PROVIDER_ID
+from opencode_go_model_optimizer.numbers import (
+    parse_allowance_map,
+    parse_inf_float,
+    serialize_inf_float,
+)
 
 PLANS: tuple[str, ...] = ("go", "go-plus", "go-teams")
+DEFAULT_PLAN = PLANS[0]
 SNAPSHOT_SCHEMA_VERSION = 4
-
-
-def ensure_utc(dt: datetime) -> datetime:
-    """Normalize a naive or timezone-aware datetime to UTC."""
-    return dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt.astimezone(UTC)
 
 
 class TokenCost(BaseModel):
@@ -78,7 +78,7 @@ class NormalizedModel(BaseModel):
     """Unified representation of a model in the OpenCode Go catalog."""
 
     id: str
-    provider_id: str = "opencode-go"
+    provider_id: str = PROVIDER_ID
     full_id: str = ""
     canonical_id: str = ""
     name: str = ""
@@ -155,14 +155,7 @@ class NormalizedModel(BaseModel):
     @classmethod
     def validate_plan_allowances(cls, value: Any) -> dict[str, float]:
         """Validate per-plan allowances mapping."""
-        if not isinstance(value, dict):
-            return {}
-        result: dict[str, float] = {}
-        for k, v in value.items():
-            val = cls.validate_allowance(v)
-            if val is not None:
-                result[str(k)] = val
-        return result
+        return parse_allowance_map(value)
 
     @field_serializer("plan_allowances", when_used="json")
     def serialize_plan_allowances(self, value: dict[str, float]) -> dict[str, float | str]:
@@ -275,7 +268,7 @@ class Snapshot(BaseModel):
     schema_version: int = SNAPSHOT_SCHEMA_VERSION
     opencode_fetched_at: str
     intelligence_fetched_at: str | None = None
-    plan: str = "go"
+    plan: str = DEFAULT_PLAN
     models: list[NormalizedModel] = Field(default_factory=list)
     metadata: SnapshotMetadata = Field(default_factory=SnapshotMetadata)
     warnings: list[str] = Field(default_factory=list)

@@ -1,5 +1,6 @@
 """Tests for Docsify site files, CI workflow, and Renovate custom managers regex matching."""
 
+import functools
 import json
 import os
 import re
@@ -7,7 +8,14 @@ import subprocess
 import sys
 from pathlib import Path
 
+from tests.conftest import js_regex
+
 _ROOT = Path(__file__).resolve().parents[1]
+
+
+@functools.cache
+def _text(path: Path) -> str:
+    return path.read_text(encoding="utf-8")
 
 
 def test_docsify_files_exist() -> None:
@@ -91,7 +99,7 @@ def test_docsify_files_exist() -> None:
 def test_renovate_custom_manager_matches_cdn_urls_and_setup_uv() -> None:
     renovate_path = _ROOT / ".github" / "renovate.json"
     assert renovate_path.is_file()
-    renovate_text = renovate_path.read_text(encoding="utf-8")
+    renovate_text = _text(renovate_path)
     renovate_data = json.loads(renovate_text)
 
     # Ensure customManager uses standard (?<depName>...) and (?<currentValue>...) syntax (not python ?P<)
@@ -120,13 +128,11 @@ def test_renovate_custom_manager_matches_cdn_urls_and_setup_uv() -> None:
     # Test uv action customManager regex against action.yml
     uv_match_strings = uv_manager.get("matchStrings", [])
     assert len(uv_match_strings) > 0
-    py_uv_regex = re.compile(
-        re.sub(r"\(\?<([a-zA-Z_][a-zA-Z0-9_]*)>", r"(?P<\1>", uv_match_strings[0])
-    )
+    py_uv_regex = js_regex(uv_match_strings[0])
 
     action_path = _ROOT / ".github" / "actions" / "setup-env" / "action.yml"
     assert action_path.is_file()
-    action_text = action_path.read_text(encoding="utf-8")
+    action_text = _text(action_path)
     m = py_uv_regex.search(action_text)
     assert m is not None, "setup-uv customManager regex did not match action.yml!"
     assert m.group("currentValue") == "0.13.7"
@@ -135,17 +141,14 @@ def test_renovate_custom_manager_matches_cdn_urls_and_setup_uv() -> None:
     assert len(match_strings) > 0
 
     index_html_path = _ROOT / "docs" / "index.html"
-    index_content = index_html_path.read_text(encoding="utf-8")
+    index_content = _text(index_html_path)
 
     # Find all jsDelivr npm URLs in docs/index.html
     jsdelivr_urls = re.findall(r"https://cdn\.jsdelivr\.net/npm/[^\s\"']+", index_content)
     assert len(jsdelivr_urls) >= 10, f"Expected at least 10 jsDelivr URLs, got {len(jsdelivr_urls)}"
 
     # Convert JS named capture group (?<name>...) to Python (?P<name>...) for testing with re
-    py_match_strings = [
-        re.sub(r"\(\?<([a-zA-Z_][a-zA-Z0-9_]*)>", r"(?P<\1>", ms) for ms in match_strings
-    ]
-    regexes = [re.compile(ms) for ms in py_match_strings]
+    regexes = [js_regex(ms) for ms in match_strings]
 
     for url in jsdelivr_urls:
         matched = False
@@ -172,15 +175,15 @@ def test_renovate_custom_manager_matches_cdn_urls_and_setup_uv() -> None:
 def test_workflow_has_pages_and_pr_comment() -> None:
     workflow_path = _ROOT / ".github" / "workflows" / "run-optimizer.yml"
     assert workflow_path.is_file()
-    workflow_text = workflow_path.read_text(encoding="utf-8")
+    workflow_text = _text(workflow_path)
 
     pr_ci_path = _ROOT / ".github" / "workflows" / "pr-ci.yml"
     assert pr_ci_path.is_file()
-    pr_ci_text = pr_ci_path.read_text(encoding="utf-8")
+    pr_ci_text = _text(pr_ci_path)
 
     ci_path = _ROOT / ".github" / "workflows" / "ci.yml"
     assert ci_path.is_file()
-    ci_text = ci_path.read_text(encoding="utf-8")
+    ci_text = _text(ci_path)
 
     # Permissions
     assert "pull-requests: write" in pr_ci_text
@@ -363,7 +366,7 @@ def test_workflow_has_pages_and_pr_comment() -> None:
 
     pages_path = _ROOT / ".github" / "workflows" / "publish-pages.yml"
     assert pages_path.is_file()
-    pages_text = pages_path.read_text(encoding="utf-8")
+    pages_text = _text(pages_path)
     assert 'workflows: ["Run Optimizer"]' in pages_text
     assert "types: [completed]" in pages_text
     assert "workflow_dispatch:" in pages_text
@@ -472,7 +475,7 @@ def test_relative_doc_links_resolve() -> None:
 def test_composite_action_and_hardening() -> None:
     action_path = _ROOT / ".github" / "actions" / "setup-env" / "action.yml"
     assert action_path.is_file()
-    action_text = action_path.read_text(encoding="utf-8")
+    action_text = _text(action_path)
     assert "astral-sh/setup-uv" in action_text
     assert "uv sync --locked" in action_text
     assert "cache-python: true" in action_text
@@ -484,21 +487,21 @@ def test_composite_action_and_hardening() -> None:
 
     for path in (ci_path, optimizer_path, pr_ci_path):
         assert path.is_file()
-        text = path.read_text(encoding="utf-8")
+        text = _text(path)
         assert "./.github/actions/setup-env" in text
 
     # Verify permissions in run-optimizer.yml. Its optimize job never runs on a PR,
     # but its test job calls ci.yml, which declares pull-requests: write for the
     # PR-comment step; reusable workflows fail at startup without that grant.
-    optimizer_text = optimizer_path.read_text(encoding="utf-8")
+    optimizer_text = _text(optimizer_path)
     assert "pull-requests: write" in optimizer_text
     assert "issues: write" in optimizer_text.split("monitor-aa:", 1)[1]
 
-    pr_ci_text = (_ROOT / ".github" / "workflows" / "pr-ci.yml").read_text(encoding="utf-8")
+    pr_ci_text = _text(_ROOT / ".github" / "workflows" / "pr-ci.yml")
     assert "pull-requests: write" in pr_ci_text
 
     # Verify continue-on-error in ci.yml
-    ci_text = ci_path.read_text(encoding="utf-8")
+    ci_text = _text(ci_path)
     assert "continue-on-error: true" in ci_text
     assert "Fail if any CI check failed" in ci_text
 
@@ -552,7 +555,7 @@ def test_no_interpolation_in_run_blocks_and_valid_multiline_indent() -> None:
 
     for path in (ci_path, optimizer_path, pages_path, action_path, pr_ci_path):
         assert path.is_file()
-        text = path.read_text(encoding="utf-8")
+        text = _text(path)
         run_indent: int | None = None
         for lineno, line in enumerate(text.splitlines(), 1):
             stripped = line.strip()

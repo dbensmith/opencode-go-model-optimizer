@@ -5,6 +5,8 @@ from collections.abc import Callable
 from typing import Any
 
 from opencode_go_model_optimizer.formatters.markdown import (
+    format_burn,
+    format_float,
     format_multiplier,
     render_provenance_line,
 )
@@ -44,9 +46,9 @@ def format_rank_table(
                 str(m.rank or "-"),
                 m.id,
                 m.tier or "-",
-                f"{m.bpe:.3f}" if m.bpe is not None else "-",
-                f"{m.aa_iq:.1f}" if m.aa_iq is not None else "-",
-                f"{m.composite_burn_pct:.1f}%" if m.composite_burn_pct is not None else "-",
+                format_float(m.bpe, 3),
+                format_float(m.aa_iq, 1),
+                format_burn(m.composite_burn_pct),
                 allow_str,
                 cost_str,
                 m.release_date or "-",

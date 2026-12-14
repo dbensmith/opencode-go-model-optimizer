@@ -10,7 +10,7 @@ from typing import Any
 import httpx
 
 from opencode_go_model_optimizer.ingest.console import RequestProfiles
-from opencode_go_model_optimizer.ingest.http import client_scope
+from opencode_go_model_optimizer.ingest.http import get_json
 from opencode_go_model_optimizer.ingest.models import (
     PLANS,
     ModelLimit,
@@ -20,7 +20,7 @@ from opencode_go_model_optimizer.ingest.models import (
     RequestEstimate,
     TokenCost,
 )
-from opencode_go_model_optimizer.numbers import coerce_nested_float, parse_inf_float
+from opencode_go_model_optimizer.numbers import coerce_nested_float, parse_allowance_map
 
 DEFAULT_MODELS_HTTP_URL = "https://opencode.ai/inference/go/v1/models"
 HEADER_PATTERN = re.compile(r"^[a-zA-Z0-9_\-]+/[a-zA-Z0-9._\-]+$")
@@ -88,14 +88,7 @@ def _extract_plan_allowances(go_raw: Any) -> dict[str, float]:
     skipped rather than treated as zero.
     """
     usage = go_raw.get("monthly_usage") if isinstance(go_raw, dict) else None
-    if not isinstance(usage, dict):
-        return {}
-    allowances: dict[str, float] = {}
-    for plan, value in usage.items():
-        allowance = parse_inf_float(value)
-        if allowance is not None:
-            allowances[str(plan)] = allowance
-    return allowances
+    return parse_allowance_map(usage)
 
 
 def _extract_go_privacy(go_raw: Any) -> Privacy | None:
@@ -201,22 +194,10 @@ def model_from_dict(d: dict[str, Any], profiles: RequestProfiles | None = None) 
         release_date=release_date,
         cost=cost,
         limit=limit,
-        monthly_allowance=None,
         plan_allowances=plan_allowances,
         multipliers=_extract_multipliers(d.get("cost")),
         privacy=_extract_go_privacy(go_raw),
         request_estimates=estimate_requests(model_id, cost, plan_allowances, profiles),
-        aa_iq=None,
-        aa_engineering=None,
-        speed_tps=None,
-        is_preview=False,
-        is_zero_cost=False,
-        tier=None,
-        rank=None,
-        bpe=None,
-        is_pareto=None,
-        composite_burn_pct=None,
-        effective_quality=None,
     )
 
 
@@ -304,10 +285,7 @@ def fetch_catalogue(
     CLI fallback yields nothing, the original HTTP error is re-raised.
     """
     try:
-        with client_scope(client) as http:
-            response = http.get(http_url)
-            response.raise_for_status()
-            models = parse_catalogue_http(response.json(), profiles)
+        models = parse_catalogue_http(get_json(client, http_url), profiles)
         if models:
             return models
         http_error: Exception = ValueError("catalogue HTTP response contained no models")

@@ -34,6 +34,16 @@ def model_burn(m: NormalizedModel) -> float:
     return m.composite_burn_pct if m.composite_burn_pct is not None else float("inf")
 
 
+def quality_or_zero(m: NormalizedModel) -> float:
+    """Return the model's effective quality, defaulting to 0.0 when unset."""
+    return m.effective_quality or 0.0
+
+
+def bpe_or_zero(m: NormalizedModel) -> float:
+    """Return the model's BPE, defaulting to 0.0 when unset."""
+    return m.bpe or 0.0
+
+
 def compute_turn_cost(m: NormalizedModel) -> float | None:
     """USD cost of one console-profile request: allowance / estimated requests.
 

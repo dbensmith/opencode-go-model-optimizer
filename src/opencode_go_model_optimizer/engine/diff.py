@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 
 from opencode_go_model_optimizer.engine.criteria import SelectionCriteria
 from opencode_go_model_optimizer.engine.tiers import STANDARD_TIERS, select_tiers
-from opencode_go_model_optimizer.ingest.models import NormalizedModel, Snapshot
+from opencode_go_model_optimizer.ingest.models import DEFAULT_PLAN, NormalizedModel, Snapshot
 from opencode_go_model_optimizer.ingest.snapshot import plan_models
 from opencode_go_model_optimizer.numbers import serialize_inf_float
 from opencode_go_model_optimizer.timestamps import format_timestamp
@@ -54,7 +54,7 @@ class SnapshotDiff(BaseModel):
     old_intelligence_fetched_at: str | None = None
     new_opencode_fetched_at: str = ""
     new_intelligence_fetched_at: str | None = None
-    plan: str = "go"
+    plan: str = DEFAULT_PLAN
     added: list[str] = Field(default_factory=list)
     removed: list[str] = Field(default_factory=list)
     status_changes: dict[str, dict[str, str]] = Field(default_factory=dict)
@@ -77,13 +77,6 @@ class SnapshotDiff(BaseModel):
         )
 
 
-def _normalize_value(value: Any) -> Any:
-    """Convert non-JSON-safe values (infinite allowances) into stable representations."""
-    if isinstance(value, float):
-        return serialize_inf_float(value)
-    return value
-
-
 def _diff_fields(
     old_dict: dict[str, Any], new_dict: dict[str, Any], fields: tuple[str, ...]
 ) -> dict[str, tuple[Any, Any]]:
@@ -99,15 +92,15 @@ def _pricing(m: NormalizedModel) -> dict[str, Any]:
     """Extract comparable pricing/allowance/request-estimate fields (active plan)."""
     est = m.request_estimate
     return {
-        "monthly_allowance": _normalize_value(m.monthly_allowance),
+        "monthly_allowance": serialize_inf_float(m.monthly_allowance),
         "input_cost": m.cost.input,
         "output_cost": m.cost.output,
         "cache_read_cost": m.cost.cache_read,
         "cache_write_cost": m.cost.cache_write,
         "multipliers": [mult.model_dump(mode="json") for mult in m.multipliers],
-        "requests_per_5h": _normalize_value(est.per_5h) if est else None,
-        "requests_per_week": _normalize_value(est.per_week) if est else None,
-        "requests_per_month": _normalize_value(est.per_month) if est else None,
+        "requests_per_5h": serialize_inf_float(est.per_5h) if est else None,
+        "requests_per_week": serialize_inf_float(est.per_week) if est else None,
+        "requests_per_month": serialize_inf_float(est.per_month) if est else None,
     }
 
 
@@ -118,7 +111,6 @@ def _capabilities(m: NormalizedModel) -> dict[str, Any]:
         "max_output": m.limit.output,
         "aa_iq": m.aa_iq,
         "aa_engineering": m.aa_engineering,
-        "aa_categories": dict(m.aa_categories),
         "speed_tps": m.speed_tps,
     }
 
@@ -133,7 +125,7 @@ def _privacy(m: NormalizedModel) -> dict[str, Any]:
 def diff_snapshots(
     old_snap: Snapshot,
     new_snap: Snapshot,
-    plan: str = "go",
+    plan: str = DEFAULT_PLAN,
     profile: str = "general",
 ) -> SnapshotDiff:
     """Compute catalog, pricing, status, and tier-assignment drift between snapshots."""
@@ -170,22 +162,15 @@ def diff_snapshots(
         old_model = old_by_id[model_id]
         new_model = new_by_id[model_id]
 
-        field_changes = _diff_fields(_pricing(old_model), _pricing(new_model), PRICING_FIELDS)
-        if field_changes:
-            pricing_changes[model_id] = field_changes
-            note(model_id, "modified", field_changes)
-
-        cap_changes = _diff_fields(
-            _capabilities(old_model), _capabilities(new_model), CAPABILITY_FIELDS
-        )
-        if cap_changes:
-            capability_changes[model_id] = cap_changes
-            note(model_id, "modified", cap_changes)
-
-        priv_changes = _diff_fields(_privacy(old_model), _privacy(new_model), PRIVACY_FIELDS)
-        if priv_changes:
-            privacy_changes[model_id] = priv_changes
-            note(model_id, "modified", priv_changes)
+        for fields, extractor, store in (
+            (PRICING_FIELDS, _pricing, pricing_changes),
+            (CAPABILITY_FIELDS, _capabilities, capability_changes),
+            (PRIVACY_FIELDS, _privacy, privacy_changes),
+        ):
+            field_changes = _diff_fields(extractor(old_model), extractor(new_model), fields)
+            if field_changes:
+                store[model_id] = field_changes
+                note(model_id, "modified", field_changes)
 
         if old_model.status != new_model.status:
             status_changes[model_id] = {"old": old_model.status, "new": new_model.status}

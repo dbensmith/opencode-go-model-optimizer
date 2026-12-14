@@ -7,7 +7,8 @@ from datetime import UTC, datetime, time, timedelta
 from math import gcd
 from typing import Any
 
-from opencode_go_model_optimizer.ingest.models import NormalizedModel, PriceMultiplier, ensure_utc
+from opencode_go_model_optimizer.ingest.models import NormalizedModel, PriceMultiplier, TokenCost
+from opencode_go_model_optimizer.timestamps import ensure_utc
 
 PRICE_BASES = ("now", "blended", "worst", "list")
 _DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
@@ -86,16 +87,11 @@ def _eval(cond: Any, dt: datetime) -> bool:
     return all(results)
 
 
-def _factor(m: PriceMultiplier) -> float:
-    if not m.factor > 0:
-        raise UnsupportedConditionError(f"bad factor {m.factor!r}")
-    return m.factor
-
-
 def validate_multiplier(m: PriceMultiplier) -> str | None:
     """Return None if the multiplier is interpretable, else a reason string."""
     try:
-        _factor(m)
+        if not m.factor > 0:
+            raise UnsupportedConditionError(f"bad factor {m.factor!r}")
         _eval(m.when, datetime(2000, 1, 1, tzinfo=UTC))
     except UnsupportedConditionError as exc:
         return str(exc)
@@ -195,6 +191,11 @@ def next_price_change(
     return None
 
 
+def _require_basis(basis: str) -> None:
+    if basis not in PRICE_BASES:
+        raise ValueError(f"unknown price basis {basis!r}; choose from {', '.join(PRICE_BASES)}")
+
+
 def effective_multiplier(m: NormalizedModel, basis: str, at: datetime) -> float:
     """Multiplier to apply for a price basis (``list`` ignores multipliers)."""
     if basis == "list" or not m.multipliers:
@@ -216,8 +217,7 @@ def apply_price_basis(
     Models without multipliers (or with ``list``) are returned unchanged; others are copies
     carrying the effective multiplier in ``price_multiplier``.
     """
-    if basis not in PRICE_BASES:
-        raise ValueError(f"unknown price basis {basis!r}; choose from {', '.join(PRICE_BASES)}")
+    _require_basis(basis)
     when = ensure_utc(at) if at is not None else datetime.now(UTC)
     out: list[NormalizedModel] = []
     for m in models:
@@ -229,16 +229,11 @@ def apply_price_basis(
             out.append(m)
             continue
         factor = effective_multiplier(m, basis, when)
-        cost = m.cost.model_copy(
-            update={
-                "input": m.cost.input * factor if m.cost.input is not None else None,
-                "output": m.cost.output * factor if m.cost.output is not None else None,
-                "cache_read": m.cost.cache_read * factor if m.cost.cache_read is not None else None,
-                "cache_write": (
-                    m.cost.cache_write * factor if m.cost.cache_write is not None else None
-                ),
-            }
-        )
+        scaled: dict[str, float | None] = {}
+        for name in TokenCost.model_fields:
+            value = getattr(m.cost, name)
+            scaled[name] = value * factor if value is not None else None
+        cost = m.cost.model_copy(update=scaled)
         copy = m.model_copy(update={"cost": cost})
         copy.price_multiplier = factor
         out.append(copy)
