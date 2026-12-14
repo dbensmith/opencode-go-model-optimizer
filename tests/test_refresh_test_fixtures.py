@@ -25,10 +25,7 @@ _spec.loader.exec_module(refresh)
     ],
 )
 def test_pages_snapshot_url_derives_owner_and_repo(remote: str) -> None:
-    assert (
-        refresh._pages_snapshot_url(remote)
-        == "https://example.github.io/ogmo/snapshot.json"
-    )
+    assert refresh._pages_snapshot_url(remote) == "https://example.github.io/ogmo/snapshot.json"
 
 
 @pytest.mark.parametrize(
@@ -58,12 +55,8 @@ def test_resolve_snapshot_url_falls_back_to_origin_remote(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.delenv(refresh.SNAPSHOT_ENV_VAR, raising=False)
-    monkeypatch.setattr(
-        refresh, "_git_remote_url", lambda: "https://github.com/example/ogmo.git"
-    )
-    assert refresh.resolve_snapshot_url() == (
-        "https://example.github.io/ogmo/snapshot.json"
-    )
+    monkeypatch.setattr(refresh, "_git_remote_url", lambda: "https://github.com/example/ogmo.git")
+    assert refresh.resolve_snapshot_url() == ("https://example.github.io/ogmo/snapshot.json")
 
 
 def test_resolve_snapshot_url_fails_loudly_without_any_source(

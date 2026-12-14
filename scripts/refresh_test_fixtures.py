@@ -42,7 +42,7 @@ def _git_remote_url() -> str | None:
             timeout=10,
             check=False,
         )
-    except (OSError, subprocess.TimeoutExpired):
+    except OSError, subprocess.TimeoutExpired:
         return None
     url = result.stdout.strip()
     return url or None
@@ -71,6 +71,7 @@ def resolve_snapshot_url(explicit: str | None = None) -> str:
         f"{SNAPSHOT_ENV_VAR}, or run inside a checkout whose 'origin' remote "
         "is a github.com URL"
     )
+
 
 # Real model ID -> (fictional ID, fictional display name).
 RENAMES: dict[str, tuple[str, str]] = {

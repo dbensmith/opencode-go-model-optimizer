@@ -85,9 +85,7 @@ import json
 import os
 import urllib.request
 
-URL = os.environ.get(
-    "OGMO_SELECT_URL", "https://ogmo.dev/ogmo/select.json"
-)
+URL = os.environ.get("OGMO_SELECT_URL", "https://ogmo.dev/ogmo/select.json")
 
 with urllib.request.urlopen(URL, timeout=10) as response:
     payload = json.load(response)
