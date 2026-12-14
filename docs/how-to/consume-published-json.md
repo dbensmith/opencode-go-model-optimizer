@@ -5,15 +5,14 @@ pushes to `main`. You do not need to install the CLI to use them.
 
 ## Read the primary payload
 
-`select.json` is the consumer contract. One response contains every OpenCode plan. The canonical
-URL is <https://ogmo.dev/ogmo/select.json>: the `ogmo.dev` domain belongs to the organization
-site and serves each repository's Pages site under its repository path (see
-[Source repository]({{REPO_URL}})). A fork publishes at its own Pages base URL instead —
-conventionally `https://<owner>.github.io/ogmo/select.json`, where `<owner>` is the repository
-owner:
+`select.json` is the consumer contract. One response contains every OpenCode plan. It is served
+from the publishing repository's GitHub Pages site at
+`https://<owner>.github.io/ogmo/select.json`, where `<owner>` is the repository owner — the first
+component of the repository's `github.com/<owner>/ogmo` URL (see [Source repository]({{REPO_URL}})).
+That site may itself redirect to a custom domain owned by the organization site:
 
 ```bash
-curl -s https://ogmo.dev/ogmo/select.json \
+curl -s https://<owner>.github.io/ogmo/select.json \
   | jq '.plans | with_entries(.value = {tiers: .value.tiers, fallbacks: .value.fallbacks})'
 ```
 
@@ -77,15 +76,15 @@ is stale, tell your users instead of hiding the timestamp.
 ## Poll from code
 
 Use a plain HTTP GET. The payload is public and needs no authentication. Point
-`OGMO_SELECT_URL` at your own published copy (for example a fork's Pages site) to override the
-canonical default:
+`OGMO_SELECT_URL` at your own published copy (for example a fork's Pages site, or the canonical
+custom-domain URL this site redirects to) to override the default:
 
 ```python
 import json
 import os
 import urllib.request
 
-URL = os.environ.get("OGMO_SELECT_URL", "https://ogmo.dev/ogmo/select.json")
+URL = os.environ.get("OGMO_SELECT_URL", "https://<owner>.github.io/ogmo/select.json")
 
 with urllib.request.urlopen(URL, timeout=10) as response:
     payload = json.load(response)
