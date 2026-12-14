@@ -1,6 +1,5 @@
 """Snapshot drift diffing for catalog and tier assignment changes."""
 
-from datetime import UTC, datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
@@ -10,7 +9,7 @@ from opencode_go_model_optimizer.engine.tiers import STANDARD_TIERS, select_tier
 from opencode_go_model_optimizer.ingest.models import DEFAULT_PLAN, NormalizedModel, Snapshot
 from opencode_go_model_optimizer.ingest.snapshot import plan_models
 from opencode_go_model_optimizer.numbers import serialize_inf_float
-from opencode_go_model_optimizer.timestamps import format_timestamp
+from opencode_go_model_optimizer.timestamps import now_iso
 
 ChangeType = Literal["added", "removed", "deprecated", "modified"]
 
@@ -189,7 +188,7 @@ def diff_snapshots(
     }
 
     return SnapshotDiff(
-        generated_at=format_timestamp(datetime.now(UTC)),
+        generated_at=now_iso(),
         old_opencode_fetched_at=old_snap.opencode_fetched_at,
         old_intelligence_fetched_at=old_snap.intelligence_fetched_at,
         new_opencode_fetched_at=new_snap.opencode_fetched_at,

@@ -196,7 +196,8 @@ def test_select_without_privacy_data_unchanged():
     assert base == select_tiers(models, SelectionCriteria(allow_global_region=True)).primary
 
 
-def _snapshot_file(tmp_path: Path) -> Path:
+@pytest.fixture
+def privacy_snapshot(tmp_path: Path) -> Path:
     models = [
         _m("paid", Privacy(retention_days=30, zdr=False), out=2.0, allowance=30.0, benchmark=True),
         _m(
@@ -218,11 +219,6 @@ def _snapshot_file(tmp_path: Path) -> Path:
     path = tmp_path / "s.json"
     save_snapshot(snap, path)
     return path
-
-
-@pytest.fixture
-def privacy_snapshot(tmp_path: Path) -> Path:
-    return _snapshot_file(tmp_path)
 
 
 def _select(capsys, path: Path, *flags):

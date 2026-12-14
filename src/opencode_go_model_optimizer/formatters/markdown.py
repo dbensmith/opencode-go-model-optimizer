@@ -8,7 +8,7 @@ import re
 from collections.abc import Callable, Iterable
 from typing import Any
 
-from opencode_go_model_optimizer.numbers import is_number
+from opencode_go_model_optimizer.numbers import UNLIMITED, is_number
 
 
 def fence_for(text: str) -> str:
@@ -25,7 +25,7 @@ def format_allowance_value(val: Any) -> str:
     """Format a monthly allowance value for Markdown tables and diagrams."""
     if val is None:
         return "-"
-    if val == "unlimited":
+    if val == UNLIMITED:
         return "Unlimited"
     if is_number(val):
         if math.isinf(val):
@@ -56,7 +56,7 @@ def format_int(val: Any) -> str:
     """Format a count with grouping, preserving unlimited and unknown values."""
     if val is None:
         return "-"
-    if val == "unlimited":
+    if val == UNLIMITED:
         return "Unlimited"
     if is_number(val):
         return f"{int(val):,}" if float(val).is_integer() else f"{val:,.1f}"

@@ -62,8 +62,7 @@ STAMPS_NOV28: dict[str, str | None] = {
     "intelligence_fetched_at": "2026-11-27T21:00:00Z",
 }
 STAMPS_NOV10_NO_INTELLIGENCE: dict[str, str | None] = {
-    "generated_at": "2026-11-10T00:00:02Z",
-    "opencode_fetched_at": "2026-11-10T00:00:00Z",
+    **STAMPS_NOV10,
     "intelligence_fetched_at": None,
 }
 

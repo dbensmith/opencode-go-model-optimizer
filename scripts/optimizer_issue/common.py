@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import json
 import math
-from collections.abc import Callable
 from html import escape
 from pathlib import Path
 from typing import Any, Literal
 
+from opencode_go_model_optimizer.constants import PROVIDER_ID
 from opencode_go_model_optimizer.engine.tiers import STANDARD_TIERS
 from opencode_go_model_optimizer.formatters.markdown import (
     format_allowance_value,
@@ -25,7 +25,6 @@ from opencode_go_model_optimizer.formatters.markdown import (
     render_provenance_line,
     render_run_settings_lines,
 )
-from opencode_go_model_optimizer.ingest.models import PLANS
 from opencode_go_model_optimizer.numbers import finite_float, finite_float_or_zero
 from opencode_go_model_optimizer.timestamps import format_age, read_provenance
 
@@ -62,11 +61,6 @@ def _site_page(site_url: str, page: str) -> str:
     return f"{site_url}#/{page.lstrip('/')}"
 
 
-def _plan_artifact_rows(make_row: Callable[[str], list[str]]) -> list[list[str]]:
-    """Generate one published-plan row per plan in ``PLANS`` using a surface's row shape."""
-    return [make_row(plan) for plan in PLANS]
-
-
 def _model_burn_pct(m: dict[str, Any]) -> float | None:
     """Extract composite burn percentage from a serialized rank row."""
     return finite_float(m.get("composite_burn_pct"))
@@ -74,7 +68,7 @@ def _model_burn_pct(m: dict[str, Any]) -> float | None:
 
 def _short_model_id(model_id: Any) -> str:
     """Return a model id without the provider prefix."""
-    return str(model_id).removeprefix("opencode-go/")
+    return str(model_id).removeprefix(f"{PROVIDER_ID}/")
 
 
 def _short_id(m: dict[str, Any]) -> str:
@@ -96,11 +90,6 @@ def _tier_parts(
         payload.get("explanations") or {},
         payload.get("fallbacks") or {},
     )
-
-
-def _explanation(explanations: dict[str, Any], tier: str) -> dict[str, Any]:
-    """Return one tier's explanation dict, or an empty dict when absent."""
-    return explanations.get(tier) or {}
 
 
 def _tier_pick_id(tier: str, explanations: dict[str, Any], tiers: dict[str, Any]) -> str:
@@ -160,7 +149,7 @@ def _select_json_table_data(
     saw_aa = False
     rows: list[list[str]] = []
     for tier in _ordered_tiers(explanations, tiers):
-        ex = _explanation(explanations, tier)
+        ex = explanations.get(tier) or {}
         values = _explanation_values(ex)
         model_id = _tier_pick_id(tier, explanations, tiers)
         if any(ex.get(k) is not None for k in ("aa_iq", "aa_engineering", "speed_tps")):
@@ -516,7 +505,7 @@ def _model_id(row: dict[str, Any]) -> str:
     model_id = str(row.get("full_id") or row.get("id") or "")
     if not model_id:
         return ""
-    return model_id if "/" in model_id else f"opencode-go/{model_id}"
+    return model_id if "/" in model_id else f"{PROVIDER_ID}/{model_id}"
 
 
 def _snapshot_models(snapshot_payload: dict[str, Any] | None) -> dict[str, dict[str, Any]]:

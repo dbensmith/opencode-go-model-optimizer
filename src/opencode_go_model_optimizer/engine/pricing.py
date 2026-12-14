@@ -191,11 +191,6 @@ def next_price_change(
     return None
 
 
-def _require_basis(basis: str) -> None:
-    if basis not in PRICE_BASES:
-        raise ValueError(f"unknown price basis {basis!r}; choose from {', '.join(PRICE_BASES)}")
-
-
 def effective_multiplier(m: NormalizedModel, basis: str, at: datetime) -> float:
     """Multiplier to apply for a price basis (``list`` ignores multipliers)."""
     if basis == "list" or not m.multipliers:
@@ -217,7 +212,8 @@ def apply_price_basis(
     Models without multipliers (or with ``list``) are returned unchanged; others are copies
     carrying the effective multiplier in ``price_multiplier``.
     """
-    _require_basis(basis)
+    if basis not in PRICE_BASES:
+        raise ValueError(f"unknown price basis {basis!r}; choose from {', '.join(PRICE_BASES)}")
     when = ensure_utc(at) if at is not None else datetime.now(UTC)
     out: list[NormalizedModel] = []
     for m in models:

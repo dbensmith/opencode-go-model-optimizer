@@ -9,6 +9,7 @@ from typing import Any
 
 import httpx
 
+from opencode_go_model_optimizer.constants import PROVIDER_ID
 from opencode_go_model_optimizer.ingest.console import RequestProfiles
 from opencode_go_model_optimizer.ingest.http import get_json
 from opencode_go_model_optimizer.ingest.models import (
@@ -172,7 +173,7 @@ def model_from_dict(d: dict[str, Any], profiles: RequestProfiles | None = None) 
     """Convert raw catalog dictionary to a NormalizedModel."""
     model_id = str(d.get("id", ""))
     # `owned_by` is the vendor label ("opencode"), not a provider ID; never use it.
-    provider_id = str(d.get("providerID") or "opencode-go")
+    provider_id = str(d.get("providerID") or PROVIDER_ID)
     name = str(d.get("name", model_id))
     canonical_id = str(d.get("canonical_id") or "")
     model_type = str(d.get("type") or "chat")
@@ -261,7 +262,7 @@ def _fetch_catalogue_cli(profiles: RequestProfiles | None = None) -> list[Normal
         return []
     try:
         proc = subprocess.run(
-            ["opencode", "models", "--verbose", "opencode-go"],
+            ["opencode", "models", "--verbose", PROVIDER_ID],
             capture_output=True,
             text=True,
             timeout=10,

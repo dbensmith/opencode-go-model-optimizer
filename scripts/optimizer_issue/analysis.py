@@ -24,7 +24,6 @@ from opencode_go_model_optimizer.formatters.markdown import (
 from .charts import generate_analysis_svgs
 from .common import (
     _aa_source_lines,
-    _explanation,
     _explanation_values,
     _has_benchmarks,
     _join_lines,
@@ -84,7 +83,7 @@ def _render_multi_plan_section(
         for tier in STANDARD_TIERS:
             if tier not in tiers_dict and tier not in explanations and tier not in fallbacks_map:
                 continue
-            ex = _explanation(explanations, tier)
+            ex = explanations.get(tier) or {}
             values = _explanation_values(ex)
             pick = _tier_pick_id(tier, explanations, tiers_dict)
             fallback_ids = [str(fb) for fb in fallbacks_map.get(tier) or []]

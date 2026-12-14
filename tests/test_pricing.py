@@ -252,14 +252,10 @@ def _snapshot_file(tmp_path):
     return str(p)
 
 
-def _run(capsys, *argv):
-    return run_cli(capsys, *argv)
-
-
 def test_cli_explain_json_reports_multiplier_and_next_change(tmp_path, capsys):
     s = _snapshot_file(tmp_path)
     out = json.loads(
-        _run(
+        run_cli(
             capsys, "select", "--snapshot", s, "--explain",
             "--price-basis", "now", "--at", "2026-11-09T02:00",
         )
@@ -270,7 +266,7 @@ def test_cli_explain_json_reports_multiplier_and_next_change(tmp_path, capsys):
     assert not cheap or cheap[0]["price_multiplier"] == 10
     assert steady and "price_multiplier" not in steady[0]
     out = json.loads(
-        _run(
+        run_cli(
             capsys, "select", "--snapshot", s, "--explain",
             "--price-basis", "now", "--at", "2026-11-14T02:00",
         )
@@ -296,11 +292,11 @@ def test_cli_table_explain_and_rank_show_multiplier(tmp_path, capsys):
         "--at",
         "2026-11-09T02:00",
     )
-    table = _run(capsys, "select", *args, "--format", "table", "--explain")
+    table = run_cli(capsys, "select", *args, "--format", "table", "--explain")
     assert "Burn %" in table and "BPE" in table
-    rank = _run(capsys, "rank", *args)
+    rank = run_cli(capsys, "rank", *args)
     assert "Price x" in rank
-    ranked = json.loads(_run(capsys, "rank", *args, "--format", "json"))["models"]
+    ranked = json.loads(run_cli(capsys, "rank", *args, "--format", "json"))["models"]
     by_id = {m["id"]: m for m in ranked}
     assert by_id["cheap"]["price_multiplier"] == 10
     assert by_id["cheap"]["cost"]["output"] == 20.0
@@ -317,7 +313,9 @@ def test_cli_list_basis_reproduces_unadjusted_output(tmp_path, capsys):
     common = ("--at", "2026-11-09T02:00")
 
     def sel(path, *extra):
-        out = json.loads(_run(capsys, "select", "--snapshot", path, "--explain", *common, *extra))
+        out = json.loads(
+            run_cli(capsys, "select", "--snapshot", path, "--explain", *common, *extra)
+        )
         for key in ("generated_at", "opencode_fetched_at", "intelligence_fetched_at"):
             out.pop(key)
             for plan in out.get("plans", {}).values():
@@ -332,7 +330,7 @@ def test_cli_list_basis_reproduces_unadjusted_output(tmp_path, capsys):
 
     def rank(path, *extra):
         data = json.loads(
-            _run(capsys, "rank", "--snapshot", path, "--format", "json", *common, *extra)
+            run_cli(capsys, "rank", "--snapshot", path, "--format", "json", *common, *extra)
         )
         for m in data["models"]:
             m.pop("multipliers", None)

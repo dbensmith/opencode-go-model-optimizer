@@ -7,7 +7,6 @@ from unittest.mock import patch
 
 import httpx
 
-from opencode_go_model_optimizer.cli import main
 from opencode_go_model_optimizer.ingest.catalogue import (
     DEFAULT_MODELS_HTTP_URL,
     parse_catalogue_http,
@@ -27,6 +26,8 @@ from tests.conftest import (
     isolated_env,
     mock_http_client,
     patched_sources,
+    run_cli_capture,
+    run_cli_json,
 )
 from tests.factories import make_model
 
@@ -130,14 +131,8 @@ def test_aa_fetch_error_detail_is_included_in_warning():
 def test_fetch_prints_warnings_to_stderr(tmp_path, capsys):
     out = tmp_path / "s.json"
     models = [make_model("no-usage", name="No Usage")]
-    with (
-        patch.dict(os.environ, isolated_env(), clear=True),
-        patch("opencode_go_model_optimizer.ingest.snapshot.fetch_catalogue", return_value=models),
-        patch("opencode_go_model_optimizer.ingest.snapshot.fetch_docs_mdx", return_value=MDX),
-        patch("opencode_go_model_optimizer.ingest.snapshot.fetch_models_dev", return_value={}),
-    ):
-        assert main(["fetch", "--out", str(out)]) == 0
-    err = capsys.readouterr().err
+    with patched_sources(models, docs=MDX, env={}):
+        _, err = run_cli_capture(capsys, "fetch", "--out", str(out))
     assert "opencode-go-model-optimizer: warning: no per-plan usage" in err
     assert load_snapshot(out).metadata.benchmark_source == "none"
 
@@ -180,6 +175,5 @@ def test_select_json_includes_benchmark_source(tmp_path, capsys):
     )
     path = tmp_path / "s.json"
     path.write_text(snap.model_dump_json(), encoding="utf-8")
-    assert main(["select", "--snapshot", str(path), "--format", "json"]) == 0
-    data = json.loads(capsys.readouterr().out)
+    data = run_cli_json(capsys, "select", "--snapshot", str(path), "--format", "json")
     assert data["snapshot"]["benchmark_source"] == "aa_live"

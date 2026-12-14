@@ -3,7 +3,7 @@
 import json
 from collections.abc import Callable, Iterable, Mapping
 from functools import partial
-from typing import Any
+from typing import Any, Literal
 
 from opencode_go_model_optimizer.engine.criteria import SelectionCriteria
 from opencode_go_model_optimizer.engine.pareto import (
@@ -24,7 +24,7 @@ from opencode_go_model_optimizer.formatters.table import (
     _next_change,
     render_table,
 )
-from opencode_go_model_optimizer.ingest.models import NormalizedModel
+from opencode_go_model_optimizer.ingest.models import DEFAULT_PLAN, NormalizedModel
 from opencode_go_model_optimizer.numbers import json_count, json_multiplier, serialize_inf_float
 from opencode_go_model_optimizer.timestamps import format_timestamp
 from opencode_go_model_optimizer.timestamps import provenance as make_provenance
@@ -32,7 +32,7 @@ from opencode_go_model_optimizer.timestamps import provenance as make_provenance
 
 def select_json_payload(
     tiers: dict[str, str],
-    plan: str = "go",
+    plan: str = DEFAULT_PLAN,
     provenance: dict[str, Any] | None = None,
     explanations: dict[str, dict[str, Any]] | None = None,
     fallbacks: dict[str, list[str]] | None = None,
@@ -62,7 +62,7 @@ def select_json_payload(
 
 def format_select_json(
     tiers: dict[str, str],
-    plan: str = "go",
+    plan: str = DEFAULT_PLAN,
     provenance: dict[str, Any] | None = None,
     explanations: dict[str, dict[str, Any]] | None = None,
     fallbacks: dict[str, list[str]] | None = None,
@@ -87,25 +87,6 @@ def format_select_json(
     return json.dumps(payload, indent=2)
 
 
-def _collection_payload(
-    plans: dict[str, dict[str, Any]],
-    primary_plan: str,
-    profiles: dict[str, dict[str, dict[str, Any]]] | None = None,
-) -> dict[str, Any]:
-    """Build the all-plan JSON envelope: primary payload at top level plus ``plans``."""
-    if profiles:
-        plans = {
-            name: {**payload, "profiles": {p: profiles[p][name] for p in profiles}}
-            for name, payload in plans.items()
-        }
-    primary = plans[primary_plan]
-    return {
-        **primary,
-        "schema_version": 1,
-        "plans": plans,
-    }
-
-
 def format_select_all_json(
     plans: dict[str, dict[str, Any]],
     *,
@@ -123,7 +104,18 @@ def format_select_all_json(
     profile, with the plan entry itself remaining the primary profile's
     payload for backward compatibility.
     """
-    return json.dumps(_collection_payload(plans, primary_plan, profiles), indent=2)
+    if profiles:
+        plans = {
+            name: {**payload, "profiles": {p: profiles[p][name] for p in profiles}}
+            for name, payload in plans.items()
+        }
+    primary = plans[primary_plan]
+    payload = {
+        **primary,
+        "schema_version": 1,
+        "plans": plans,
+    }
+    return json.dumps(payload, indent=2)
 
 
 def settings_payload(criteria: SelectionCriteria) -> dict[str, Any]:
@@ -283,14 +275,6 @@ def _kv_line(style: str, plan: str | None, tier: str, suffix: str, value: str) -
     return f"{'_'.join(parts)}={value}"
 
 
-def _env_line(tier: str, suffix: str, value: str) -> str:
-    return _kv_line("env", None, tier, suffix, value)
-
-
-def _github_output_line(tier: str, suffix: str, value: str) -> str:
-    return _kv_line("github", None, tier, suffix, value)
-
-
 def _provenance_lines(
     provenance: dict[str, Any] | None,
     line: Callable[[str, str, str], str],
@@ -304,6 +288,33 @@ def _provenance_lines(
     ]
 
 
+def _plan_entries(
+    plans: dict[str, dict[str, str]],
+    fallbacks: dict[str, dict[str, list[str]]] | None,
+    names: dict[str, dict[str, str]] | None,
+) -> list[tuple[str, dict[str, str], dict[str, list[str]] | None, dict[str, str] | None]]:
+    """Per-plan ``(plan, tiers, fallbacks, names)`` entries for the kv line engine."""
+    return [
+        (plan, plan_tiers, (fallbacks or {}).get(plan), (names or {}).get(plan))
+        for plan, plan_tiers in plans.items()
+    ]
+
+
+def _format_kv(
+    style: Literal["env", "github"],
+    entries: Iterable[
+        tuple[str | None, dict[str, str], dict[str, list[str]] | None, dict[str, str] | None]
+    ],
+    provenance: dict[str, Any] | None,
+    header: str | None,
+) -> str:
+    """Provenance lines (unscoped), optional header line, then per-entry tier lines."""
+    lines = _provenance_lines(provenance, partial(_kv_line, style, None))
+    if header is not None:
+        lines.append(header)
+    return "\n".join([*lines, _tier_kv_lines(entries, partial(_kv_line, style))])
+
+
 def format_select_env(
     tiers: dict[str, str],
     fallbacks: dict[str, list[str]] | None = None,
@@ -311,12 +322,7 @@ def format_select_env(
     provenance: dict[str, Any] | None = None,
 ) -> str:
     """Format tier selection as shell environment variable assignments."""
-    return "\n".join(
-        [
-            *_provenance_lines(provenance, _env_line),
-            _tier_kv_lines([(None, tiers, fallbacks, names)], partial(_kv_line, "env")),
-        ]
-    )
+    return _format_kv("env", [(None, tiers, fallbacks, names)], provenance, None)
 
 
 def format_select_all_env(
@@ -326,16 +332,11 @@ def format_select_all_env(
     provenance: dict[str, Any] | None = None,
 ) -> str:
     """Format every plan as plan-scoped shell environment variable assignments."""
-    entries = [
-        (plan, plan_tiers, (fallbacks or {}).get(plan), (names or {}).get(plan))
-        for plan, plan_tiers in plans.items()
-    ]
-    return "\n".join(
-        [
-            *_provenance_lines(provenance, _env_line),
-            f'OPENCODE_MODEL_PLANS="{",".join(plans)}"',
-            _tier_kv_lines(entries, partial(_kv_line, "env")),
-        ]
+    return _format_kv(
+        "env",
+        _plan_entries(plans, fallbacks, names),
+        provenance,
+        f'OPENCODE_MODEL_PLANS="{",".join(plans)}"',
     )
 
 
@@ -346,12 +347,7 @@ def format_select_github_output(
     provenance: dict[str, Any] | None = None,
 ) -> str:
     """Format tier selection as GitHub Actions key=value output lines."""
-    return "\n".join(
-        [
-            *_provenance_lines(provenance, _github_output_line),
-            _tier_kv_lines([(None, tiers, fallbacks, names)], partial(_kv_line, "github")),
-        ]
-    )
+    return _format_kv("github", [(None, tiers, fallbacks, names)], provenance, None)
 
 
 def format_select_all_github_output(
@@ -361,16 +357,11 @@ def format_select_all_github_output(
     provenance: dict[str, Any] | None = None,
 ) -> str:
     """Format every plan as plan-scoped GitHub Actions key=value output lines."""
-    entries = [
-        (plan, plan_tiers, (fallbacks or {}).get(plan), (names or {}).get(plan))
-        for plan, plan_tiers in plans.items()
-    ]
-    return "\n".join(
-        [
-            *_provenance_lines(provenance, _github_output_line),
-            f"plans={','.join(plans)}",
-            _tier_kv_lines(entries, partial(_kv_line, "github")),
-        ]
+    return _format_kv(
+        "github",
+        _plan_entries(plans, fallbacks, names),
+        provenance,
+        f"plans={','.join(plans)}",
     )
 
 
@@ -469,7 +460,7 @@ def _render_select_table(
 def format_select_table(
     tiers: dict[str, str],
     models: list[NormalizedModel],
-    plan: str = "go",
+    plan: str = DEFAULT_PLAN,
     explain: bool = False,
     criteria: SelectionCriteria | None = None,
     provenance: dict[str, Any] | None = None,

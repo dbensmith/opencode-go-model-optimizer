@@ -54,7 +54,7 @@ from opencode_go_model_optimizer.ingest.models import (
     plan_allowance_for,
 )
 from opencode_go_model_optimizer.ingest.models_dev import MODELS_DEV_URL, fetch_models_dev
-from opencode_go_model_optimizer.timestamps import format_age, format_timestamp
+from opencode_go_model_optimizer.timestamps import format_age, format_timestamp, now_iso
 
 __all__ = [
     "apply_plan",
@@ -418,7 +418,7 @@ class _SourceRecorder:
         entry = {
             "url": str(response.request.url),
             "status": response.status_code,
-            "fetched_at": format_timestamp(datetime.now(UTC)),
+            "fetched_at": now_iso(),
             "sha256": hashlib.sha256(body).hexdigest(),
             "bytes": len(body),
         }
@@ -529,7 +529,7 @@ def _fetch_and_build(
         if aa_stats:
             benchmark_stats = aa_stats
         aa_benchmarks = fetched_aa
-        intelligence_fetched_at = format_timestamp(datetime.now(UTC))
+        intelligence_fetched_at = now_iso()
         save_cached_aa_benchmarks(aa_benchmarks, fetched_at=intelligence_fetched_at)
         benchmark_source = "aa_live"
     else:

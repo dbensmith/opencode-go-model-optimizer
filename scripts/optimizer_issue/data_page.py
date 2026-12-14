@@ -8,13 +8,13 @@ from opencode_go_model_optimizer.formatters.markdown import (
     render_markdown_table,
     render_provenance_line,
 )
+from opencode_go_model_optimizer.ingest.models import PLANS
 from opencode_go_model_optimizer.timestamps import read_provenance
 
 from .common import (
     _join_lines,
     _meta_lines,
     _normalize_site_url,
-    _plan_artifact_rows,
     _site_file,
     build_models_rows,
     render_models_table,
@@ -69,12 +69,13 @@ def render_data_markdown(
             "Payload fields, privacy records and published artifacts",
         ],
     ]
-    plan_rows = _plan_artifact_rows(
-        lambda plan: [
+    plan_rows = [
+        [
             f"[plans/{plan}.json](plans/{plan}.json ':ignore')",
             f"`{plan}` alias: top-3 choices per tier",
         ]
-    )
+        for plan in PLANS
+    ]
     artifact_rows = [
         [
             "[select.json](select.json ':ignore')",

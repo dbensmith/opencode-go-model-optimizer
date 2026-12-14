@@ -96,14 +96,14 @@ def _add_plan_option(
 
 
 def _add_format_option(
-    parser: argparse.ArgumentParser, *, choices: list[str], default: str, help: str
+    parser: argparse.ArgumentParser, *, choices: list[str], default: str
 ) -> None:
     """Add a --format option with command-specific choices and default."""
     parser.add_argument(
         "--format",
         choices=choices,
         default=default,
-        help=help,
+        help=f"Output format (default: {default})",
     )
 
 
@@ -273,7 +273,6 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         select_parser,
         choices=["json", "table", "compact", "env", "github-output"],
         default="json",
-        help="Output format (default: json)",
     )
     select_parser.add_argument(
         "--prefer",
@@ -317,7 +316,6 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         rank_parser,
         choices=["table", "json"],
         default="table",
-        help="Output format (default: table)",
     )
 
     diff_parser = subparsers.add_parser(
@@ -339,7 +337,6 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         diff_parser,
         choices=["table", "json"],
         default="table",
-        help="Output format (default: table)",
     )
     diff_parser.add_argument(
         "--fail-on-change",

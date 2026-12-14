@@ -20,7 +20,6 @@ from opencode_go_model_optimizer.numbers import finite_float_or_zero
 
 from .common import (
     _aa_source_lines,
-    _explanation,
     _explanation_values,
     _format_settings_lines,
     _has_benchmarks,
@@ -50,8 +49,7 @@ def _tier_flowchart_label(tier: str, explanations: dict[str, Any], tiers: dict[s
     pick = _tier_pick_id(tier, explanations, tiers)
     if pick == "None":
         return f"{tier}: None"
-    ex = _explanation(explanations, tier)
-    values = _explanation_values(ex)
+    values = _explanation_values(explanations.get(tier) or {})
     clean_id = _short_model_id(pick)
     burn_part = f"{values['burn']} burn"
     return f"{tier}: {clean_id} ({values['allowance']}, {burn_part})"
@@ -172,7 +170,7 @@ def _render_tier_explanations(
         "eligible zero-cost `free` model.",
     ]
     for tier in ordered_tiers:
-        ex = _explanation(explanations, tier)
+        ex = explanations.get(tier) or {}
         values = _explanation_values(ex)
         model_id = _tier_pick_id(tier, explanations, tiers)
         lines.extend(["", f"#### `{tier}` — `{model_id}`"])
@@ -233,7 +231,7 @@ def _plan_detail_items(payload: dict[str, Any]) -> list[str]:
     tiers, explanations, fallbacks = _tier_parts(payload)
     items: list[str] = []
     for tier in _ordered_tiers(explanations, tiers):
-        ex = _explanation(explanations, tier)
+        ex = explanations.get(tier) or {}
         values = _explanation_values(ex)
         model_id = _tier_pick_id(tier, explanations, tiers)
         if model_id == "None" or "monthly_allowance" not in ex:

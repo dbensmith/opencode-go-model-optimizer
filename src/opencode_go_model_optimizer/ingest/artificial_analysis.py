@@ -19,7 +19,7 @@ from opencode_go_model_optimizer.ingest.docs import norm_name
 from opencode_go_model_optimizer.ingest.http import client_scope
 from opencode_go_model_optimizer.ingest.models import NormalizedModel
 from opencode_go_model_optimizer.numbers import finite_float, parse_int
-from opencode_go_model_optimizer.timestamps import format_timestamp, parse_timestamp
+from opencode_go_model_optimizer.timestamps import format_timestamp, now_iso, parse_timestamp
 
 AA_MODELS_URL = "https://artificialanalysis.ai/api/v2/language/models/free"
 AA_MAX_PAGES = 20
@@ -250,7 +250,7 @@ def save_cached_aa_benchmarks(
         return None
     payload = {
         "schema_version": AA_CACHE_SCHEMA_VERSION,
-        "fetched_at": fetched_at or format_timestamp(datetime.now(UTC)),
+        "fetched_at": fetched_at or now_iso(),
         "benchmarks": benchmarks,
     }
     return write_cache_json(get_aa_cache_path(), payload)

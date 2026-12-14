@@ -346,31 +346,34 @@ def _snapshot_block(loaded: LoadedSnapshot) -> tuple[dict[str, Any], dict[str, A
 
 
 def _plan_payload(
-    primary: dict[str, str],
+    sel: TierSelection | PlanSelection,
     *,
     plan: str,
-    models: list[NormalizedModel],
-    excluded: list[dict[str, object]],
-    candidates: dict[str, list[str]],
+    criteria: SelectionCriteria,
     names: dict[str, str],
-    stamps: dict[str, Any],
-    snapshot_info: dict[str, Any],
+    block: tuple[dict[str, Any], dict[str, Any]],
     explain: bool,
-    settings_criteria: SelectionCriteria,
-    use_fallbacks: bool,
-    explain_criteria: SelectionCriteria,
+    settings_criteria: SelectionCriteria | None = None,
+    use_fallbacks: bool | None = None,
 ) -> dict[str, Any]:
-    """Build one plan's JSON payload; callers pass criteria/fallback values explicitly."""
+    """Build one plan's JSON payload from a selection and its ``_snapshot_block`` pair.
+
+    ``criteria`` drives explanations (and, by default, settings/fallbacks); callers whose
+    settings or fallback gate use a different criteria pass those values explicitly.
+    """
+    stamps, snapshot_info = block
+    resolved_fallbacks = criteria.top_n > 1 if use_fallbacks is None else use_fallbacks
+    resolved_settings = settings_criteria if settings_criteria is not None else criteria
     return select_json_payload(
-        primary,
+        sel.primary,
         plan=plan,
         provenance=stamps,
-        explanations=explain_tiers(primary, models, explain_criteria) if explain else None,
-        excluded=excluded if explain else None,
-        fallbacks=candidates if use_fallbacks else None,
+        explanations=explain_tiers(sel.primary, sel.models, criteria) if explain else None,
+        excluded=sel.excluded if explain else None,
+        fallbacks=sel.candidates if resolved_fallbacks else None,
         names=names,
         snapshot_info=snapshot_info,
-        settings=settings_payload(settings_criteria),
+        settings=settings_payload(resolved_settings),
     )
 
 
@@ -396,18 +399,12 @@ def _format_select_output(
     formatters: dict[str, Callable[[], str]] = {
         "json": lambda: json.dumps(
             _plan_payload(
-                tiers,
+                selection,
                 plan=plan,
-                models=selection.models,
-                excluded=selection.excluded,
-                candidates=selection.candidates,
+                criteria=criteria,
                 names=names,
-                stamps=stamps,
-                snapshot_info=snapshot_info,
+                block=(stamps, snapshot_info),
                 explain=explain,
-                settings_criteria=criteria,
-                use_fallbacks=criteria.top_n > 1,
-                explain_criteria=criteria,
             ),
             indent=2,
         ),
@@ -453,18 +450,14 @@ def _format_select_all_output(
     if fmt == "json":
         payloads = {
             name: _plan_payload(
-                entry.primary,
+                entry,
                 plan=entry.plan,
-                models=entry.models,
-                excluded=entry.excluded,
-                candidates=entry.candidates,
+                criteria=entry.criteria,
                 names=names[name],
-                stamps=stamps,
-                snapshot_info=snapshot_info,
+                block=(stamps, snapshot_info),
                 explain=explain,
                 settings_criteria=criteria,
                 use_fallbacks=use_fallbacks,
-                explain_criteria=entry.criteria,
             )
             for name, entry in selections.items()
         }
@@ -503,22 +496,16 @@ def _format_all_profiles_output(
     per profile. The primary profile's payload stays at the top level.
     """
     if fmt == "json":
-        stamps, snapshot_info = _snapshot_block(loaded)
+        block = _snapshot_block(loaded)
 
         def payload_of(entry: PlanSelection) -> dict[str, Any]:
             return _plan_payload(
-                entry.primary,
+                entry,
                 plan=entry.plan,
-                models=entry.models,
-                excluded=entry.excluded,
-                candidates=entry.candidates,
+                criteria=entry.criteria,
                 names=tier_display_names(entry.primary, entry.models),
-                stamps=stamps,
-                snapshot_info=snapshot_info,
+                block=block,
                 explain=explain,
-                settings_criteria=entry.criteria,
-                use_fallbacks=entry.criteria.top_n > 1,
-                explain_criteria=entry.criteria,
             )
 
         if single_plan is not None:

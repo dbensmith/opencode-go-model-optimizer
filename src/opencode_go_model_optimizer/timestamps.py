@@ -63,7 +63,7 @@ def provenance(
 ) -> dict[str, str | None]:
     """Build the three published timestamps, defaulting ``generated_at`` to now."""
     return {
-        "generated_at": generated_at or format_timestamp(datetime.now(UTC)),
+        "generated_at": generated_at or now_iso(),
         "opencode_fetched_at": opencode_fetched_at,
         "intelligence_fetched_at": intelligence_fetched_at,
     }
