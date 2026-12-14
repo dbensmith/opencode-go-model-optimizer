@@ -13,7 +13,6 @@ from opencode_go_model_optimizer.engine.tiers import (
 from opencode_go_model_optimizer.formatters.markdown import (
     format_allowance_value,
     format_burn,
-    format_cost_value,
     format_float,
     is_number,
     render_markdown_table,
@@ -24,13 +23,17 @@ from opencode_go_model_optimizer.formatters.markdown import (
 
 from .charts import generate_analysis_svgs
 from .common import (
+    _aa_source_lines,
+    _explanation_values,
     _has_benchmarks,
+    _join_lines,
     _model_burn_pct,
     _model_quality,
     _normalize_site_url,
     _render_full_catalog_section,
     _render_report_header,
     _short_model_id,
+    _tier_parts,
     _tier_pick_id,
     stale_banner,
 )
@@ -73,9 +76,7 @@ def _render_multi_plan_section(
     burn_items: list[tuple[str, float]] = []
 
     for p_name, p_data in plan_payloads.items():
-        tiers_dict = p_data.get("tiers") or {}
-        explanations = p_data.get("explanations") or {}
-        fallbacks_map = p_data.get("fallbacks") or {}
+        tiers_dict, explanations, fallbacks_map = _tier_parts(p_data)
         p_node = sanitize_mermaid_id(p_name, "Plan_")
         nodes.append((p_node, p_name))
 
@@ -83,6 +84,7 @@ def _render_multi_plan_section(
             if tier not in tiers_dict and tier not in explanations and tier not in fallbacks_map:
                 continue
             ex = explanations.get(tier) or {}
+            values = _explanation_values(ex)
             pick = _tier_pick_id(tier, explanations, tiers_dict)
             fallback_ids = [str(fb) for fb in fallbacks_map.get(tier) or []]
             fallback_str = ", ".join(f"`{fid}`" for fid in fallback_ids) if fallback_ids else "-"
@@ -93,9 +95,9 @@ def _render_multi_plan_section(
                     f"**{tier}**",
                     f"`{pick}`",
                     fallback_str,
-                    format_allowance_value(ex.get("monthly_allowance")),
-                    format_cost_value(ex.get("output_cost_per_1m")),
-                    format_burn(burn),
+                    values["allowance"],
+                    values["output"],
+                    values["burn"],
                 ]
             )
 
@@ -161,12 +163,13 @@ def _pareto_rows(
         if q >= balanced:
             bands.append("balanced")
         bands.append("light")
+        values = _explanation_values(m)
         rows.append(
             [
                 f"`{m['full_id']}`",
-                format_float(m.get("aa_iq"), 1),
-                format_float(m.get("aa_engineering"), 1),
-                f"`{q:.1f}`",
+                values["iq"],
+                values["engineering"],
+                f"`{format_float(q, 1)}`",
                 format_burn(burn),
                 format_allowance_value(m.get("monthly_allowance")),
                 format_float(value, 2),
@@ -219,9 +222,9 @@ def render_analysis_markdown(
     lines.extend(["", "---", "", "### 1. Live Pareto Frontier & Quality/Value Bands", ""])
     lines.extend(
         [
-            f"- **Top Frontier Quality**: `{top_quality:.1f}`",
-            f"- **Heavy Band Cutoff (≥ {HEAVY_QUALITY_RATIO:.0%})**: `{heavy_cutoff:.1f}`",
-            f"- **Balanced Band Cutoff (≥ {BALANCED_QUALITY_RATIO:.0%})**: `{balanced_cutoff:.1f}`",
+            f"- **Top Frontier Quality**: `{format_float(top_quality, 1)}`",
+            f"- **Heavy Band Cutoff (≥ {HEAVY_QUALITY_RATIO:.0%})**: `{format_float(heavy_cutoff, 1)}`",
+            f"- **Balanced Band Cutoff (≥ {BALANCED_QUALITY_RATIO:.0%})**: `{format_float(balanced_cutoff, 1)}`",
             "",
             *render_markdown_table(
                 [
@@ -261,5 +264,5 @@ def render_analysis_markdown(
             ]
         )
     if has_aa:
-        lines.extend(["", "---", "*Source: Artificial Analysis (artificialanalysis.ai)*"])
-    return "\n".join(lines) + "\n"
+        lines.extend(_aa_source_lines(rule=True))
+    return _join_lines(lines, mode="keep")

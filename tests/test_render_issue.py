@@ -1,7 +1,6 @@
 """Tests for scripts/render_optimizer_issue.py and the single-method renderers."""
 
 import importlib
-import importlib.util
 import json
 import subprocess
 import sys
@@ -10,19 +9,17 @@ from pathlib import Path
 
 import pytest
 
+from tests.conftest import STAMPS_NOV28, load_script
 from tests.factories import make_model
 
 _SCRIPT_PATH = Path(__file__).resolve().parents[1] / "scripts" / "render_optimizer_issue.py"
-_SPEC = importlib.util.spec_from_file_location("render_optimizer_issue", _SCRIPT_PATH)
-assert _SPEC and _SPEC.loader
-_MOD = importlib.util.module_from_spec(_SPEC)
-_SPEC.loader.exec_module(_MOD)
+_MOD = load_script("render_optimizer_issue", _SCRIPT_PATH)
 
-_STAMPS = {
-    "generated_at": "2026-11-28T07:00:12Z",
-    "opencode_fetched_at": "2026-11-28T07:00:10Z",
-    "intelligence_fetched_at": "2026-11-27T21:00:00Z",
-}
+_STAMPS = STAMPS_NOV28
+
+
+def _write_json(path: Path, payload: object) -> None:
+    path.write_text(json.dumps(payload), encoding="utf-8")
 
 
 def _rank_payload(models: list[dict]) -> dict:
@@ -153,9 +150,9 @@ def _rank_models() -> list[dict]:
 def test_render_issue_markdown(tmp_path: Path) -> None:
     payload = _select_payload()
     select_path = tmp_path / "select.json"
-    select_path.write_text(json.dumps(payload), encoding="utf-8")
+    _write_json(select_path, payload)
     rank_path = tmp_path / "rank.json"
-    rank_path.write_text(json.dumps(_rank_payload(_rank_models())), encoding="utf-8")
+    _write_json(rank_path, _rank_payload(_rank_models()))
     out_path = tmp_path / "issue.md"
 
     assert (
@@ -249,7 +246,7 @@ def test_render_cli_writes_plan_tab_readme(tmp_path: Path) -> None:
         },
     }
     select_path = tmp_path / "select.json"
-    select_path.write_text(json.dumps(payload), encoding="utf-8")
+    _write_json(select_path, payload)
     issue_path = tmp_path / "issue.md"
     readme_path = tmp_path / "README.md"
 
@@ -274,9 +271,9 @@ def test_stale_banner_leads_every_surface(tmp_path: Path) -> None:
     payload = _select_payload(benchmark_source="aa_stale")
     payload["snapshot"]["benchmark_error"] = "Artificial Analysis returned HTTP 429"
     select_path = tmp_path / "select.json"
-    select_path.write_text(json.dumps(payload), encoding="utf-8")
+    _write_json(select_path, payload)
     rank_path = tmp_path / "rank.json"
-    rank_path.write_text(json.dumps(_rank_payload(_rank_models())), encoding="utf-8")
+    _write_json(rank_path, _rank_payload(_rank_models()))
     issue_path = tmp_path / "issue.md"
     analysis_path = tmp_path / "analysis.md"
     data_path = tmp_path / "data.md"
@@ -330,9 +327,9 @@ def test_data_page_lists_every_catalogue_model(tmp_path: Path) -> None:
     }
     rank_models = _rank_models()
     select_path = tmp_path / "select.json"
-    select_path.write_text(json.dumps(payload), encoding="utf-8")
+    _write_json(select_path, payload)
     rank_path = tmp_path / "rank.json"
-    rank_path.write_text(json.dumps(_rank_payload(rank_models)), encoding="utf-8")
+    _write_json(rank_path, _rank_payload(rank_models))
     data_path = tmp_path / "data.md"
     models_path = tmp_path / "models.json"
 
@@ -459,15 +456,15 @@ def test_render_analysis_markdown_and_cli(tmp_path: Path) -> None:
     rank_dict = _rank_payload(json.loads(format_rank_json([m1]))["models"])
     select_data = _select_payload()
     select_path = tmp_path / "select.json"
-    select_path.write_text(json.dumps(select_data), encoding="utf-8")
+    _write_json(select_path, select_data)
     rank_path = tmp_path / "rank.json"
-    rank_path.write_text(json.dumps(rank_dict), encoding="utf-8")
+    _write_json(rank_path, rank_dict)
     plan_file = tmp_path / "go.json"
-    plan_file.write_text(json.dumps(select_data), encoding="utf-8")
+    _write_json(plan_file, select_data)
     free_matrix_file = tmp_path / "free_matrix.json"
-    free_matrix_file.write_text(
-        json.dumps([{"label": "Default", "flags": "", "model_id": "opencode-go/free-default"}]),
-        encoding="utf-8",
+    _write_json(
+        free_matrix_file,
+        [{"label": "Default", "flags": "", "model_id": "opencode-go/free-default"}],
     )
     analysis_out = tmp_path / "analysis.md"
     issue_out = tmp_path / "issue.md"
@@ -637,9 +634,9 @@ def test_main_requires_primary_input(capsys: pytest.CaptureFixture[str]) -> None
 def test_cli_subprocess_from_different_cwd(tmp_path: Path) -> None:
     """Running the renderer from outside the repo root works cleanly."""
     select_path = tmp_path / "select.json"
-    select_path.write_text(json.dumps(_select_payload()), encoding="utf-8")
+    _write_json(select_path, _select_payload())
     rank_path = tmp_path / "rank.json"
-    rank_path.write_text(json.dumps(_rank_payload(_rank_models())), encoding="utf-8")
+    _write_json(rank_path, _rank_payload(_rank_models()))
     issue_out = tmp_path / "issue.md"
     analysis_out = tmp_path / "analysis.md"
     data_out = tmp_path / "data.md"

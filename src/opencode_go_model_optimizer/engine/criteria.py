@@ -3,7 +3,11 @@
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from opencode_go_model_optimizer.ingest.models import NormalizedModel, classify_catalog_model
+from opencode_go_model_optimizer.ingest.models import (
+    DEFAULT_PLAN,
+    NormalizedModel,
+    classify_catalog_model,
+)
 
 
 @dataclass(frozen=True)
@@ -31,7 +35,7 @@ class SelectionCriteria:
     # Price multiplier basis: now | blended (7-day average) | worst (7-day max) | list (ignore).
     price_basis: str = "blended"
     at: datetime | None = None  # reference UTC time; None = current time
-    plan: str = "go"  # active plan used for published allowance lookups
+    plan: str = DEFAULT_PLAN  # active plan used for published allowance lookups
 
 
 def has_benchmark_data(m: NormalizedModel) -> bool:
@@ -73,7 +77,7 @@ def passes_privacy(m: NormalizedModel, c: SelectionCriteria) -> bool:
     return privacy_reason(m, c) is None
 
 
-def is_eligible_free(m: NormalizedModel, plan: str = "go") -> bool:
+def is_eligible_free(m: NormalizedModel, plan: str = DEFAULT_PLAN) -> bool:
     """Return whether published prices and allowances put a model in the free pool."""
     return classify_catalog_model(m, plan)[0] == "free"
 

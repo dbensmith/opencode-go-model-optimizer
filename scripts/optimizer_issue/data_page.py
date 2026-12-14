@@ -8,8 +8,12 @@ from opencode_go_model_optimizer.formatters.markdown import (
     render_markdown_table,
     render_provenance_line,
 )
+from opencode_go_model_optimizer.ingest.models import PLANS
+from opencode_go_model_optimizer.timestamps import read_provenance
 
 from .common import (
+    _join_lines,
+    _meta_lines,
     _normalize_site_url,
     _site_file,
     build_models_rows,
@@ -27,10 +31,7 @@ def render_data_markdown(
 ) -> str:
     """Render the data index page, including the status of every catalogue model."""
     site_base = _normalize_site_url(site_url)
-    provenance = {
-        key: select_payload.get(key)
-        for key in ("generated_at", "opencode_fetched_at", "intelligence_fetched_at")
-    }
+    provenance = read_provenance(select_payload)
     lines = stale_banner(select_payload, snapshot_payload)
     lines.extend(
         [
@@ -44,10 +45,7 @@ def render_data_markdown(
     )
     if any(provenance.values()):
         lines.append(f"- {render_provenance_line(provenance, code=True)}")
-    if run_url:
-        lines.append(f"- **Workflow Run**: {run_url}")
-    if site_base:
-        lines.append(f"- **GitHub Pages**: {site_base}")
+    lines.extend(_meta_lines(run_url=run_url, site_base=site_base, include_pages_home=True))
 
     pages_rows = [
         [
@@ -71,6 +69,13 @@ def render_data_markdown(
             "Payload fields, privacy records and published artifacts",
         ],
     ]
+    plan_rows = [
+        [
+            f"[plans/{plan}.json](plans/{plan}.json ':ignore')",
+            f"`{plan}` alias: top-3 choices per tier",
+        ]
+        for plan in PLANS
+    ]
     artifact_rows = [
         [
             "[select.json](select.json ':ignore')",
@@ -78,18 +83,7 @@ def render_data_markdown(
         ],
         ["[rank.json](rank.json ':ignore')", "Every model ranked by Pareto efficiency"],
         ["[models.json](models.json ':ignore')", "Status and AA ranking of every catalogue model"],
-        [
-            "[plans/go.json](plans/go.json ':ignore')",
-            "`go` alias: top-3 choices per tier",
-        ],
-        [
-            "[plans/go-plus.json](plans/go-plus.json ':ignore')",
-            "`go-plus` alias: top-3 choices per tier",
-        ],
-        [
-            "[plans/go-teams.json](plans/go-teams.json ':ignore')",
-            "`go-teams` alias: top-3 choices per tier",
-        ],
+        *plan_rows,
         ["[table.txt](table.txt ':ignore')", "Human-readable ASCII table output"],
         [
             "[free-matrix.json](free-matrix.json ':ignore')",
@@ -145,26 +139,17 @@ def render_data_markdown(
         ],
     ]
 
+    lines.extend(["- **GitHub Repository**: {{REPO_URL}}", ""])
+    sections = [
+        ("## Rendered pages", ["Page", "Contents"], pages_rows),
+        ("## Other choices and raw data", ["Artifact", "Contents"], artifact_rows),
+        ("## Charts (SVG)", ["Chart", "Contents"], chart_rows),
+        ("## Data sources", ["Source", "Used for", "Notes"], source_rows),
+    ]
+    for heading, headers, rows in sections:
+        lines.extend([heading, "", *render_markdown_table(headers, rows), ""])
     lines.extend(
         [
-            "- **GitHub Repository**: {{REPO_URL}}",
-            "",
-            "## Rendered pages",
-            "",
-            *render_markdown_table(["Page", "Contents"], pages_rows),
-            "",
-            "## Other choices and raw data",
-            "",
-            *render_markdown_table(["Artifact", "Contents"], artifact_rows),
-            "",
-            "## Charts (SVG)",
-            "",
-            *render_markdown_table(["Chart", "Contents"], chart_rows),
-            "",
-            "## Data sources",
-            "",
-            *render_markdown_table(["Source", "Used for", "Notes"], source_rows),
-            "",
             "The normalized snapshot records the URL, HTTP status, fetch time, sha256, and byte length",
             "for each source. Raw response bodies are never published.",
             "",
@@ -189,4 +174,4 @@ def render_data_markdown(
             "",
         ]
         lines.extend(quick_links)
-    return "\n".join(lines).rstrip() + "\n"
+    return _join_lines(lines, mode="rstrip")

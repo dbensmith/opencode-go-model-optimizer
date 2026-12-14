@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 import sys
 from pathlib import Path
 from typing import Any
@@ -15,6 +14,7 @@ if _SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _SCRIPTS_DIR)
 
 from optimizer_issue import (  # noqa: E402
+    CI_STEP_KEYS,
     generate_analysis_svgs,
     render_analysis_markdown,
     render_ci_comment_markdown,
@@ -24,8 +24,11 @@ from optimizer_issue import (  # noqa: E402
 )
 from optimizer_issue.common import (  # noqa: E402
     _load_json,
+    _load_optional_json,
     _load_rank_models,
     _read_optional_text,
+    _write_json,
+    _write_text,
     build_models_rows,
 )
 
@@ -64,12 +67,6 @@ _OPTIONAL_FLAGS: tuple[tuple[str, str], ...] = (
 )
 
 
-def _write_text(path: str | Path, content: str) -> None:
-    out_path = Path(path)
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(content, encoding="utf-8")
-
-
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Render GitHub-pretty markdown from optimizer JSON and script output, "
@@ -77,7 +74,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     for flag, help_text in _OPTIONAL_FLAGS:
         parser.add_argument(flag, default=None, help=help_text)
-    for step in ("format", "lint", "pytest", "build"):
+    for step in CI_STEP_KEYS:
         parser.add_argument(
             f"--{step}-outcome", default="unknown", help=f"{step.capitalize()} step outcome"
         )
@@ -102,12 +99,6 @@ def _load_plan_payloads(items: list[str]) -> dict[str, dict[str, Any]]:
     return payloads
 
 
-def _load_optional_json(path: str | None) -> Any:
-    if path and (json_path := Path(path)).is_file() and json_path.stat().st_size:
-        return _load_json(path)
-    return None
-
-
 def _load_inputs(args: argparse.Namespace) -> dict[str, Any]:
     """Load the shared inputs used by the run summary and Docsify pages."""
     return {
@@ -120,12 +111,31 @@ def _load_inputs(args: argparse.Namespace) -> dict[str, Any]:
     }
 
 
+def _render_issue(
+    select_payload: dict[str, Any],
+    inputs: dict[str, Any],
+    args: argparse.Namespace,
+    **overrides: Any,
+) -> str:
+    """Render the run summary/readme issue markdown from shared inputs and overrides."""
+    return render_issue_markdown(
+        select_payload,
+        rank_models=inputs["rank_models"],
+        script_output=inputs["script_output"],
+        run_url=inputs["run_url"],
+        site_url=inputs["site_url"],
+        snapshot_payload=inputs["snapshot_payload"],
+        pareto_status=args.select_status,
+        **overrides,
+    )
+
+
 def _render_primary_markdown(
     args: argparse.Namespace, inputs: dict[str, Any]
 ) -> tuple[str | None, bool]:
     """Render the requested markdown, returning it and whether it is a PR comment."""
     if args.ci_dir:
-        outcomes = {s: getattr(args, f"{s}_outcome") for s in ("format", "lint", "pytest", "build")}
+        outcomes = {s: getattr(args, f"{s}_outcome") for s in CI_STEP_KEYS}
         return (
             render_ci_comment_markdown(
                 ci_dir=args.ci_dir, run_url=args.run_url, sha=args.sha, outcomes=outcomes
@@ -139,7 +149,7 @@ def _render_primary_markdown(
                 select_payload=inputs["select_payload"],
                 stderr_text=args.select_stderr,
                 status=args.select_status,
-                run_url=args.run_url or None,
+                run_url=inputs["run_url"],
                 sha=args.sha or None,
                 fetch_log=args.fetch_log,
                 snapshot_payload=inputs["snapshot_payload"],
@@ -148,18 +158,7 @@ def _render_primary_markdown(
         )
 
     if inputs["select_payload"] is not None:
-        return (
-            render_issue_markdown(
-                inputs["select_payload"],
-                rank_models=inputs["rank_models"],
-                script_output=inputs["script_output"],
-                run_url=args.run_url or None,
-                site_url=args.site_url or None,
-                snapshot_payload=inputs["snapshot_payload"],
-                pareto_status=args.select_status,
-            ),
-            False,
-        )
+        return (_render_issue(inputs["select_payload"], inputs, args), False)
     return None, False
 
 
@@ -174,9 +173,9 @@ def _write_site_pages(args: argparse.Namespace, inputs: dict[str, Any]) -> None:
             rank_models=inputs["rank_models"],
             plan_payloads=_load_plan_payloads(args.plan_json) or None,
             free_matrix=free_matrix,
-            run_url=args.run_url or None,
+            run_url=inputs["run_url"],
             charts_dir=args.charts_dir,
-            site_url=args.site_url or None,
+            site_url=inputs["site_url"],
             snapshot_payload=inputs["snapshot_payload"],
         )
         _write_text(args.analysis_output, analysis_md)
@@ -184,26 +183,16 @@ def _write_site_pages(args: argparse.Namespace, inputs: dict[str, Any]) -> None:
         data_md = render_data_markdown(
             select_payload,
             inputs["rank_models"],
-            site_url=args.site_url or None,
-            run_url=args.run_url or None,
+            site_url=inputs["site_url"],
+            run_url=inputs["run_url"],
             snapshot_payload=inputs["snapshot_payload"],
         )
         _write_text(args.data_output, data_md)
     if args.models_output:
         rows = build_models_rows(select_payload, inputs["rank_models"], inputs["snapshot_payload"])
-        _write_text(args.models_output, json.dumps(rows, indent=2) + "\n")
+        _write_json(args.models_output, rows)
     if args.readme_output:
-        readme_md = render_issue_markdown(
-            select_payload,
-            rank_models=inputs["rank_models"],
-            script_output=inputs["script_output"],
-            run_url=args.run_url or None,
-            site_url=args.site_url or None,
-            snapshot_payload=inputs["snapshot_payload"],
-            pareto_status=args.select_status,
-            plan_tabs=True,
-            compact=True,
-        )
+        readme_md = _render_issue(select_payload, inputs, args, plan_tabs=True, compact=True)
         _write_text(args.readme_output, readme_md)
 
 

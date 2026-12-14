@@ -12,7 +12,16 @@ from opencode_go_model_optimizer.formatters.markdown import (
 )
 from opencode_go_model_optimizer.timestamps import read_provenance
 
-from .common import _read_optional_text, _render_select_json_table, stale_banner
+from .common import (
+    _aa_source_lines,
+    _join_lines,
+    _meta_lines,
+    _pareto_outcome,
+    _pareto_result_text,
+    _read_optional_text,
+    _render_select_json_table,
+    stale_banner,
+)
 
 _CI_STEPS = (
     (
@@ -33,6 +42,13 @@ _CI_STEPS = (
     ("build", "Verify package build (`uv build`)", "Build", "uv build", "uv build"),
 )
 
+CI_STEP_KEYS = tuple(k for k, *_ in _CI_STEPS)
+
+
+def _comment_marker(name: str, sha: str | None) -> str:
+    """Render a PR-comment dedup marker, commit-scoped when a SHA is available."""
+    return f"<!-- {name}:commit={sha} -->" if sha else f"<!-- {name} -->"
+
 
 def _ci_status_class(outcome: str) -> str:
     low = outcome.strip().lower()
@@ -52,18 +68,11 @@ def render_ci_comment_markdown(
     """Render CI comment markdown using out/ci/ log files and outcomes."""
     ci_path = Path(ci_dir)
     outcomes = outcomes or {}
-    outcomes = {key: outcomes.get(key) or "unknown" for key, *_ in _CI_STEPS}
+    outcomes = {key: outcomes.get(key) or "unknown" for key in CI_STEP_KEYS}
 
-    marker = (
-        f"<!-- ci-job-results-comment:commit={sha} -->"
-        if sha
-        else "<!-- ci-job-results-comment -->"
-    )
+    marker = _comment_marker("ci-job-results-comment", sha)
     lines = [marker, "## CI Job Results", ""]
-    if run_url:
-        lines.append(f"- **Workflow Run**: {run_url}")
-    if sha:
-        lines.append(f"- **Commit**: `{sha}`")
+    lines.extend(_meta_lines(run_url=run_url, sha=sha))
     if run_url or sha:
         lines.append("")
 
@@ -93,9 +102,8 @@ def render_ci_comment_markdown(
     )
 
     for key, _, _, _, label in _CI_STEPS:
-        log_file = ci_path / f"{key}.txt"
-        if log_file.is_file():
-            text = log_file.read_text(encoding="utf-8", errors="replace")
+        text = _read_optional_text(ci_path / f"{key}.txt")
+        if text:
             details = render_details_block(
                 f"<code>{label}</code> output",
                 text,
@@ -103,7 +111,7 @@ def render_ci_comment_markdown(
             )
             if details:
                 lines.extend([*details, ""])
-    return "\n".join(lines).strip() + "\n"
+    return _join_lines(lines, mode="strip")
 
 
 def render_optimizer_output_comment(
@@ -117,14 +125,11 @@ def render_optimizer_output_comment(
     snapshot_payload: dict[str, Any] | None = None,
 ) -> str:
     """Render a PR comment showing the optimizer's single Pareto-only output."""
-    marker = (
-        f"<!-- optimizer-output-comment:commit={sha} -->"
-        if sha
-        else "<!-- optimizer-output-comment -->"
-    )
-    ok = str(status) == "0"
-    unavailable = str(status) == "4"
-    failed = not ok and not unavailable
+    marker = _comment_marker("optimizer-output-comment", sha)
+    outcome = _pareto_outcome(status)
+    ok = outcome == "ok"
+    unavailable = outcome == "unavailable"
+    failed = outcome == "failed"
     payload = select_payload or {}
     info = payload.get("snapshot") or (snapshot_payload or {}).get("metadata") or {}
     benchmark_source = info.get("benchmark_source", "none")
@@ -139,19 +144,9 @@ def render_optimizer_output_comment(
             f"- **Benchmarks**: `{benchmark_source}`",
         ]
     )
-    if run_url:
-        lines.append(f"- **Workflow Run**: {run_url}")
-    if sha:
-        lines.append(f"- **Commit**: `{sha}`")
+    lines.extend(_meta_lines(run_url=run_url, sha=sha))
     if status is not None:
-        status_text = str(status)
-        if status_text == "0":
-            result = "PASS"
-        elif status_text == "4":
-            result = "**UNAVAILABLE** (transient AA failure, exit `4`)"
-        else:
-            result = f"**FAILED** (exit `{status_text}`)**"
-        lines.append(f"- **Result**: {result}")
+        lines.append(f"- **Result**: {_pareto_result_text(status, success_label='PASS')}")
     lines.append("")
 
     if unavailable:
@@ -196,5 +191,5 @@ def render_optimizer_output_comment(
             lines.extend(["", *details])
 
     if benchmark_source in ("aa_live", "aa_cache", "aa_stale"):
-        lines.extend(["", "*Source: Artificial Analysis (artificialanalysis.ai)*"])
-    return "\n".join(lines).strip() + "\n"
+        lines.extend(_aa_source_lines(rule=False))
+    return _join_lines(lines, mode="strip")

@@ -6,12 +6,9 @@ import json
 import math
 import re
 from collections.abc import Callable, Iterable
-from typing import Any, TypeGuard
+from typing import Any
 
-
-def is_number(val: Any) -> TypeGuard[int | float]:
-    """Return True when ``val`` is an int or float (excluding bool)."""
-    return isinstance(val, (int, float)) and not isinstance(val, bool)
+from opencode_go_model_optimizer.numbers import UNLIMITED, is_number
 
 
 def fence_for(text: str) -> str:
@@ -28,7 +25,7 @@ def format_allowance_value(val: Any) -> str:
     """Format a monthly allowance value for Markdown tables and diagrams."""
     if val is None:
         return "-"
-    if val == "unlimited":
+    if val == UNLIMITED:
         return "Unlimited"
     if is_number(val):
         if math.isinf(val):
@@ -48,11 +45,18 @@ def format_cost_value(val: Any, *, zero_is_free: bool = True) -> str:
     return str(val)
 
 
+def format_turn_cost(value: Any) -> str:
+    """Format a per-turn USD cost value, or ``-`` when it is unavailable."""
+    if is_number(value):
+        return f"${value:.4f}"
+    return "-"
+
+
 def format_int(val: Any) -> str:
     """Format a count with grouping, preserving unlimited and unknown values."""
     if val is None:
         return "-"
-    if val == "unlimited":
+    if val == UNLIMITED:
         return "Unlimited"
     if is_number(val):
         return f"{int(val):,}" if float(val).is_integer() else f"{val:,.1f}"

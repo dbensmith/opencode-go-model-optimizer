@@ -43,7 +43,6 @@ from opencode_go_model_optimizer.formatters import (
     format_select_compact,
     format_select_env,
     format_select_github_output,
-    format_select_json,
     format_select_table,
     select_json_payload,
     settings_payload,
@@ -52,6 +51,7 @@ from opencode_go_model_optimizer.formatters import (
 from opencode_go_model_optimizer.ingest.artificial_analysis import DEFAULT_AA_CACHE_TTL
 from opencode_go_model_optimizer.ingest.http import atomic_write_text
 from opencode_go_model_optimizer.ingest.models import (
+    DEFAULT_PLAN,
     PLANS,
     NormalizedModel,
     Snapshot,
@@ -70,6 +70,16 @@ from opencode_go_model_optimizer.ingest.snapshot import (
 from opencode_go_model_optimizer.timestamps import format_age, provenance
 
 
+def _warn(message: str) -> None:
+    """Print a warning-prefixed message to stderr."""
+    print(f"{_PROG}: warning: {message}", file=sys.stderr)
+
+
+def _error(message: str) -> None:
+    """Print an error-prefixed message to stderr."""
+    print(f"{_PROG}: error: {message}", file=sys.stderr)
+
+
 def _env_non_negative_int(env_var: str, default: int = 0) -> float:
     """Read a non-negative env int (or ``inf``), warning on invalid values."""
     raw = os.environ.get(env_var)
@@ -82,10 +92,7 @@ def _env_non_negative_int(env_var: str, default: int = 0) -> float:
     except ValueError:
         value = -1
     if value < 0:
-        print(
-            f"{_PROG}: warning: invalid {env_var}={raw!r}; using {default}",
-            file=sys.stderr,
-        )
+        _warn(f"invalid {env_var}={raw!r}; using {default}")
         return default
     return value
 
@@ -109,10 +116,7 @@ def _aa_cache_ttl(args: argparse.Namespace) -> float:
     if val is None:
         return _env_non_negative_int("OPENCODE_GO_AA_CACHE_TTL", default=DEFAULT_AA_CACHE_TTL)
     if val < 0:
-        print(
-            f"{_PROG}: warning: invalid --aa-cache-ttl={val!r}; using {DEFAULT_AA_CACHE_TTL}",
-            file=sys.stderr,
-        )
+        _warn(f"invalid --aa-cache-ttl={val!r}; using {DEFAULT_AA_CACHE_TTL}")
         return DEFAULT_AA_CACHE_TTL
     return val
 
@@ -138,7 +142,7 @@ class PlanSelection(NamedTuple):
 def _print_snapshot_warnings(snap: Snapshot) -> None:
     """Print each ingest warning to stderr without failing the command."""
     for warning in snap.warnings:
-        print(f"{_PROG}: warning: {warning}", file=sys.stderr)
+        _warn(warning)
 
 
 def _format_duration_short(seconds: int) -> str:
@@ -198,7 +202,7 @@ _age = format_age
 
 def _load_or_fetch_snapshot(
     snapshot_path: str | None = None,
-    plan: str = "go",
+    plan: str = DEFAULT_PLAN,
     cache_ttl: int = 0,
     aa_cache_ttl: int = 0,
 ) -> LoadedSnapshot:
@@ -221,17 +225,26 @@ def _load_or_fetch_snapshot(
                 f"live fetch failed ({type(exc).__name__}: {exc}) and no local cache exists; "
                 "pass --snapshot FILE (see the 'fetch' command) or retry when online"
             ) from exc
-        print(
-            f"{_PROG}: warning: live fetch failed ({type(exc).__name__}: {exc}); "
+        _warn(
+            f"live fetch failed ({type(exc).__name__}: {exc}); "
             f"using local cache fetched at {stale.opencode_fetched_at} "
-            f"({_age(stale.opencode_fetched_at)} old)",
-            file=sys.stderr,
+            f"({_age(stale.opencode_fetched_at)} old)"
         )
         return LoadedSnapshot(stale, "stale-cache")
     _print_snapshot_warnings(snap)
     _print_aa_telemetry(snap)
     save_cached_snapshot(snap)
     return LoadedSnapshot(snap, "live")
+
+
+def _loaded_snapshot(args: argparse.Namespace, *, plan: str, path: str | None) -> LoadedSnapshot:
+    """Load/fetch a snapshot for an explicit path/plan using args' cache TTLs."""
+    return _load_or_fetch_snapshot(
+        path,
+        plan=plan,
+        cache_ttl=_cache_ttl(args),
+        aa_cache_ttl=_aa_cache_ttl(args),
+    )
 
 
 def _write_output(content: str, out_path: str | None = None) -> None:
@@ -305,10 +318,7 @@ def _warn_unmatched_preferred(
 ) -> None:
     """Emit stderr warnings for --prefer overrides that did not match an eligible model."""
     for tier, model_id, reason in _preferred_issues(models, selection, criteria):
-        print(
-            f"{_PROG}: warning: preferred model '{model_id}' for tier '{tier}' {reason}; ignoring",
-            file=sys.stderr,
-        )
+        _warn(f"preferred model '{model_id}' for tier '{tier}' {reason}; ignoring")
 
 
 def _enrich_benchmark_error(
@@ -335,6 +345,43 @@ def _snapshot_block(loaded: LoadedSnapshot) -> tuple[dict[str, Any], dict[str, A
     return stamps, snapshot_info
 
 
+def _plan_payload(
+    sel: TierSelection | PlanSelection,
+    *,
+    plan: str,
+    criteria: SelectionCriteria,
+    names: dict[str, str],
+    block: tuple[dict[str, Any], dict[str, Any]],
+    explain: bool,
+    settings_criteria: SelectionCriteria | None = None,
+    use_fallbacks: bool | None = None,
+) -> dict[str, Any]:
+    """Build one plan's JSON payload from a selection and its ``_snapshot_block`` pair.
+
+    ``criteria`` drives explanations (and, by default, settings/fallbacks); callers whose
+    settings or fallback gate use a different criteria pass those values explicitly.
+    """
+    stamps, snapshot_info = block
+    resolved_fallbacks = criteria.top_n > 1 if use_fallbacks is None else use_fallbacks
+    resolved_settings = settings_criteria if settings_criteria is not None else criteria
+    return select_json_payload(
+        sel.primary,
+        plan=plan,
+        provenance=stamps,
+        explanations=explain_tiers(sel.primary, sel.models, criteria) if explain else None,
+        excluded=sel.excluded if explain else None,
+        fallbacks=sel.candidates if resolved_fallbacks else None,
+        names=names,
+        snapshot_info=snapshot_info,
+        settings=settings_payload(resolved_settings),
+    )
+
+
+def _primary_plan(payloads: dict[str, Any], snap: Snapshot) -> str:
+    """Pick the snapshot's plan when present in payloads, else the first payload's plan."""
+    return snap.plan if snap.plan in payloads else next(iter(payloads))
+
+
 def _format_select_output(
     fmt: str,
     loaded: LoadedSnapshot,
@@ -350,16 +397,16 @@ def _format_select_output(
     stamps, snapshot_info = _snapshot_block(loaded)
 
     formatters: dict[str, Callable[[], str]] = {
-        "json": lambda: format_select_json(
-            tiers,
-            plan=plan,
-            provenance=stamps,
-            explanations=explain_tiers(tiers, selection.models, criteria) if explain else None,
-            excluded=selection.excluded if explain else None,
-            fallbacks=fallbacks,
-            names=names,
-            snapshot_info=snapshot_info,
-            settings=settings_payload(criteria),
+        "json": lambda: json.dumps(
+            _plan_payload(
+                selection,
+                plan=plan,
+                criteria=criteria,
+                names=names,
+                block=(stamps, snapshot_info),
+                explain=explain,
+            ),
+            indent=2,
         ),
         "table": lambda: format_select_table(
             tiers,
@@ -402,22 +449,19 @@ def _format_select_all_output(
 
     if fmt == "json":
         payloads = {
-            name: select_json_payload(
-                entry.primary,
+            name: _plan_payload(
+                entry,
                 plan=entry.plan,
-                provenance=stamps,
-                explanations=(
-                    explain_tiers(entry.primary, entry.models, entry.criteria) if explain else None
-                ),
-                excluded=entry.excluded if explain else None,
-                fallbacks=entry.candidates if use_fallbacks else None,
+                criteria=entry.criteria,
                 names=names[name],
-                snapshot_info=snapshot_info,
-                settings=settings_payload(criteria),
+                block=(stamps, snapshot_info),
+                explain=explain,
+                settings_criteria=criteria,
+                use_fallbacks=use_fallbacks,
             )
             for name, entry in selections.items()
         }
-        primary = snap.plan if snap.plan in payloads else next(iter(payloads))
+        primary = _primary_plan(payloads, snap)
         return format_select_all_json(payloads, primary_plan=primary)
 
     if fmt == "table":
@@ -452,21 +496,16 @@ def _format_all_profiles_output(
     per profile. The primary profile's payload stays at the top level.
     """
     if fmt == "json":
-        stamps, snapshot_info = _snapshot_block(loaded)
+        block = _snapshot_block(loaded)
 
         def payload_of(entry: PlanSelection) -> dict[str, Any]:
-            return select_json_payload(
-                entry.primary,
+            return _plan_payload(
+                entry,
                 plan=entry.plan,
-                provenance=stamps,
-                explanations=(
-                    explain_tiers(entry.primary, entry.models, entry.criteria) if explain else None
-                ),
-                excluded=entry.excluded if explain else None,
-                fallbacks=entry.candidates if entry.criteria.top_n > 1 else None,
+                criteria=entry.criteria,
                 names=tier_display_names(entry.primary, entry.models),
-                snapshot_info=snapshot_info,
-                settings=settings_payload(entry.criteria),
+                block=block,
+                explain=explain,
             )
 
         if single_plan is not None:
@@ -481,7 +520,7 @@ def _format_all_profiles_output(
             for profile in profiles
         }
         snap = loaded.snapshot
-        primary_plan = snap.plan if snap.plan in payloads else next(iter(payloads))
+        primary_plan = _primary_plan(payloads, snap)
         return format_select_all_json(payloads, primary_plan=primary_plan, profiles=all_payloads)
 
     sections = []
@@ -501,12 +540,7 @@ def _prepare_selection_context(
     args: argparse.Namespace,
 ) -> tuple[LoadedSnapshot, list[NormalizedModel], str, SelectionCriteria]:
     """Load an AA-enabled snapshot, apply its effective plan, and build Pareto criteria."""
-    loaded = _load_or_fetch_snapshot(
-        args.snapshot,
-        plan=args.plan,
-        cache_ttl=_cache_ttl(args),
-        aa_cache_ttl=_aa_cache_ttl(args),
-    )
+    loaded = _loaded_snapshot(args, plan=args.plan, path=args.snapshot)
     snap = loaded.snapshot
     plan = effective_plan(snap.plan, args.plan, snap.models)
     models = plan_models(snap.models, plan)
@@ -518,12 +552,7 @@ def _prepare_selections(
     args: argparse.Namespace,
 ) -> tuple[LoadedSnapshot, dict[str, dict[str, PlanSelection]], tuple[str, ...], SelectionCriteria]:
     """Load one snapshot and select every requested plan under each profile."""
-    loaded = _load_or_fetch_snapshot(
-        args.snapshot,
-        plan=args.plan or "go",
-        cache_ttl=_cache_ttl(args),
-        aa_cache_ttl=_aa_cache_ttl(args),
-    )
+    loaded = _loaded_snapshot(args, plan=args.plan or DEFAULT_PLAN, path=args.snapshot)
     snap = loaded.snapshot
     base_criteria = _criteria_from_args(args)
     profiles = tuple(PROFILE_SPECS) if getattr(args, "all_profiles", False) else (args.profile,)
@@ -557,12 +586,17 @@ def _prepare_selections(
         if len(plan_names) < len(requested_plans):
             label = "plan" if len(plan_names) == 1 else "plans"
             suffix += f" for {label} " + ", ".join(f"'{name}'" for name in plan_names)
-        print(
-            f"{_PROG}: warning: preferred model '{model_id}' for tier '{tier}' "
-            f"{reason}{suffix}; ignoring",
-            file=sys.stderr,
-        )
+        _warn(f"preferred model '{model_id}' for tier '{tier}' {reason}{suffix}; ignoring")
     return loaded, by_profile, profiles, base_criteria
+
+
+def _finish_select(out_str: str, args: argparse.Namespace, empty_labels: list[str]) -> int:
+    """Write select output, then report empty tiers under --strict (exit 3 when any)."""
+    _write_output(out_str, args.output)
+    if args.strict and empty_labels:
+        _error(f"no model available for tier(s): {', '.join(empty_labels)}")
+        return 3
+    return 0
 
 
 def handle_select(args: argparse.Namespace) -> int:
@@ -572,7 +606,6 @@ def handle_select(args: argparse.Namespace) -> int:
         out = _format_all_profiles_output(
             args.format, loaded, by_profile, profiles, args.profile, args.plan, args.explain
         )
-        _write_output(out, args.output)
         empty = [
             f"{profile}:{plan}:{tier}"
             for profile, selections in by_profile.items()
@@ -580,13 +613,7 @@ def handle_select(args: argparse.Namespace) -> int:
             for tier in _TIERS
             if not entry.primary.get(tier)
         ]
-        if args.strict and empty:
-            print(
-                f"{_PROG}: error: no model available for tier(s): {', '.join(empty)}",
-                file=sys.stderr,
-            )
-            return 3
-        return 0
+        return _finish_select(out, args, empty)
 
     if args.plan is None:
         loaded, by_profile, _, criteria = _prepare_selections(args)
@@ -598,21 +625,13 @@ def handle_select(args: argparse.Namespace) -> int:
             criteria=criteria,
             explain=args.explain,
         )
-        _write_output(out, args.output)
-
         empty = [
             f"{plan}:{tier}"
             for plan, entry in selections.items()
             for tier in _TIERS
             if not entry.primary.get(tier)
         ]
-        if args.strict and empty:
-            print(
-                f"{_PROG}: error: no model available for tier(s): {', '.join(empty)}",
-                file=sys.stderr,
-            )
-            return 3
-        return 0
+        return _finish_select(out, args, empty)
 
     loaded, models, plan, criteria = _prepare_selection_context(args)
     snap = loaded.snapshot
@@ -630,16 +649,8 @@ def handle_select(args: argparse.Namespace) -> int:
         plan=plan,
         explain=args.explain,
     )
-    _write_output(out, args.output)
-
     empty = [t for t in _TIERS if not selection.primary.get(t)]
-    if args.strict and empty:
-        print(
-            f"{_PROG}: error: no model available for tier(s): {', '.join(empty)}",
-            file=sys.stderr,
-        )
-        return 3
-    return 0
+    return _finish_select(out, args, empty)
 
 
 def handle_rank(args: argparse.Namespace) -> int:
@@ -664,12 +675,7 @@ def handle_diff(args: argparse.Namespace) -> int:
     """Handle the 'diff' command."""
     target_plan = args.plan
     old_snap = load_snapshot(args.old)
-    new_snap = _load_or_fetch_snapshot(
-        args.new,
-        plan=target_plan,
-        cache_ttl=_cache_ttl(args),
-        aa_cache_ttl=_aa_cache_ttl(args),
-    ).snapshot
+    new_snap = _loaded_snapshot(args, plan=target_plan, path=args.new).snapshot
     try:
         diff = diff_snapshots(
             old_snap,
@@ -721,7 +727,7 @@ def main(argv: list[str] | None = None) -> int:
 
     def report_error(exc: BaseException) -> None:
         message = " ".join(f"{type(exc).__name__}: {exc}".split())
-        print(f"{_PROG}: error: {message}", file=sys.stderr)
+        _error(message)
 
     try:
         return handler(args)

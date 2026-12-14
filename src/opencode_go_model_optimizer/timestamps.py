@@ -8,8 +8,10 @@ from typing import Any
 
 __all__ = [
     "PROVENANCE_KEYS",
+    "ensure_utc",
     "format_age",
     "format_timestamp",
+    "now_iso",
     "parse_timestamp",
     "provenance",
     "read_provenance",
@@ -18,11 +20,19 @@ __all__ = [
 PROVENANCE_KEYS = ("generated_at", "opencode_fetched_at", "intelligence_fetched_at")
 
 
+def ensure_utc(dt: datetime) -> datetime:
+    """Normalize a naive or timezone-aware datetime to UTC."""
+    return dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt.astimezone(UTC)
+
+
 def format_timestamp(value: datetime) -> str:
     """Format a datetime as ISO 8601 UTC, second precision, with a ``Z`` suffix."""
-    if value.tzinfo is None:
-        value = value.replace(tzinfo=UTC)
-    return value.astimezone(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
+    return ensure_utc(value).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def now_iso() -> str:
+    """Return the current UTC time as an ISO 8601 timestamp with a ``Z`` suffix."""
+    return format_timestamp(datetime.now(UTC))
 
 
 def parse_timestamp(value: str) -> datetime:
@@ -53,7 +63,7 @@ def provenance(
 ) -> dict[str, str | None]:
     """Build the three published timestamps, defaulting ``generated_at`` to now."""
     return {
-        "generated_at": generated_at or format_timestamp(datetime.now(UTC)),
+        "generated_at": generated_at or now_iso(),
         "opencode_fetched_at": opencode_fetched_at,
         "intelligence_fetched_at": intelligence_fetched_at,
     }

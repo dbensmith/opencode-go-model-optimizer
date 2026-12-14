@@ -4,11 +4,13 @@ from typing import Any
 
 import httpx
 
+from opencode_go_model_optimizer.constants import PROVIDER_ID
 from opencode_go_model_optimizer.ingest.docs import norm_name
-from opencode_go_model_optimizer.ingest.http import client_scope
+from opencode_go_model_optimizer.ingest.http import get_json
+from opencode_go_model_optimizer.numbers import positive_int
 
 MODELS_DEV_URL = "https://models.dev/api.json"
-MODELS_DEV_PROVIDER = "opencode-go"
+MODELS_DEV_PROVIDER = PROVIDER_ID
 
 
 def _extract_metadata(entry: dict[str, Any]) -> dict[str, Any]:
@@ -22,10 +24,12 @@ def _extract_metadata(entry: dict[str, Any]) -> dict[str, Any]:
     if isinstance(limit, dict):
         context = limit.get("context")
         output = limit.get("output")
-        if isinstance(context, (int, float)) and context > 0:
-            metadata["context"] = int(context)
-        if isinstance(output, (int, float)) and output > 0:
-            metadata["output"] = int(output)
+        parsed_context = positive_int(context) if isinstance(context, (int, float)) else 0
+        if parsed_context > 0:
+            metadata["context"] = parsed_context
+        parsed_output = positive_int(output) if isinstance(output, (int, float)) else 0
+        if parsed_output > 0:
+            metadata["output"] = parsed_output
     return metadata
 
 
@@ -69,9 +73,6 @@ def fetch_models_dev(
 ) -> dict[str, dict[str, Any]]:
     """Fetch models.dev metadata, returning {} on any network or payload error."""
     try:
-        with client_scope(client) as http:
-            response = http.get(url)
-            response.raise_for_status()
-            return parse_models_dev(response.json())
+        return parse_models_dev(get_json(client, url))
     except httpx.HTTPError, ValueError:
         return {}

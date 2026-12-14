@@ -1,9 +1,9 @@
 """Ingestor and matching helpers for Artificial Analysis benchmarks."""
 
 import contextlib
-import json
 import re
 import time
+from collections.abc import Iterable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -11,15 +11,15 @@ from typing import Any, NamedTuple
 import httpx
 
 from opencode_go_model_optimizer.ingest.cache import (
-    get_cache_dir,
-    read_json_object,
-    write_cache_text,
+    cache_path,
+    read_versioned_json,
+    write_cache_json,
 )
 from opencode_go_model_optimizer.ingest.docs import norm_name
 from opencode_go_model_optimizer.ingest.http import client_scope
 from opencode_go_model_optimizer.ingest.models import NormalizedModel
-from opencode_go_model_optimizer.numbers import finite_float
-from opencode_go_model_optimizer.timestamps import format_timestamp, parse_timestamp
+from opencode_go_model_optimizer.numbers import finite_float, parse_int
+from opencode_go_model_optimizer.timestamps import format_timestamp, now_iso, parse_timestamp
 
 AA_MODELS_URL = "https://artificialanalysis.ai/api/v2/language/models/free"
 AA_MAX_PAGES = 20
@@ -28,6 +28,7 @@ AA_CACHE_FILENAME = "aa-benchmarks.json"
 # Bump when benchmark entry shapes change (v2: "coding" key renamed to "engineering").
 AA_CACHE_SCHEMA_VERSION = 2
 AA_RATELIMIT_FILENAME = "aa-ratelimit.json"
+AA_RATELIMIT_SCHEMA_VERSION = 1
 
 
 class CachedBenchmarks(NamedTuple):
@@ -84,11 +85,6 @@ def _aa_speed_tps(item: dict[str, Any]) -> float | None:
     )
 
 
-def _aa_engineering_score(evals: dict[str, Any]) -> float | None:
-    """Coding/engineering score: the ``artificial_analysis_engineering_index`` Capability Index."""
-    return finite_float(evals.get("artificial_analysis_engineering_index"))
-
-
 def _is_aa_effort_variant(slug: str, name: str) -> bool:
     """Return True when an AA record is a secondary reasoning-effort variant."""
     if "(" in name and _AA_EFFORT_TAG_RE.search(name):
@@ -106,6 +102,17 @@ def _aa_creator_name(item: dict[str, Any]) -> str:
     return ""
 
 
+def _unique_keys(keys: Iterable[str]) -> list[str]:
+    """Drop empty keys, preserving first-seen order."""
+    result: list[str] = []
+    seen: set[str] = set()
+    for key in keys:
+        if key and key not in seen:
+            seen.add(key)
+            result.append(key)
+    return result
+
+
 def _aa_index_keys(slug: str, name: str, creator: str) -> list[str]:
     """Normalized lookup keys for an AA model entry."""
     clean_name = _AA_EFFORT_TAG_RE.sub(" ", name)
@@ -119,38 +126,33 @@ def _aa_index_keys(slug: str, name: str, creator: str) -> list[str]:
         _AA_DATE_CODE_RE.sub(" ", clean_name),
         _AA_EDITION_RE.sub("", _AA_DATE_CODE_RE.sub(" ", clean_name)),
     )
-    keys: list[str] = []
-    seen: set[str] = set()
-
-    def add(key: str) -> None:
-        if key and key not in seen:
-            seen.add(key)
-            keys.append(key)
-
-    add(slug)
+    candidates = [slug]
     for form in forms:
-        add(norm_name(form))
-        add(norm_name(_AA_TRAILING_ONE_DOT_ZERO_RE.sub("", form)))
+        candidates.append(norm_name(form))
+        candidates.append(norm_name(_AA_TRAILING_ONE_DOT_ZERO_RE.sub("", form)))
+    keys = _unique_keys(candidates)
 
     c_norm = norm_name(creator)
     if c_norm:
+        extra: list[str] = []
         for key in list(keys):
             if key == slug:
                 continue
             if key.startswith(c_norm) and len(key) > len(c_norm):
-                add(key[len(c_norm) :])
+                extra.append(key[len(c_norm) :])
             else:
-                add(c_norm + key)
+                extra.append(c_norm + key)
+        keys = _unique_keys([*keys, *extra])
     return keys
 
 
 def _aa_entry_rank(entry: dict[str, Any], is_canonical: bool) -> tuple[int, float, float]:
-    iq = entry.get("iq")
-    engineering = entry.get("engineering")
+    iq_value = finite_float(entry.get("iq"))
+    engineering_value = finite_float(entry.get("engineering"))
     return (
         1 if is_canonical else 0,
-        float(iq) if iq is not None else -1.0,
-        float(engineering) if engineering is not None else -1.0,
+        iq_value if iq_value is not None else -1.0,
+        engineering_value if engineering_value is not None else -1.0,
     )
 
 
@@ -176,14 +178,7 @@ def _model_aa_lookup_keys(m: NormalizedModel) -> list[str]:
         _AA_EDITION_RE.sub("", m.id),
         _AA_EDITION_RE.sub("", m.name),
     ]
-    keys: list[str] = []
-    seen: set[str] = set()
-    for form in forms:
-        nk = norm_name(form)
-        if nk and nk not in seen:
-            seen.add(nk)
-            keys.append(nk)
-    return keys
+    return _unique_keys(norm_name(form) for form in forms)
 
 
 def lookup_aa_benchmark(
@@ -198,12 +193,12 @@ def lookup_aa_benchmark(
 
 def get_aa_cache_path() -> Path:
     """Return filesystem path for the local Artificial Analysis benchmark cache."""
-    return get_cache_dir() / AA_CACHE_FILENAME
+    return cache_path(AA_CACHE_FILENAME)
 
 
 def get_aa_ratelimit_path() -> Path:
     """Return filesystem path for persisted Artificial Analysis cooldown state."""
-    return get_cache_dir() / AA_RATELIMIT_FILENAME
+    return cache_path(AA_RATELIMIT_FILENAME)
 
 
 def _format_epoch_iso(ts: int) -> str | None:
@@ -231,10 +226,9 @@ def load_cached_aa_benchmarks_with_age(ttl_seconds: float = 0) -> CachedBenchmar
     """Load cached AA benchmarks, their age, and their fetch time if within ``ttl_seconds``."""
     if ttl_seconds <= 0:
         return None
-    payload = read_json_object(get_aa_cache_path())
+    payload = read_versioned_json(get_aa_cache_path(), AA_CACHE_SCHEMA_VERSION)
     if (
         payload is None
-        or payload.get("schema_version") != AA_CACHE_SCHEMA_VERSION
         or not isinstance(payload.get("benchmarks"), dict)
         or not payload["benchmarks"]
     ):
@@ -256,22 +250,16 @@ def save_cached_aa_benchmarks(
         return None
     payload = {
         "schema_version": AA_CACHE_SCHEMA_VERSION,
-        "fetched_at": fetched_at or format_timestamp(datetime.now(UTC)),
+        "fetched_at": fetched_at or now_iso(),
         "benchmarks": benchmarks,
     }
-    return write_cache_text(get_aa_cache_path(), json.dumps(payload))
+    return write_cache_json(get_aa_cache_path(), payload)
 
 
 def _parse_int_header(headers: httpx.Headers, name: str) -> int | None:
     """Parse a non-negative integer HTTP header, or return None."""
-    raw = (headers.get(name) or "").strip()
-    if not raw:
-        return None
-    try:
-        value = int(raw)
-    except ValueError:
-        return None
-    return value if value >= 0 else None
+    value = parse_int(headers.get(name))
+    return value if value is not None and value >= 0 else None
 
 
 def _parse_rate_limit_headers(response: httpx.Response) -> dict[str, int | None]:
@@ -294,8 +282,8 @@ def _parse_rate_limit_headers(response: httpx.Response) -> dict[str, int | None]
 
 def load_aa_rate_limit() -> dict[str, Any] | None:
     """Return active local AA cooldown metadata when still within its reset window."""
-    payload = read_json_object(get_aa_ratelimit_path())
-    if payload is None or payload.get("schema_version") != 1:
+    payload = read_versioned_json(get_aa_ratelimit_path(), AA_RATELIMIT_SCHEMA_VERSION)
+    if payload is None:
         return None
     reset_at = payload.get("reset_at")
     if isinstance(reset_at, bool) or not isinstance(reset_at, int) or reset_at <= time.time():
@@ -323,14 +311,14 @@ def save_aa_rate_limit(
     if reset_iso is None:
         return None
     payload = {
-        "schema_version": 1,
+        "schema_version": AA_RATELIMIT_SCHEMA_VERSION,
         "reset_at": reset_at,
         "reset_at_iso": reset_iso,
         "limit": limit,
         "remaining": remaining,
         "message": message,
     }
-    return write_cache_text(get_aa_ratelimit_path(), json.dumps(payload))
+    return write_cache_json(get_aa_ratelimit_path(), payload)
 
 
 def clear_aa_rate_limit() -> None:
@@ -463,7 +451,9 @@ def fetch_aa_benchmarks(
                     creator = _aa_creator_name(item)
                     entry = {
                         "iq": finite_float(evals.get("artificial_analysis_intelligence_index")),
-                        "engineering": _aa_engineering_score(evals),
+                        "engineering": finite_float(
+                            evals.get("artificial_analysis_engineering_index")
+                        ),
                         "tps": _aa_speed_tps(item),
                         "categories": {
                             short: value

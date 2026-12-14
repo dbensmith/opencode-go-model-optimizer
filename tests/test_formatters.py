@@ -44,6 +44,7 @@ from opencode_go_model_optimizer.ingest.models import (
     Privacy,
     RequestEstimate,
 )
+from tests.conftest import STAMPS_NOV10, STAMPS_NOV10_NO_INTELLIGENCE, STAMPS_NOV28
 from tests.factories import make_model
 
 
@@ -58,11 +59,7 @@ def _select_blocks(tiers):
 
 def test_format_select_json():
     tiers = {"heavy": "opencode-go/alpha", "free": "opencode-go/delta"}
-    stamps = {
-        "generated_at": "2026-11-10T00:00:02Z",
-        "opencode_fetched_at": "2026-11-10T00:00:00Z",
-        "intelligence_fetched_at": "2026-11-09T23:00:00Z",
-    }
+    stamps = STAMPS_NOV10
     res = format_select_json(tiers, plan="go-plus", provenance=stamps, **_select_blocks(tiers))
     data = json.loads(res)
     assert data["plan"] == "go-plus"
@@ -115,11 +112,7 @@ def test_format_select_json_excluded_is_additive():
 
 
 def test_format_select_all_json_collection():
-    stamps = {
-        "generated_at": "2026-11-10T00:00:02Z",
-        "opencode_fetched_at": "2026-11-10T00:00:00Z",
-        "intelligence_fetched_at": "2026-11-09T23:00:00Z",
-    }
+    stamps = STAMPS_NOV10
     plans = {
         plan: select_json_payload(
             {"heavy": f"opencode-go/{plan}-heavy"},
@@ -141,11 +134,7 @@ def test_format_select_all_json_collection():
 
 
 def test_format_select_all_json_nests_profiles():
-    stamps = {
-        "generated_at": "2026-11-10T00:00:02Z",
-        "opencode_fetched_at": "2026-11-10T00:00:00Z",
-        "intelligence_fetched_at": "2026-11-09T23:00:00Z",
-    }
+    stamps = STAMPS_NOV10
 
     def payload(plan: str, profile: str) -> dict[str, object]:
         return select_json_payload(
@@ -311,11 +300,7 @@ def test_format_select_github_output():
 
 def test_provenance_in_env_github_and_table_outputs():
     tiers = {"heavy": "opencode-go/alpha"}
-    stamps = {
-        "generated_at": "2026-11-28T07:00:12Z",
-        "opencode_fetched_at": "2026-11-28T07:00:10Z",
-        "intelligence_fetched_at": "2026-11-27T21:00:00Z",
-    }
+    stamps = STAMPS_NOV28
     env = format_select_env(tiers, provenance=stamps)
     assert 'OPENCODE_MODEL_GENERATED_AT="2026-11-28T07:00:12Z"' in env
     assert 'OPENCODE_MODEL_OPENCODE_FETCHED_AT="2026-11-28T07:00:10Z"' in env
@@ -439,11 +424,7 @@ def test_format_rank_table_pareto():
 
 def test_format_rank_json():
     m = make_model("json-m", monthly_allowance=40.0)
-    stamps = {
-        "generated_at": "2026-11-10T00:00:02Z",
-        "opencode_fetched_at": "2026-11-10T00:00:00Z",
-        "intelligence_fetched_at": None,
-    }
+    stamps = STAMPS_NOV10_NO_INTELLIGENCE
     data = json.loads(format_rank_json([m], stamps))
     assert list(data) == [
         "generated_at",
@@ -614,8 +595,6 @@ def test_format_diff_table_infinite_allowance():
 
 
 def test_format_rank_table_requests_and_privacy_columns():
-    from opencode_go_model_optimizer.ingest.models import Privacy, RequestEstimate
-
     m1 = make_model("m1", rank=1, privacy=Privacy(zdr=True))
     m1.request_estimate = RequestEstimate(per_5h=100.0, per_week=500.0, per_month=2000.0)
     m2 = make_model("m2", rank=2)
@@ -628,10 +607,6 @@ def test_format_rank_table_requests_and_privacy_columns():
 
 
 def test_explain_tiers_next_change_none():
-    from datetime import UTC, datetime
-
-    from opencode_go_model_optimizer.ingest.models import PriceMultiplier
-
     past_mult = PriceMultiplier(factor=1.5, when={"date": {"lt": "2020-01-01"}})
     m = make_model(
         "m1",

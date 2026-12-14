@@ -5,13 +5,13 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
+from opencode_go_model_optimizer.constants import PROG
 from opencode_go_model_optimizer.engine.tiers import STANDARD_TIERS
 from opencode_go_model_optimizer.ingest.artificial_analysis import DEFAULT_AA_CACHE_TTL
 from opencode_go_model_optimizer.ingest.http import package_version
-from opencode_go_model_optimizer.ingest.models import PLANS
+from opencode_go_model_optimizer.ingest.models import DEFAULT_PLAN, PLANS
 from opencode_go_model_optimizer.timestamps import parse_timestamp
 
-PROG = "opencode-go-model-optimizer"
 TIERS = tuple(STANDARD_TIERS)
 EXIT_CODES = """\
 exit codes:
@@ -95,6 +95,18 @@ def _add_plan_option(
     )
 
 
+def _add_format_option(
+    parser: argparse.ArgumentParser, *, choices: list[str], default: str
+) -> None:
+    """Add a --format option with command-specific choices and default."""
+    parser.add_argument(
+        "--format",
+        choices=choices,
+        default=default,
+        help=f"Output format (default: {default})",
+    )
+
+
 def _build_parent_parsers() -> tuple[
     argparse.ArgumentParser,
     argparse.ArgumentParser,
@@ -105,7 +117,7 @@ def _build_parent_parsers() -> tuple[
 ]:
     """Build shared help-less parent parsers for CLI subcommands."""
     plan = argparse.ArgumentParser(add_help=False)
-    _add_plan_option(plan, default="go", help_text="OpenCode plan tier (default: go)")
+    _add_plan_option(plan, default=DEFAULT_PLAN, help_text="OpenCode plan tier (default: go)")
 
     select_plan = argparse.ArgumentParser(add_help=False)
     _add_plan_option(
@@ -257,11 +269,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Select optimal models across capability tiers",
         parents=[select_plan_parent, aa_parent, ranking_parent, price_parent, filter_parent],
     )
-    select_parser.add_argument(
-        "--format",
+    _add_format_option(
+        select_parser,
         choices=["json", "table", "compact", "env", "github-output"],
         default="json",
-        help="Output format (default: json)",
     )
     select_parser.add_argument(
         "--prefer",
@@ -301,11 +312,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Rank all active models in the catalog",
         parents=[plan_parent, aa_parent, ranking_parent, price_parent, filter_parent],
     )
-    rank_parser.add_argument(
-        "--format",
+    _add_format_option(
+        rank_parser,
         choices=["table", "json"],
         default="table",
-        help="Output format (default: table)",
     )
 
     diff_parser = subparsers.add_parser(
@@ -323,11 +333,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=None,
         help="Path to the new snapshot (default: live fetch, else your local cache)",
     )
-    diff_parser.add_argument(
-        "--format",
+    _add_format_option(
+        diff_parser,
         choices=["table", "json"],
         default="table",
-        help="Output format (default: table)",
     )
     diff_parser.add_argument(
         "--fail-on-change",

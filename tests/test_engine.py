@@ -2,6 +2,7 @@
 
 import json
 import math
+from contextlib import contextmanager
 from dataclasses import FrozenInstanceError
 from unittest.mock import patch
 
@@ -39,9 +40,14 @@ from opencode_go_model_optimizer.ingest.models import (
     TokenCost,
     classify_catalog_model,
 )
-from opencode_go_model_optimizer.ingest.snapshot import apply_plan, load_snapshot
+from opencode_go_model_optimizer.ingest.snapshot import apply_plan, load_snapshot, plan_models
 from tests.conftest import FIXTURES_DIR
-from tests.factories import make_model
+from tests.factories import (
+    attach_general_mix_estimates,
+    descending_aa,
+    make_frontier_model,
+    make_model,
+)
 
 
 def _criteria(kw):
@@ -62,11 +68,21 @@ def _rank(models, **kw):
     return rank_catalog(models, _criteria(kw))
 
 
+@contextmanager
+def _assume_every_model_is_pareto():
+    """Treat every model as Pareto-optimal so tier tests focus on their own ranking."""
+    with patch(
+        "opencode_go_model_optimizer.engine.tiers.evaluate_pareto",
+        side_effect=lambda models, **kwargs: models,
+    ):
+        yield
+
+
 def _get_fixture_models() -> list[NormalizedModel]:
     # Renamed live snapshot (see scripts/refresh_test_fixtures.py): real
     # prices, AA scores and estimates under fictional model names.
     snap = load_snapshot(FIXTURES_DIR / "live_snapshot.json")
-    return apply_plan([m.model_copy(deep=True) for m in snap.models], "go")
+    return plan_models(snap.models, "go")
 
 
 def test_free_ranking():
@@ -553,8 +569,7 @@ def test_evaluate_pareto_edge_cases():
 def test_allocate_tiers_pareto_comprehensive():
     # 1. Preferred tiers pinning
     models = _get_fixture_models()
-    for idx, m in enumerate(models):
-        m.aa_iq = 50.0 - idx
+    descending_aa(models)
     tiers_pref = _tiers(models, preferred_tiers={"heavy": "opencode-go/alpha-flash"})
     assert tiers_pref["heavy"] == "opencode-go/alpha-flash"
 
@@ -568,19 +583,7 @@ def test_allocate_tiers_pareto_comprehensive():
     m_free = make_model("free-1")
     catalog = [m1, m2, m3, m4, m5, m6, m_free]
     # Estimates reproducing the old general-mix turn costs as the burn basis.
-    for m in catalog:
-        if not m.is_zero_cost:
-            turn = (
-                750 * (m.cost.input or 0.0)
-                + 60000 * (m.cost.cache_read or 0.0)
-                + 250 * (m.cost.output or 0.0)
-            ) / 1_000_000
-            per_month = (m.monthly_allowance or 0.0) / turn if turn > 0 else 0.0
-            m.request_estimates = {
-                "go": RequestEstimate(
-                    per_5h=per_month * 0.2, per_week=per_month * 0.5, per_month=per_month
-                )
-            }
+    attach_general_mix_estimates(catalog)
     apply_plan(catalog, "go")
 
     tiers_cutoffs = _tiers(catalog)
@@ -614,33 +617,38 @@ def test_allocate_tiers_pareto_comprehensive():
 
 
 def test_tier_rankings_pareto_burn_speed_and_recency_order():
-    def model(mid, iq, burn, bpe, *, is_pareto=True, speed=0.0, release_date="2026-01-01"):
-        return make_model(
-            mid,
-            aa_iq=iq,
-            effective_quality=iq,
-            monthly_allowance=100.0,
-            output=5.0,
-            is_pareto=is_pareto,
-            bpe=bpe,
-            composite_burn_pct=burn,
-            speed_tps=speed,
-            release_date=release_date,
-        )
+    pareto = make_frontier_model(
+        "pareto", iq=90.0, burn=2.0, bpe=0.5, speed_tps=0.0, release_date="2026-01-01"
+    )
+    dominated = make_frontier_model(
+        "dominated",
+        iq=90.0,
+        burn=2.0,
+        bpe=0.9,
+        is_pareto=False,
+        speed_tps=0.0,
+        release_date="2026-01-01",
+    )
+    lower_burn = make_frontier_model(
+        "lower-burn", iq=60.0, burn=2.0, bpe=0.8, speed_tps=0.0, release_date="2026-01-01"
+    )
+    higher_burn = make_frontier_model(
+        "higher-burn", iq=60.0, burn=10.0, bpe=0.8, speed_tps=0.0, release_date="2026-01-01"
+    )
+    faster = make_frontier_model(
+        "faster", iq=30.0, burn=1.0, bpe=0.7, speed_tps=100.0, release_date="2026-01-01"
+    )
+    slower = make_frontier_model(
+        "slower", iq=30.0, burn=1.0, bpe=0.7, speed_tps=50.0, release_date="2026-01-01"
+    )
+    newer = make_frontier_model(
+        "newer", iq=30.0, burn=1.0, bpe=0.7, speed_tps=50.0, release_date="2026-10-01"
+    )
+    older = make_frontier_model(
+        "older", iq=30.0, burn=1.0, bpe=0.7, speed_tps=50.0, release_date="2026-09-01"
+    )
 
-    pareto = model("pareto", 90.0, 2.0, 0.5)
-    dominated = model("dominated", 90.0, 2.0, 0.9, is_pareto=False)
-    lower_burn = model("lower-burn", 60.0, 2.0, 0.8)
-    higher_burn = model("higher-burn", 60.0, 10.0, 0.8)
-    faster = model("faster", 30.0, 1.0, 0.7, speed=100.0)
-    slower = model("slower", 30.0, 1.0, 0.7, speed=50.0)
-    newer = model("newer", 30.0, 1.0, 0.7, speed=50.0, release_date="2026-10-01")
-    older = model("older", 30.0, 1.0, 0.7, speed=50.0, release_date="2026-09-01")
-
-    with patch(
-        "opencode_go_model_optimizer.engine.tiers.evaluate_pareto",
-        side_effect=lambda models, **kwargs: models,
-    ):
+    with _assume_every_model_is_pareto():
         heavy = select_tiers([dominated, pareto], SelectionCriteria(top_n=2))
         balanced = select_tiers([higher_burn, lower_burn], SelectionCriteria(top_n=2))
         light_speed = select_tiers([slower, faster], SelectionCriteria(top_n=2))
@@ -666,8 +674,7 @@ def test_allocate_tiers_with_small_benchmarked_pool():
 
 def test_rank_catalog_annotates_tiers_and_skips():
     models = _get_fixture_models()
-    for idx, m in enumerate(models):
-        m.aa_iq = 50.0 - idx
+    descending_aa(models)
 
     ranked_all = _rank(models)
     tiers = {m.tier for m in ranked_all if m.tier is not None}
@@ -735,8 +742,7 @@ def test_model_roundtripping_and_allowance_normalization():
 
 def test_min_context_filtering():
     models = _get_fixture_models()
-    for idx, m in enumerate(models):
-        m.aa_iq = 50.0 - idx
+    descending_aa(models)
 
     # Test min_context filter in tier selection
     tiers_min_ctx = _tiers(models, min_context=500000)
@@ -795,9 +801,7 @@ def test_workload_profiles():
 
     # Evaluate pareto and allocate tiers with profiles
     models = _get_fixture_models()
-    for idx, mod in enumerate(models):
-        mod.aa_iq = 50.0 - idx
-        mod.aa_engineering = 45.0 - idx
+    descending_aa(models, engineering=True)
 
     evaluated_eng = evaluate_pareto(models, profile="engineering")
     assert all(x.composite_burn_pct is not None for x in evaluated_eng)
@@ -869,10 +873,7 @@ def test_pick_best_tie_breaking_deterministic():
     )
     m_free = make_model("free-tier-mod")
 
-    with patch(
-        "opencode_go_model_optimizer.engine.tiers.evaluate_pareto",
-        side_effect=lambda models, **kwargs: models,
-    ):
+    with _assume_every_model_is_pareto():
         res = _tiers([m1, m3, m_no_burn, m2, m_free])
         # Higher context wins (m2 beats m1), id ASC wins (m2 beats m3), burn 5.0 beats inf (m2 beats m_no_burn)
         assert res["heavy"] == "opencode-go/model-ctx-high"
@@ -919,10 +920,7 @@ def test_rank_catalog_pareto_deterministic_tie_breaking():
     )
 
     models = [m_burn_none, m_burn_valid, m_tied_burn_a, m_tied_burn_b]
-    with patch(
-        "opencode_go_model_optimizer.engine.tiers.evaluate_pareto",
-        side_effect=lambda models, **kwargs: models,
-    ):
+    with _assume_every_model_is_pareto():
         ranked = _rank(models)
 
     ids = [m.id for m in ranked]
@@ -1071,29 +1069,18 @@ def test_free_tier_promotes_runner_up_when_pick_wins_a_paid_tier():
 def test_pareto_light_tier_ignores_dominated_models():
     # Regression: a non-Pareto model must not win a tier just because the better Pareto
     # model was already claimed by a neighbouring tier. Tiers may share a model instead.
-    def model(mid, iq, *, is_pareto, bpe, burn, output):
-        return make_model(
-            mid,
-            aa_iq=iq,
-            effective_quality=iq,
-            is_pareto=is_pareto,
-            bpe=bpe,
-            composite_burn_pct=burn,
-            monthly_allowance=100.0,
-            output=output,
-        )
-
-    m_heavy = model("m-heavy", 90.0, is_pareto=True, bpe=1.0, burn=50.0, output=10.0)
-    m_bal = model("m-bal", 60.0, is_pareto=True, bpe=1.0, burn=5.0, output=5.0)
-    m_light = model("m-light", 59.0, is_pareto=True, bpe=1.0, burn=1.0, output=1.0)
+    m_heavy = make_frontier_model(
+        "m-heavy", iq=90.0, is_pareto=True, bpe=1.0, burn=50.0, output=10.0
+    )
+    m_bal = make_frontier_model("m-bal", iq=60.0, is_pareto=True, bpe=1.0, burn=5.0, output=5.0)
+    m_light = make_frontier_model("m-light", iq=59.0, is_pareto=True, bpe=1.0, burn=1.0, output=1.0)
     # Dominated by m_light on both quality and burn, and not on the Pareto frontier.
-    m_dominated = model("m-dominated", 20.0, is_pareto=False, bpe=0.2, burn=2.0, output=0.5)
+    m_dominated = make_frontier_model(
+        "m-dominated", iq=20.0, is_pareto=False, bpe=0.2, burn=2.0, output=0.5
+    )
     m_free = make_model("m-free")
 
-    with patch(
-        "opencode_go_model_optimizer.engine.tiers.evaluate_pareto",
-        side_effect=lambda models, **kwargs: models,
-    ):
+    with _assume_every_model_is_pareto():
         tiers = _tiers([m_heavy, m_bal, m_light, m_dominated, m_free])
 
     assert tiers["heavy"] == "opencode-go/m-heavy"
@@ -1107,28 +1094,13 @@ def test_pareto_light_tier_ignores_dominated_models():
 def test_pareto_heavy_picks_value_winner_within_top_quality_band():
     # Heavy is not simply max IQ: among frontier models within 10% of the best quality,
     # the best quality-per-burn wins. Balanced uses the 60% floor and its own value ranking.
-    def model(mid, iq, burn):
-        return make_model(
-            mid,
-            aa_iq=iq,
-            effective_quality=iq,
-            is_pareto=True,
-            bpe=1.0,
-            composite_burn_pct=burn,
-            monthly_allowance=100.0,
-            output=10.0,
-        )
-
-    m_max = model("m-max", 100.0, 100.0)
-    m_heavy_value = model("m-heavy-value", 92.0, 30.0)
-    m_mid = model("m-mid", 70.0, 5.0)
-    m_light = model("m-light", 40.0, 1.0)
+    m_max = make_frontier_model("m-max", iq=100.0, burn=100.0, output=10.0)
+    m_heavy_value = make_frontier_model("m-heavy-value", iq=92.0, burn=30.0, output=10.0)
+    m_mid = make_frontier_model("m-mid", iq=70.0, burn=5.0, output=10.0)
+    m_light = make_frontier_model("m-light", iq=40.0, burn=1.0, output=10.0)
     m_free = make_model("m-free")
 
-    with patch(
-        "opencode_go_model_optimizer.engine.tiers.evaluate_pareto",
-        side_effect=lambda models, **kwargs: models,
-    ):
+    with _assume_every_model_is_pareto():
         tiers = _tiers([m_max, m_heavy_value, m_mid, m_light, m_free])
 
     assert tiers["heavy"] == "opencode-go/m-heavy-value"
@@ -1148,8 +1120,7 @@ def test_evaluate_pareto_nan_burn_handling():
 
 def test_selection_and_ranking_do_not_mutate_inputs():
     models = _get_fixture_models()
-    for idx, m in enumerate(models):
-        m.aa_iq = 50.0 - idx
+    descending_aa(models)
     before = [m.model_dump() for m in models]
 
     selection = select_tiers(models, SelectionCriteria(top_n=3))
@@ -1162,8 +1133,7 @@ def test_selection_and_ranking_do_not_mutate_inputs():
 
 def test_rank_catalog_single_evaluate_pareto_call():
     models = _get_fixture_models()
-    for idx, m in enumerate(models):
-        m.aa_iq = 50.0 - idx
+    descending_aa(models)
 
     call_count = 0
     real_eval = evaluate_pareto
@@ -1246,8 +1216,7 @@ def test_candidate_chains_top_n_1():
 
 def test_candidate_chains_pareto():
     models = _get_fixture_models()
-    for idx, m in enumerate(models):
-        m.aa_iq = 50.0 - idx
+    descending_aa(models)
 
     fallbacks = _fallbacks(models, top_n=3)
     assert set(fallbacks.keys()) == {"heavy", "balanced", "light", "free"}
@@ -1435,76 +1404,45 @@ def test_model_burn_handles_none_and_numeric():
 
 
 def test_tier_ranking_and_catalog_tie_breaking():
-    def frontier_model(
-        mid: str,
-        *,
-        iq: float,
-        burn: float,
-        bpe: float,
-        speed_tps: float,
-        release_date: str,
-    ) -> NormalizedModel:
-        return make_model(
-            mid,
-            aa_iq=iq,
-            effective_quality=iq,
-            is_pareto=True,
-            bpe=bpe,
-            composite_burn_pct=burn,
-            monthly_allowance=100.0,
-            output=5.0,
-            speed_tps=speed_tps,
-            release_date=release_date,
-        )
-
     # Heavy tier tie-break: same quality/burn/bpe -> speed_tps wins over newer release_date
-    h_fast = frontier_model(
+    h_fast = make_frontier_model(
         "h-fast", iq=100.0, burn=20.0, bpe=1.0, speed_tps=200.0, release_date="2026-01-01"
     )
-    h_newer = frontier_model(
+    h_newer = make_frontier_model(
         "h-newer", iq=100.0, burn=20.0, bpe=1.0, speed_tps=50.0, release_date="2026-10-01"
     )
-    with patch(
-        "opencode_go_model_optimizer.engine.tiers.evaluate_pareto",
-        side_effect=lambda models, **kwargs: models,
-    ):
+    with _assume_every_model_is_pareto():
         heavy_sel = select_tiers([h_newer, h_fast], SelectionCriteria(top_n=2))
     assert [m.id for m in heavy_sel.tier_rankings["heavy"]] == ["h-fast", "h-newer"]
     assert heavy_sel.primary["heavy"] == "opencode-go/h-fast"
 
     # Balanced tier tie-break: does NOT include speed_tps, so newer release_date wins over speed
     # Keep a higher-quality model outside the balanced value winner so both tie in balanced_pool.
-    b_top = frontier_model(
+    b_top = make_frontier_model(
         "b-top", iq=100.0, burn=50.0, bpe=1.0, speed_tps=100.0, release_date="2026-05-01"
     )
-    b_fast = frontier_model(
+    b_fast = make_frontier_model(
         "b-fast", iq=70.0, burn=10.0, bpe=0.9, speed_tps=300.0, release_date="2026-01-01"
     )
-    b_newer = frontier_model(
+    b_newer = make_frontier_model(
         "b-newer", iq=70.0, burn=10.0, bpe=0.9, speed_tps=20.0, release_date="2026-10-01"
     )
-    with patch(
-        "opencode_go_model_optimizer.engine.tiers.evaluate_pareto",
-        side_effect=lambda models, **kwargs: models,
-    ):
+    with _assume_every_model_is_pareto():
         bal_sel = select_tiers([b_top, b_fast, b_newer], SelectionCriteria(top_n=3))
     assert [m.id for m in bal_sel.tier_rankings["balanced"][:2]] == ["b-newer", "b-fast"]
     assert bal_sel.primary["balanced"] == "opencode-go/b-newer"
 
     # Light tier tie-break: burn asc first, then speed_tps desc before release_date
-    l_cheapest = frontier_model(
+    l_cheapest = make_frontier_model(
         "l-cheap", iq=20.0, burn=1.0, bpe=1.0, speed_tps=10.0, release_date="2026-01-01"
     )
-    l_tied_fast = frontier_model(
+    l_tied_fast = make_frontier_model(
         "l-tied-fast", iq=30.0, burn=2.0, bpe=0.8, speed_tps=200.0, release_date="2026-01-01"
     )
-    l_tied_newer = frontier_model(
+    l_tied_newer = make_frontier_model(
         "l-tied-newer", iq=30.0, burn=2.0, bpe=0.8, speed_tps=10.0, release_date="2026-10-01"
     )
-    with patch(
-        "opencode_go_model_optimizer.engine.tiers.evaluate_pareto",
-        side_effect=lambda models, **kwargs: models,
-    ):
+    with _assume_every_model_is_pareto():
         light_sel = select_tiers([l_tied_newer, l_tied_fast, l_cheapest], SelectionCriteria())
     assert [m.id for m in light_sel.tier_rankings["light"]] == [
         "l-cheap",
@@ -1513,20 +1451,17 @@ def test_tier_ranking_and_catalog_tie_breaking():
     ]
 
     # select_tiers general_paid fallback includes speed_tps while rank_catalog does NOT
-    m_anchor = frontier_model(
+    m_anchor = make_frontier_model(
         "m-anchor", iq=100.0, burn=50.0, bpe=1.0, speed_tps=50.0, release_date="2026-05-01"
     )
-    m_sub_fast = frontier_model(
+    m_sub_fast = make_frontier_model(
         "m-sub-fast", iq=50.0, burn=5.0, bpe=0.8, speed_tps=250.0, release_date="2026-01-01"
     )
-    m_sub_newer = frontier_model(
+    m_sub_newer = make_frontier_model(
         "m-sub-newer", iq=50.0, burn=5.0, bpe=0.8, speed_tps=25.0, release_date="2026-11-01"
     )
     pool = [m_anchor, m_sub_newer, m_sub_fast]
-    with patch(
-        "opencode_go_model_optimizer.engine.tiers.evaluate_pareto",
-        side_effect=lambda models, **kwargs: models,
-    ):
+    with _assume_every_model_is_pareto():
         sel = select_tiers(pool, SelectionCriteria(top_n=3))
         ranked = rank_catalog(pool, SelectionCriteria())
 

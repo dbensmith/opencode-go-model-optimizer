@@ -4,13 +4,17 @@ import pytest
 
 from opencode_go_model_optimizer.engine.criteria import SelectionCriteria, exclusion_reasons
 from opencode_go_model_optimizer.engine.pricing import validate_multiplier
-from opencode_go_model_optimizer.engine.tiers import BenchmarksUnavailableError, select_tiers
+from opencode_go_model_optimizer.engine.tiers import (
+    PAID_TIERS,
+    BenchmarksUnavailableError,
+    select_tiers,
+)
 from opencode_go_model_optimizer.ingest.docs import parse_privacy
+from opencode_go_model_optimizer.ingest.models import PLANS
 from opencode_go_model_optimizer.ingest.snapshot import plan_models
 
 pytestmark = pytest.mark.live
 
-PLANS = ("go", "go-plus", "go-teams")
 MAX_UNMATCHED = 2  # tolerated active models without a match per source (listed in warnings)
 
 
@@ -85,7 +89,7 @@ def test_select_yields_paid_tiers(live_snapshot, plan):
         tiers = select_tiers(models, SelectionCriteria()).primary
     except BenchmarksUnavailableError as exc:
         pytest.skip(f"no usable AA benchmark data for this live run: {exc}")
-    for tier in ("heavy", "balanced", "light"):
+    for tier in PAID_TIERS:
         assert tiers[tier], f"{plan}: empty {tier} tier"
 
 

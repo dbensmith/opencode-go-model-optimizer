@@ -7,7 +7,6 @@ from unittest.mock import patch
 
 import httpx
 
-from opencode_go_model_optimizer.cli import main
 from opencode_go_model_optimizer.ingest.catalogue import (
     DEFAULT_MODELS_HTTP_URL,
     parse_catalogue_http,
@@ -22,7 +21,14 @@ from opencode_go_model_optimizer.ingest.snapshot import (
 from tests.conftest import CATALOGUE_HTTP_DATA as OC
 from tests.conftest import FIXTURES_DIR as FIX
 from tests.conftest import MDX_TEXT as MDX
-from tests.conftest import SYNTHETIC_AA_BENCHMARKS, isolated_env
+from tests.conftest import (
+    SYNTHETIC_AA_BENCHMARKS,
+    isolated_env,
+    mock_http_client,
+    patched_sources,
+    run_cli_capture,
+    run_cli_json,
+)
 from tests.factories import make_model
 
 
@@ -83,16 +89,7 @@ def test_models_dev_fixture_scopes_to_opencode_go():
 
 def _build(env, aa_return, models=None):
     models = parse_catalogue_http(OC) if models is None else models
-    with (
-        patch.dict(os.environ, isolated_env(**env), clear=True),
-        patch("opencode_go_model_optimizer.ingest.snapshot.fetch_catalogue", return_value=models),
-        patch("opencode_go_model_optimizer.ingest.snapshot.fetch_docs_mdx", return_value=MDX),
-        patch("opencode_go_model_optimizer.ingest.snapshot.fetch_models_dev", return_value={}),
-        patch(
-            "opencode_go_model_optimizer.ingest.snapshot.fetch_aa_benchmarks",
-            return_value=aa_return,
-        ),
-    ):
+    with patched_sources(models, docs=MDX, aa_return=aa_return, env=env):
         return fetch_and_build_snapshot(plan="go")
 
 
@@ -124,16 +121,7 @@ def test_aa_fetch_error_detail_is_included_in_warning():
         return {}
 
     models = parse_catalogue_http(OC)
-    with (
-        patch.dict(os.environ, isolated_env(AA_API_KEY="k"), clear=True),
-        patch("opencode_go_model_optimizer.ingest.snapshot.fetch_catalogue", return_value=models),
-        patch("opencode_go_model_optimizer.ingest.snapshot.fetch_docs_mdx", return_value=MDX),
-        patch("opencode_go_model_optimizer.ingest.snapshot.fetch_models_dev", return_value={}),
-        patch(
-            "opencode_go_model_optimizer.ingest.snapshot.fetch_aa_benchmarks",
-            side_effect=fake_fetch,
-        ),
-    ):
+    with patched_sources(models, docs=MDX, aa_side_effect=fake_fetch, env={"AA_API_KEY": "k"}):
         snap = fetch_and_build_snapshot(plan="go")
 
     assert any("HTTP 401" in w for w in snap.warnings)
@@ -143,14 +131,8 @@ def test_aa_fetch_error_detail_is_included_in_warning():
 def test_fetch_prints_warnings_to_stderr(tmp_path, capsys):
     out = tmp_path / "s.json"
     models = [make_model("no-usage", name="No Usage")]
-    with (
-        patch.dict(os.environ, isolated_env(), clear=True),
-        patch("opencode_go_model_optimizer.ingest.snapshot.fetch_catalogue", return_value=models),
-        patch("opencode_go_model_optimizer.ingest.snapshot.fetch_docs_mdx", return_value=MDX),
-        patch("opencode_go_model_optimizer.ingest.snapshot.fetch_models_dev", return_value={}),
-    ):
-        assert main(["fetch", "--out", str(out)]) == 0
-    err = capsys.readouterr().err
+    with patched_sources(models, docs=MDX, env={}):
+        _, err = run_cli_capture(capsys, "fetch", "--out", str(out))
     assert "opencode-go-model-optimizer: warning: no per-plan usage" in err
     assert load_snapshot(out).metadata.benchmark_source == "none"
 
@@ -168,7 +150,7 @@ def test_source_provenance_records_digests_not_bodies():
             return httpx.Response(200, content=mdx_bytes)
         return httpx.Response(500)
 
-    client = httpx.Client(transport=httpx.MockTransport(handler))
+    client = mock_http_client(handler)
     with patch.dict(os.environ, isolated_env(), clear=True):
         snap = fetch_and_build_snapshot(plan="go", client=client)
     assert client.event_hooks["response"] == []  # hook removed again
@@ -193,6 +175,5 @@ def test_select_json_includes_benchmark_source(tmp_path, capsys):
     )
     path = tmp_path / "s.json"
     path.write_text(snap.model_dump_json(), encoding="utf-8")
-    assert main(["select", "--snapshot", str(path), "--format", "json"]) == 0
-    data = json.loads(capsys.readouterr().out)
+    data = run_cli_json(capsys, "select", "--snapshot", str(path), "--format", "json")
     assert data["snapshot"]["benchmark_source"] == "aa_live"

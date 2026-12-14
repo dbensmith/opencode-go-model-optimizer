@@ -1,8 +1,9 @@
 """Formatters for tier selection outputs."""
 
 import json
-from collections.abc import Callable
-from typing import Any
+from collections.abc import Callable, Iterable, Mapping
+from functools import partial
+from typing import Any, Literal
 
 from opencode_go_model_optimizer.engine.criteria import SelectionCriteria
 from opencode_go_model_optimizer.engine.pareto import (
@@ -11,7 +12,10 @@ from opencode_go_model_optimizer.engine.pareto import (
 )
 from opencode_go_model_optimizer.engine.tiers import STANDARD_TIERS
 from opencode_go_model_optimizer.formatters.markdown import (
+    format_burn,
+    format_float,
     format_multiplier,
+    format_turn_cost,
     render_provenance_line,
 )
 from opencode_go_model_optimizer.formatters.table import (
@@ -20,15 +24,15 @@ from opencode_go_model_optimizer.formatters.table import (
     _next_change,
     render_table,
 )
-from opencode_go_model_optimizer.ingest.models import NormalizedModel
-from opencode_go_model_optimizer.numbers import json_allowance, json_count, json_multiplier
+from opencode_go_model_optimizer.ingest.models import DEFAULT_PLAN, NormalizedModel
+from opencode_go_model_optimizer.numbers import json_count, json_multiplier, serialize_inf_float
 from opencode_go_model_optimizer.timestamps import format_timestamp
 from opencode_go_model_optimizer.timestamps import provenance as make_provenance
 
 
 def select_json_payload(
     tiers: dict[str, str],
-    plan: str = "go",
+    plan: str = DEFAULT_PLAN,
     provenance: dict[str, Any] | None = None,
     explanations: dict[str, dict[str, Any]] | None = None,
     fallbacks: dict[str, list[str]] | None = None,
@@ -58,7 +62,7 @@ def select_json_payload(
 
 def format_select_json(
     tiers: dict[str, str],
-    plan: str = "go",
+    plan: str = DEFAULT_PLAN,
     provenance: dict[str, Any] | None = None,
     explanations: dict[str, dict[str, Any]] | None = None,
     fallbacks: dict[str, list[str]] | None = None,
@@ -146,6 +150,12 @@ def tier_display_names(tiers: dict[str, str], models: list[NormalizedModel]) -> 
     return names
 
 
+def _model_metrics(m: NormalizedModel) -> tuple[float | None, float | None]:
+    """Return (quota burn %, turn cost USD) for a model, computing burn when unpublished."""
+    burn = m.composite_burn_pct if m.composite_burn_pct is not None else compute_burn_pct(m)
+    return burn, compute_turn_cost(m)
+
+
 def explain_tiers(
     tiers: dict[str, str],
     models: list[NormalizedModel],
@@ -158,14 +168,11 @@ def explain_tiers(
     for tier, full_id in tiers.items():
         m = model_map.get(full_id)
         if m:
-            quota_burn = (
-                m.composite_burn_pct if m.composite_burn_pct is not None else compute_burn_pct(m)
-            )
-            turn_cost = compute_turn_cost(m)
+            quota_burn, turn_cost = _model_metrics(m)
             explanations[tier] = {
                 "model_id": full_id,
                 "name": m.name,
-                "monthly_allowance": json_allowance(m.monthly_allowance),
+                "monthly_allowance": serialize_inf_float(m.monthly_allowance),
                 "output_cost_per_1m": m.cost.output,
                 "turn_cost_usd": round(turn_cost, 6) if turn_cost is not None else None,
                 "quota_burn_pct": round(quota_burn, 2) if quota_burn is not None else 0.0,
@@ -194,15 +201,26 @@ def explain_tiers(
     return explanations
 
 
-def format_select_compact(tiers: dict[str, str], names: dict[str, str] | None = None) -> str:
-    """Format tier selection as compact space-delimited lines with optional display names."""
+def _compact_lines(
+    tiers: dict[str, str],
+    names: dict[str, str] | None = None,
+    *,
+    plan: str | None = None,
+) -> list[str]:
+    """Compact lines for one plan, optionally prefixed with ``<plan> `` (empty tiers yield none)."""
     lines: list[str] = []
     for tier, model_id in tiers.items():
         if not model_id:
             continue
         name = (names or {}).get(tier, "")
-        lines.append(f"{tier} {model_id} {name}" if name else f"{tier} {model_id}")
-    return "\n".join(lines)
+        line = f"{tier} {model_id} {name}" if name else f"{tier} {model_id}"
+        lines.append(f"{plan} {line}" if plan is not None else line)
+    return lines
+
+
+def format_select_compact(tiers: dict[str, str], names: dict[str, str] | None = None) -> str:
+    """Format tier selection as compact space-delimited lines with optional display names."""
+    return "\n".join(_compact_lines(tiers, names))
 
 
 def format_select_all_compact(
@@ -212,61 +230,8 @@ def format_select_all_compact(
     """Format every plan as ``<plan> <tier> <model_id> [name]`` compact lines."""
     lines: list[str] = []
     for plan, tiers in plans.items():
-        plan_names = (names or {}).get(plan)
-        lines.extend(
-            f"{plan} {line}" for line in format_select_compact(tiers, plan_names).splitlines()
-        )
+        lines.extend(_compact_lines(tiers, (names or {}).get(plan), plan=plan))
     return "\n".join(lines)
-
-
-def _format_tier_lines(
-    tiers: dict[str, str],
-    fallbacks: dict[str, list[str]] | None,
-    names: dict[str, str] | None,
-    format_entry: Callable[[str, str, str], str],
-) -> str:
-    """Format per-tier primary, display name, and fallback lines using a line formatter."""
-    lines = [format_entry(tier, "", tiers.get(tier, "")) for tier in STANDARD_TIERS]
-    if names is not None:
-        lines.extend(format_entry(tier, "name", names.get(tier, "")) for tier in STANDARD_TIERS)
-    if fallbacks is not None:
-        lines.extend(
-            format_entry(tier, "fallbacks", ",".join(fallbacks.get(tier, [])))
-            for tier in STANDARD_TIERS
-        )
-    return "\n".join(lines)
-
-
-def _format_all_plan_tier_lines(
-    plans: dict[str, dict[str, str]],
-    fallbacks: dict[str, dict[str, list[str]]] | None,
-    names: dict[str, dict[str, str]] | None,
-    format_entry: Callable[[str, str, str, str], str],
-) -> str:
-    """Format every plan's tiers with a caller-supplied plan-aware line formatter."""
-    lines: list[str] = []
-    for plan, tiers in plans.items():
-        plan_fallbacks = (fallbacks or {}).get(plan)
-        plan_names = (names or {}).get(plan)
-        lines.extend(format_entry(plan, tier, "", tiers.get(tier, "")) for tier in STANDARD_TIERS)
-        if plan_names is not None:
-            lines.extend(
-                format_entry(plan, tier, "name", plan_names.get(tier, ""))
-                for tier in STANDARD_TIERS
-            )
-        if plan_fallbacks is not None:
-            lines.extend(
-                format_entry(plan, tier, "fallbacks", ",".join(plan_fallbacks.get(tier, [])))
-                for tier in STANDARD_TIERS
-            )
-    return "\n".join(lines)
-
-
-def _env_line(tier: str, suffix: str, value: str) -> str:
-    key = f"OPENCODE_MODEL_{tier.upper()}"
-    if suffix:
-        key = f"{key}_{suffix.upper()}"
-    return f'{key}="{value}"'
 
 
 def _plan_slug(plan: str) -> str:
@@ -274,23 +239,20 @@ def _plan_slug(plan: str) -> str:
     return "".join(char if char.isalnum() else "_" for char in plan).strip("_").upper()
 
 
-def _env_plan_line(plan: str, tier: str, suffix: str, value: str) -> str:
-    key = f"OPENCODE_MODEL_{_plan_slug(plan)}_{tier.upper()}"
+def _kv_line(style: str, plan: str | None, tier: str, suffix: str, value: str) -> str:
+    """Build one env/github line; a missing/empty plan slug stays unscoped (no ``__``)."""
+    # A plan that slugs to "" (empty/non-alphanumeric, outside PLANS) emits unscoped keys;
+    # previously this produced e.g. OPENCODE_MODEL__HEAVY (double underscore).
+    slug = _plan_slug(plan) if plan else ""
+    if style == "env":
+        parts = ["OPENCODE_MODEL", *([slug] if slug else []), tier.upper()]
+        if suffix:
+            parts.append(suffix.upper())
+        return f'{"_".join(parts)}="{value}"'
+    parts = [slug.lower(), tier] if slug else [tier]
     if suffix:
-        key = f"{key}_{suffix.upper()}"
-    return f'{key}="{value}"'
-
-
-def _github_output_line(tier: str, suffix: str, value: str) -> str:
-    key = f"{tier}_{suffix}" if suffix else tier
-    return f"{key}={value}"
-
-
-def _github_plan_line(plan: str, tier: str, suffix: str, value: str) -> str:
-    key = f"{_plan_slug(plan).lower()}_{tier}"
-    if suffix:
-        key = f"{key}_{suffix}"
-    return f"{key}={value}"
+        parts.append(suffix)
+    return f"{'_'.join(parts)}={value}"
 
 
 def _provenance_lines(
@@ -306,6 +268,49 @@ def _provenance_lines(
     ]
 
 
+def _plan_entries(
+    plans: dict[str, dict[str, str]],
+    fallbacks: dict[str, dict[str, list[str]]] | None,
+    names: dict[str, dict[str, str]] | None,
+) -> list[tuple[str, dict[str, str], dict[str, list[str]] | None, dict[str, str] | None]]:
+    """Per-plan ``(plan, tiers, fallbacks, names)`` entries for the kv line engine."""
+    return [
+        (plan, plan_tiers, (fallbacks or {}).get(plan), (names or {}).get(plan))
+        for plan, plan_tiers in plans.items()
+    ]
+
+
+def _format_kv(
+    style: Literal["env", "github"],
+    entries: Iterable[
+        tuple[str | None, dict[str, str], dict[str, list[str]] | None, dict[str, str] | None]
+    ],
+    provenance: dict[str, Any] | None,
+    header: str | None,
+) -> str:
+    """Provenance lines (unscoped), optional header line, then per-entry tier lines.
+
+    Per entry: primary, name, then fallback lines in ``STANDARD_TIERS`` order.
+    """
+    lines = _provenance_lines(provenance, partial(_kv_line, style, None))
+    if header is not None:
+        lines.append(header)
+    line = partial(_kv_line, style)
+    tier_lines: list[str] = []
+    for plan, tiers, fallbacks, names in entries:
+        tier_lines.extend(line(plan, tier, "", tiers.get(tier, "")) for tier in STANDARD_TIERS)
+        if names is not None:
+            tier_lines.extend(
+                line(plan, tier, "name", names.get(tier, "")) for tier in STANDARD_TIERS
+            )
+        if fallbacks is not None:
+            tier_lines.extend(
+                line(plan, tier, "fallbacks", ",".join(fallbacks.get(tier, [])))
+                for tier in STANDARD_TIERS
+            )
+    return "\n".join([*lines, "\n".join(tier_lines)])
+
+
 def format_select_env(
     tiers: dict[str, str],
     fallbacks: dict[str, list[str]] | None = None,
@@ -313,12 +318,7 @@ def format_select_env(
     provenance: dict[str, Any] | None = None,
 ) -> str:
     """Format tier selection as shell environment variable assignments."""
-    return "\n".join(
-        [
-            *_provenance_lines(provenance, _env_line),
-            _format_tier_lines(tiers, fallbacks, names, _env_line),
-        ]
-    )
+    return _format_kv("env", [(None, tiers, fallbacks, names)], provenance, None)
 
 
 def format_select_all_env(
@@ -328,12 +328,11 @@ def format_select_all_env(
     provenance: dict[str, Any] | None = None,
 ) -> str:
     """Format every plan as plan-scoped shell environment variable assignments."""
-    return "\n".join(
-        [
-            *_provenance_lines(provenance, _env_line),
-            f'OPENCODE_MODEL_PLANS="{",".join(plans)}"',
-            _format_all_plan_tier_lines(plans, fallbacks, names, _env_plan_line),
-        ]
+    return _format_kv(
+        "env",
+        _plan_entries(plans, fallbacks, names),
+        provenance,
+        f'OPENCODE_MODEL_PLANS="{",".join(plans)}"',
     )
 
 
@@ -344,12 +343,7 @@ def format_select_github_output(
     provenance: dict[str, Any] | None = None,
 ) -> str:
     """Format tier selection as GitHub Actions key=value output lines."""
-    return "\n".join(
-        [
-            *_provenance_lines(provenance, _github_output_line),
-            _format_tier_lines(tiers, fallbacks, names, _github_output_line),
-        ]
-    )
+    return _format_kv("github", [(None, tiers, fallbacks, names)], provenance, None)
 
 
 def format_select_all_github_output(
@@ -359,12 +353,11 @@ def format_select_all_github_output(
     provenance: dict[str, Any] | None = None,
 ) -> str:
     """Format every plan as plan-scoped GitHub Actions key=value output lines."""
-    return "\n".join(
-        [
-            *_provenance_lines(provenance, _github_output_line),
-            f"plans={','.join(plans)}",
-            _format_all_plan_tier_lines(plans, fallbacks, names, _github_plan_line),
-        ]
+    return _format_kv(
+        "github",
+        _plan_entries(plans, fallbacks, names),
+        provenance,
+        f"plans={','.join(plans)}",
     )
 
 
@@ -404,14 +397,13 @@ def _select_table_row(
 
     row = [tier, full_id, m.name or "-", *_model_value_cells(m)]
     if explain:
-        burn_val = m.composite_burn_pct if m.composite_burn_pct is not None else compute_burn_pct(m)
-        turn_cost = compute_turn_cost(m)
+        burn_val, turn_cost = _model_metrics(m)
         row.extend(
             [
-                f"{m.aa_iq:.1f}" if m.aa_iq is not None else "-",
-                f"{m.bpe:.3f}" if m.bpe is not None else "-",
-                f"{burn_val:.1f}%" if burn_val is not None else "-",
-                f"${turn_cost:.4f}" if turn_cost is not None else "-",
+                format_float(m.aa_iq, 1),
+                format_float(m.bpe, 3),
+                format_burn(burn_val),
+                format_turn_cost(turn_cost),
             ]
         )
         if show_mult:
@@ -430,32 +422,52 @@ def _show_price_multiplier(
     )
 
 
+def _render_select_table(
+    plans: Mapping[str, tuple[dict[str, str], list[NormalizedModel]]],
+    *,
+    scoped_plan: str | None,
+    explain: bool,
+    criteria: SelectionCriteria | None,
+    provenance: dict[str, Any] | None,
+) -> str:
+    """Render the select table for one scoped plan or the all-plan comparison."""
+    model_maps = {plan: _model_map(models) for plan, (_, models) in plans.items()}
+    header = render_provenance_line(provenance if provenance is not None else make_provenance())
+    show_mult = explain and _show_price_multiplier(
+        [model_maps[plan] for plan in plans],
+        [tiers for tiers, _ in plans.values()],
+    )
+    rows: list[list[str]] = []
+    for plan, (tiers, _) in plans.items():
+        for tier, full_id in tiers.items():
+            row = _select_table_row(
+                tier,
+                full_id,
+                model_maps[plan],
+                explain=explain,
+                show_mult=show_mult,
+                criteria=criteria,
+            )
+            rows.append(row if scoped_plan is not None else [plan, *row])
+    headers = _select_table_headers(plan=scoped_plan, explain=explain, show_mult=show_mult)
+    return f"{header}\n{render_table(headers, rows)}"
+
+
 def format_select_table(
     tiers: dict[str, str],
     models: list[NormalizedModel],
-    plan: str = "go",
+    plan: str = DEFAULT_PLAN,
     explain: bool = False,
     criteria: SelectionCriteria | None = None,
     provenance: dict[str, Any] | None = None,
 ) -> str:
     """Format tier selection as a human-readable ASCII table."""
-    model_map = _model_map(models)
-    header = render_provenance_line(provenance if provenance is not None else make_provenance())
-    show_mult = explain and _show_price_multiplier([model_map], [tiers])
-    rows = [
-        _select_table_row(
-            tier,
-            full_id,
-            model_map,
-            explain=explain,
-            show_mult=show_mult,
-            criteria=criteria,
-        )
-        for tier, full_id in tiers.items()
-    ]
-    return (
-        f"{header}\n"
-        f"{render_table(_select_table_headers(plan=plan, explain=explain, show_mult=show_mult), rows)}"
+    return _render_select_table(
+        {plan: (tiers, models)},
+        scoped_plan=plan,
+        explain=explain,
+        criteria=criteria,
+        provenance=provenance,
     )
 
 
@@ -467,27 +479,10 @@ def format_select_all_table(
     provenance: dict[str, Any] | None = None,
 ) -> str:
     """Format every plan as one ASCII table with a leading Plan column."""
-    model_maps = {plan: _model_map(models) for plan, (_, models) in plans.items()}
-    header = render_provenance_line(provenance if provenance is not None else make_provenance())
-    show_mult = explain and _show_price_multiplier(
-        [model_maps[plan] for plan in plans],
-        [tiers for tiers, _ in plans.values()],
+    return _render_select_table(
+        plans,
+        scoped_plan=None,
+        explain=explain,
+        criteria=criteria,
+        provenance=provenance,
     )
-    rows: list[list[str]] = []
-    for plan, (tiers, _) in plans.items():
-        rows.extend(
-            [
-                plan,
-                *_select_table_row(
-                    tier,
-                    full_id,
-                    model_maps[plan],
-                    explain=explain,
-                    show_mult=show_mult,
-                    criteria=criteria,
-                ),
-            ]
-            for tier, full_id in tiers.items()
-        )
-    headers = _select_table_headers(plan=None, explain=explain, show_mult=show_mult)
-    return f"{header}\n{render_table(headers, rows)}"

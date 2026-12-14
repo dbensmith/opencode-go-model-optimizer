@@ -1,14 +1,12 @@
 """Tests for the AA-failure monitor issue helper."""
 
-import importlib.util
 import json
 from pathlib import Path
 
+from tests.conftest import load_script
+
 _SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "aa_failure_issue.py"
-_SPEC = importlib.util.spec_from_file_location("aa_failure_issue", _SCRIPT)
-assert _SPEC and _SPEC.loader
-_MOD = importlib.util.module_from_spec(_SPEC)
-_SPEC.loader.exec_module(_MOD)
+_MOD = load_script("aa_failure_issue", _SCRIPT)
 
 
 class _Result:

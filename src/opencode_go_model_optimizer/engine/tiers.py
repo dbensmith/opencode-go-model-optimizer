@@ -24,7 +24,7 @@ from opencode_go_model_optimizer.ingest.models import (
 )
 
 STANDARD_TIERS = ["heavy", "balanced", "light", "free"]
-PAID_TIERS = ("heavy", "balanced", "light")
+PAID_TIERS = tuple(STANDARD_TIERS[:-1])
 HEAVY_QUALITY_RATIO = 0.9
 BALANCED_QUALITY_RATIO = 0.6
 LIGHT_QUALITY_RATIO = 0.4
@@ -167,6 +167,11 @@ def _pick_paid_tiers(
             _claim(selected, used, tier, tier_rankings[tier][0])
 
 
+def _pool(frontier: list[NormalizedModel], min_quality: float) -> list[NormalizedModel]:
+    """Frontier members at or above ``min_quality``, or the whole frontier when none qualify."""
+    return [m for m in frontier if (m.effective_quality or 0.0) >= min_quality] or frontier
+
+
 def _rank_paid_tiers(
     evaluated: list[NormalizedModel], c: SelectionCriteria
 ) -> dict[str, list[NormalizedModel]]:
@@ -178,11 +183,8 @@ def _rank_paid_tiers(
             "models have benchmark data; AA data is missing or failed"
         )
 
-    def quality(m: NormalizedModel) -> float:
-        return m.effective_quality or 0.0
-
     def value_key(m: NormalizedModel, *, include_speed: bool) -> tuple[object, ...]:
-        q = quality(m)
+        q = m.effective_quality or 0.0
         burn = model_burn(m)
         value = _value(q, burn)
         return (
@@ -198,24 +200,18 @@ def _rank_paid_tiers(
         return (
             not bool(m.is_pareto),
             model_burn(m),
-            -quality(m),
+            -(m.effective_quality or 0.0),
             -(m.bpe or 0.0),
             *_tie_tail(m, include_speed=True),
         )
 
     frontier = [m for m in benchmarked if m.is_pareto] or benchmarked
-    best_quality = max((quality(m) for m in frontier), default=0.0)
-    heavy_pool = [
-        m for m in frontier if quality(m) >= best_quality * HEAVY_QUALITY_RATIO
-    ] or frontier
-    balanced_pool = [
-        m for m in frontier if quality(m) >= best_quality * BALANCED_QUALITY_RATIO
-    ] or frontier
+    best_quality = max((m.effective_quality or 0.0 for m in frontier), default=0.0)
+    heavy_pool = _pool(frontier, best_quality * HEAVY_QUALITY_RATIO)
+    balanced_pool = _pool(frontier, best_quality * BALANCED_QUALITY_RATIO)
     # A zero-burn model is always the lowest-burn frontier member, so light needs a
     # quality floor or a much weaker free model would win it over a capable paid one.
-    light_pool = [
-        m for m in frontier if quality(m) >= best_quality * LIGHT_QUALITY_RATIO
-    ] or frontier
+    light_pool = _pool(frontier, best_quality * LIGHT_QUALITY_RATIO)
     return {
         "heavy": sorted(heavy_pool, key=lambda m: value_key(m, include_speed=True)),
         "balanced": sorted(balanced_pool, key=lambda m: value_key(m, include_speed=False)),
