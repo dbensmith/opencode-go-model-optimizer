@@ -17,7 +17,7 @@ Accurate Pareto tier selections at a stable public JSON endpoint, with transpare
 **Target features:**
 - Live contract tests on the scheduled optimizer workflow, with transient AA exit `4` handled neutrally and the last-good Pages deploy preserved
 - Normalized model capabilities in snapshots, `models.json`, and `select.json`, with fail-closed `--require-vision` / `--require-tools` / `--require-reasoning` filters
-- Orthogonal OpenCode status ingestion (`GET https://opencode.ai/api/status`) as non-scoring `health` metadata, with opt-in `--exclude-outage` / `--exclude-degraded` filters and graceful degradation
+- Orthogonal OpenCode status ingestion (`GET https://status.opencode.ai/api/status` — corrected from brief after live verification) as non-scoring `health` metadata, with opt-in `--exclude-outage` / `--exclude-degraded` filters and graceful degradation
 - Coding token-mix presets (`--token-profile`) and `requests_per_week` alongside `requests_per_5h` / `requests_per_month`
 - Published versioned JSON Schemas for `select.json`, `models.json`, and `free-matrix.json`, validated in CI
 - Clean per-model ZDR fields in `free-matrix.json` and copy-paste `jq` consumer recipes in `docs/`
@@ -61,7 +61,7 @@ Accurate Pareto tier selections at a stable public JSON endpoint, with transpare
 
 ## Context
 
-The CLI ingests the OpenCode API and docs, models.dev metadata and Artificial Analysis benchmarks into a normalized snapshot. Selection applies eligibility and privacy filters before Pareto ranking and renders CLI output; the same data feeds the Actions step summary, a single PR comment, Docsify pages with SVG/Mermaid charts, and raw JSON datasets. A separate monitor job watches benchmark health across scheduled runs and manages one GitHub issue. Offline tests use synthetic fixtures; live contract and browser verification are opt-in.
+The CLI ingests the OpenCode API and docs, models.dev metadata and Artificial Analysis benchmarks into a normalized snapshot. Selection applies eligibility and privacy filters before Pareto ranking and renders CLI output; the same data feeds the Actions step summary, a single PR comment, Docsify pages with SVG/Mermaid charts, and raw JSON datasets. A separate monitor job watches benchmark health across scheduled runs and manages one GitHub issue. Offline tests use synthetic fixtures; live contract and browser verification are opt-in. Repository: `github.com/ogmodev/ogmo` (moved from `dbensmith/opencode-go-model-optimizer` on 2026-12-14; the Python package, CLI name, and module path `opencode_go_model_optimizer` are unchanged).
 
 ## Constraints
 
