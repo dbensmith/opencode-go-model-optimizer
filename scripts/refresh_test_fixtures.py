@@ -10,11 +10,68 @@ fails loudly on unmapped models so new catalogue entries get named here.
 
 import argparse
 import json
+import os
+import re
+import subprocess
 import urllib.request
 from pathlib import Path
 
-SNAPSHOT_URL = "https://dbensmith.github.io/opencode-go-model-optimizer/snapshot.json"
 OUT_PATH = Path(__file__).parent.parent / "tests" / "fixtures" / "live_snapshot.json"
+REPO_ROOT = Path(__file__).parent.parent
+SNAPSHOT_ENV_VAR = "OGMO_SNAPSHOT_URL"
+_REMOTE_RE = re.compile(
+    r"(?:github\.com[:/]|ssh://git@github\.com/)(?P<owner>[A-Za-z0-9_.-]+)/(?P<repo>[A-Za-z0-9_.-]+?)(?:\.git)?/?$"
+)
+
+
+def _pages_snapshot_url(remote_url: str) -> str | None:
+    """Map a GitHub ``origin`` URL to its published snapshot URL, if derivable."""
+    match = _REMOTE_RE.search(remote_url.strip())
+    if not match:
+        return None
+    return f"https://{match['owner']}.github.io/{match['repo']}/snapshot.json"
+
+
+def _git_remote_url() -> str | None:
+    try:
+        result = subprocess.run(
+            ["git", "remote", "get-url", "origin"],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+    except OSError, subprocess.TimeoutExpired:
+        return None
+    url = result.stdout.strip()
+    return url or None
+
+
+def resolve_snapshot_url(explicit: str | None = None) -> str:
+    """Resolve the published snapshot URL without hardcoding an owner.
+
+    Precedence: ``--url``, then ``$OGMO_SNAPSHOT_URL``, then the Pages URL
+    derived from this checkout's ``origin`` remote. A custom Pages domain
+    cannot be derived from the remote; pass it via ``--url``/the env var.
+    The derived URL may redirect to the canonical custom-domain URL; set
+    ``$OGMO_SNAPSHOT_URL`` to that canonical URL to skip the redirect.
+    """
+    if explicit:
+        return explicit
+    env_url = os.environ.get(SNAPSHOT_ENV_VAR, "").strip()
+    if env_url:
+        return env_url
+    remote_url = _git_remote_url()
+    derived = _pages_snapshot_url(remote_url) if remote_url else None
+    if derived:
+        return derived
+    raise SystemExit(
+        "cannot resolve the published snapshot URL: pass --url, set "
+        f"{SNAPSHOT_ENV_VAR}, or run inside a checkout whose 'origin' remote "
+        "is a github.com URL"
+    )
+
 
 # Real model ID -> (fictional ID, fictional display name).
 RENAMES: dict[str, tuple[str, str]] = {
@@ -58,10 +115,10 @@ RENAMES: dict[str, tuple[str, str]] = {
 }
 
 
-def _load_source(path: str | None) -> dict:
+def _load_source(path: str | None, url: str | None = None) -> dict:
     if path:
         return json.loads(Path(path).read_text(encoding="utf-8"))
-    with urllib.request.urlopen(SNAPSHOT_URL, timeout=30) as response:
+    with urllib.request.urlopen(resolve_snapshot_url(url), timeout=30) as response:
         return json.loads(response.read().decode("utf-8"))
 
 
@@ -103,10 +160,17 @@ def _replace_text(text: str, replacements: list[tuple[str, str]]) -> str:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", help="Local snapshot.json to rename (default: download)")
+    parser.add_argument(
+        "--url",
+        help=(
+            "Published snapshot URL to download (default: "
+            f"${SNAPSHOT_ENV_VAR}, else the Pages URL derived from the origin remote)"
+        ),
+    )
     parser.add_argument("--out", default=str(OUT_PATH), help="Output fixture path")
     args = parser.parse_args(argv)
 
-    renamed = rename_snapshot(_load_source(args.input))
+    renamed = rename_snapshot(_load_source(args.input, args.url))
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(renamed, indent=2) + "\n", encoding="utf-8")

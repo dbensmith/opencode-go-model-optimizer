@@ -3,8 +3,8 @@
 Pareto-efficient `heavy`, `balanced`, `light` and `free` model picks for every OpenCode Go plan,
 published as stable JSON.
 
-- **Docs & latest picks:** <https://dbensmith.github.io/opencode-go-model-optimizer/>
-- **Consumer JSON:** <https://dbensmith.github.io/opencode-go-model-optimizer/select.json>
+- **Docs & latest picks:** <https://ogmo.dev/ogmo/>
+- **Consumer JSON:** <https://ogmo.dev/ogmo/select.json>
 
 ## What it does
 
@@ -30,15 +30,19 @@ flowchart LR
 ## Use the published picks
 
 CI refreshes the picks every eight hours (07:00, 15:00 and 23:00 UTC) and on pushes to `main`.
-Reading them needs no install or API key.
+Reading them needs no install or API key. The canonical payload URL is
+<https://ogmo.dev/ogmo/select.json>: the `ogmo.dev` domain belongs to the organization site and
+serves each repository's Pages site under its repository path. (For a fork, use that fork's own
+Pages base URL instead — conventionally `https://<owner>.github.io/ogmo/select.json`, where
+`<owner>` is the repository owner.)
 
 ```bash
 # All plans in one response, keyed by plan ID
-curl -s https://dbensmith.github.io/opencode-go-model-optimizer/select.json \
+curl -s https://ogmo.dev/ogmo/select.json \
   | jq '.plans | with_entries(.value = .value.tiers)'
 
 # One plan's picks
-curl -s https://dbensmith.github.io/opencode-go-model-optimizer/select.json \
+curl -s https://ogmo.dev/ogmo/select.json \
   | jq '.plans["go-plus"].tiers'
 ```
 
@@ -46,7 +50,7 @@ curl -s https://dbensmith.github.io/opencode-go-model-optimizer/select.json \
 payload per plan (`go`, `go-plus`, `go-teams`), each with `tiers`, `names`, `fallbacks`, `snapshot`,
 `settings` and provenance timestamps. Top-level `plan`, `tiers` and related fields mirror the
 primary plan for older consumers. See the
-[JSON output reference](https://dbensmith.github.io/opencode-go-model-optimizer/#/reference/outputs)
+[JSON output reference](https://ogmo.dev/ogmo/#/reference/outputs)
 for every field.
 
 The same site publishes `rank.json`, `models.json`, the per-plan `plans/*.json` aliases,
@@ -95,29 +99,29 @@ unused models, so a tier moves to its next candidate before duplicating an earli
 | `diff` | Compare two snapshots (default `table`) |
 | `fetch` | Capture a normalized, timestamped snapshot |
 
-See the [CLI reference](https://dbensmith.github.io/opencode-go-model-optimizer/#/reference/cli)
+See the [CLI reference](https://ogmo.dev/ogmo/#/reference/cli)
 for every option, exit code and environment variable.
 
 ## Documentation
 
 The published docs are organized by the job you are doing:
 
-- [Getting started](https://dbensmith.github.io/opencode-go-model-optimizer/#/getting-started) — install, run and read your first selection
-- [Consume the published JSON](https://dbensmith.github.io/opencode-go-model-optimizer/#/how-to/consume-published-json)
-- [Tune picks for a workload](https://dbensmith.github.io/opencode-go-model-optimizer/#/how-to/choose-models-for-a-workload)
-- [Enforce privacy](https://dbensmith.github.io/opencode-go-model-optimizer/#/how-to/enforce-privacy)
-- [Snapshots & offline](https://dbensmith.github.io/opencode-go-model-optimizer/#/how-to/snapshots)
-- [Automate in CI](https://dbensmith.github.io/opencode-go-model-optimizer/#/how-to/automate-in-ci)
-- [How picks are made](https://dbensmith.github.io/opencode-go-model-optimizer/#/explanation/tier-selection)
-- [Data & freshness](https://dbensmith.github.io/opencode-go-model-optimizer/#/explanation/data-sources)
+- [Getting started](https://ogmo.dev/ogmo/#/getting-started) — install, run and read your first selection
+- [Consume the published JSON](https://ogmo.dev/ogmo/#/how-to/consume-published-json)
+- [Tune picks for a workload](https://ogmo.dev/ogmo/#/how-to/choose-models-for-a-workload)
+- [Enforce privacy](https://ogmo.dev/ogmo/#/how-to/enforce-privacy)
+- [Snapshots & offline](https://ogmo.dev/ogmo/#/how-to/snapshots)
+- [Automate in CI](https://ogmo.dev/ogmo/#/how-to/automate-in-ci)
+- [How picks are made](https://ogmo.dev/ogmo/#/explanation/tier-selection)
+- [Data & freshness](https://ogmo.dev/ogmo/#/explanation/data-sources)
 
 ## Development
 
 Requires Python 3.15+ and `uv`.
 
 ```bash
-git clone https://github.com/<owner>/opencode-go-model-optimizer.git
-cd opencode-go-model-optimizer
+gh repo fork ogmodev/ogmo --clone
+cd ogmo
 uv sync
 uv run pytest
 uv run ruff check

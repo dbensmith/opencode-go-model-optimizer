@@ -5,10 +5,15 @@ pushes to `main`. You do not need to install the CLI to use them.
 
 ## Read the primary payload
 
-`select.json` is the consumer contract. One response contains every OpenCode plan:
+`select.json` is the consumer contract. One response contains every OpenCode plan. The canonical
+URL is <https://ogmo.dev/ogmo/select.json>: the `ogmo.dev` domain belongs to the organization
+site and serves each repository's Pages site under its repository path (see
+[Source repository]({{REPO_URL}})). A fork publishes at its own Pages base URL instead —
+conventionally `https://<owner>.github.io/ogmo/select.json`, where `<owner>` is the repository
+owner:
 
 ```bash
-curl -s https://dbensmith.github.io/opencode-go-model-optimizer/select.json \
+curl -s https://ogmo.dev/ogmo/select.json \
   | jq '.plans | with_entries(.value = {tiers: .value.tiers, fallbacks: .value.fallbacks})'
 ```
 
@@ -71,13 +76,16 @@ is stale, tell your users instead of hiding the timestamp.
 
 ## Poll from code
 
-Use a plain HTTP GET. The payload is public and needs no authentication:
+Use a plain HTTP GET. The payload is public and needs no authentication. Point
+`OGMO_SELECT_URL` at your own published copy (for example a fork's Pages site) to override the
+canonical default:
 
 ```python
 import json
+import os
 import urllib.request
 
-URL = "https://dbensmith.github.io/opencode-go-model-optimizer/select.json"
+URL = os.environ.get("OGMO_SELECT_URL", "https://ogmo.dev/ogmo/select.json")
 
 with urllib.request.urlopen(URL, timeout=10) as response:
     payload = json.load(response)
