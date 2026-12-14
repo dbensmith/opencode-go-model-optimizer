@@ -13,7 +13,7 @@ import json
 import urllib.request
 from pathlib import Path
 
-SNAPSHOT_URL = "https://dbensmith.github.io/opencode-go-model-optimizer/snapshot.json"
+SNAPSHOT_URL = "https://ogmodev.github.io/ogmo/snapshot.json"
 OUT_PATH = Path(__file__).parent.parent / "tests" / "fixtures" / "live_snapshot.json"
 
 # Real model ID -> (fictional ID, fictional display name).

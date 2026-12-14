@@ -512,7 +512,7 @@ def test_no_hardcoded_personal_or_repo_identifiers() -> None:
 
     forbidden_patterns = [
         re.compile(
-            r"github\.com/(?!example/repo)[a-zA-Z0-9_-]+/opencode-go-model-optimizer",
+            r"github\.com/(?!example/repo)[a-zA-Z0-9_-]+/(?:ogmo|opencode-go-model-optimizer)",
             re.IGNORECASE,
         ),
         re.compile(

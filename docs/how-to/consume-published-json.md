@@ -8,7 +8,7 @@ pushes to `main`. You do not need to install the CLI to use them.
 `select.json` is the consumer contract. One response contains every OpenCode plan:
 
 ```bash
-curl -s https://dbensmith.github.io/opencode-go-model-optimizer/select.json \
+curl -s https://ogmodev.github.io/ogmo/select.json \
   | jq '.plans | with_entries(.value = {tiers: .value.tiers, fallbacks: .value.fallbacks})'
 ```
 
@@ -77,7 +77,7 @@ Use a plain HTTP GET. The payload is public and needs no authentication:
 import json
 import urllib.request
 
-URL = "https://dbensmith.github.io/opencode-go-model-optimizer/select.json"
+URL = "https://ogmodev.github.io/ogmo/select.json"
 
 with urllib.request.urlopen(URL, timeout=10) as response:
     payload = json.load(response)

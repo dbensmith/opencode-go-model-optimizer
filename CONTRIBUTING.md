@@ -28,8 +28,8 @@ A few rules shape most changes:
 Requires Python 3.15+ and `uv`.
 
 ```bash
-git clone https://github.com/<owner>/opencode-go-model-optimizer.git
-cd opencode-go-model-optimizer
+git clone https://github.com/<owner>/ogmo.git
+cd ogmo
 uv sync
 uv run opencode-go-model-optimizer --version
 ```
