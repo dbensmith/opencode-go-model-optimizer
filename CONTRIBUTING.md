@@ -28,7 +28,7 @@ A few rules shape most changes:
 Requires Python 3.15+ and `uv`.
 
 ```bash
-git clone https://github.com/<owner>/ogmo.git
+gh repo fork ogmodev/ogmo --clone
 cd ogmo
 uv sync
 uv run opencode-go-model-optimizer --version

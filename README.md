@@ -120,7 +120,7 @@ The published docs are organized by the job you are doing:
 Requires Python 3.15+ and `uv`.
 
 ```bash
-git clone https://github.com/<owner>/ogmo.git
+gh repo fork ogmodev/ogmo --clone
 cd ogmo
 uv sync
 uv run pytest

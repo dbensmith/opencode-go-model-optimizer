@@ -525,9 +525,13 @@ def test_no_hardcoded_personal_or_repo_identifiers() -> None:
             r"raw\.githubusercontent\.com/(?!<owner>/|anomalyco/)[a-zA-Z0-9_-]+/", re.IGNORECASE
         ),
         re.compile(r"authors\s*=\s*\[\s*\{\s*name\s*=", re.IGNORECASE),
-        # Past/former owner logins. Split so this file does not itself match
-        # the patterns it defines; URL patterns above cannot self-match
-        # because their escaped literals differ from the text they match.
+    ]
+
+    # Past/former owner logins, checked separately below. Split so this file
+    # does not itself match the patterns it defines; URL patterns above
+    # cannot self-match because their escaped literals differ from the text
+    # they match.
+    owner_patterns = [
         re.compile("dbens" + "mith", re.IGNORECASE),
         re.compile("ogm" + "odev", re.IGNORECASE),
     ]
@@ -553,6 +557,15 @@ def test_no_hardcoded_personal_or_repo_identifiers() -> None:
         content = f.read_text(encoding="utf-8", errors="ignore")
         for pat in forbidden_patterns:
             m = pat.search(content)
+            assert m is None, (
+                f"Found hardcoded personal/repo identifier matching pattern {pat.pattern} in {f}"
+            )
+        # The canonical upstream may be named when identifying a repository
+        # to fork; `gh` resolves the fork owner from the authenticated user,
+        # so fork-command lines need no owner placeholder.
+        fork_exempt = "\n".join(line for line in content.splitlines() if "gh repo fork" not in line)
+        for pat in owner_patterns:
+            m = pat.search(fork_exempt)
             assert m is None, (
                 f"Found hardcoded personal/repo identifier matching pattern {pat.pattern} in {f}"
             )
