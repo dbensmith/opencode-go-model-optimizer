@@ -84,10 +84,10 @@ def patched_sources(
     ``fetch_aa_benchmarks`` is patched only when ``aa_return`` or ``aa_side_effect``
     is given. If both are given, ``aa_side_effect`` wins.
 
-    ``env`` is a plain override dict merged over :func:`isolated_env` and applied
-    with ``patch.dict(..., clear=True)``. Clearing matters: keyless cases must not
-    inherit an ambient ``AA_API_KEY`` from the shell and hit the live AA API, while
-    the isolated cache directory is preserved.
+    ``env`` overrides are always applied with ``patch.dict(..., clear=True)`` over
+    :func:`isolated_env`; ``env=None`` means no overrides. Ambient variables such
+    as ``AA_API_KEY`` are therefore cleared (keyless cases must not hit the live
+    AA API), while the isolated cache directory is preserved.
     """
     if aa_side_effect is not None:
         aa_patch = patch(
@@ -101,11 +101,7 @@ def patched_sources(
         )
     else:
         aa_patch = nullcontext()
-    env_patch = (
-        patch.dict(os.environ, isolated_env(**env), clear=True)
-        if env is not None
-        else nullcontext()
-    )
+    env_patch = patch.dict(os.environ, isolated_env(**(env or {})), clear=True)
     with (
         patch(
             "opencode_go_model_optimizer.ingest.snapshot.fetch_catalogue",
