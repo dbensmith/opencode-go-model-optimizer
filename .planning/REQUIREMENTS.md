@@ -60,21 +60,21 @@ Which phases cover which requirements. Updated during roadmap creation.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| REQ-001 | Phase 1 (tentative) | Pending |
-| REQ-009 | Phase 1 (tentative) | Pending |
-| REQ-002 | Phase 2 (tentative) | Pending |
-| REQ-003 | Phase 2 (tentative) | Pending |
-| REQ-004 | Phase 3 (tentative) | Pending |
-| REQ-005 | Phase 3 (tentative) | Pending |
-| REQ-006 | Phase 4 (tentative) | Pending |
-| REQ-008 | Phase 5 (tentative) | Pending |
-| REQ-007 | Phase 5 (tentative) | Pending |
+| REQ-001 | Phase 1 | Pending |
+| REQ-009 | Phase 1 | Pending |
+| REQ-002 | Phase 2 | Pending |
+| REQ-003 | Phase 2 | Pending |
+| REQ-004 | Phase 3 | Pending |
+| REQ-005 | Phase 3 | Pending |
+| REQ-006 | Phase 4 | Pending |
+| REQ-008 | Phase 5 | Pending |
+| REQ-007 | Phase 6 | Pending |
 
 **Coverage:**
 - v0.2 requirements: 9 total
-- Mapped to phases: 9 (tentative — finalized by roadmap)
+- Mapped to phases: 9 ✓
 - Unmapped: 0 ✓
 
 ---
 *Requirements defined: 2026-12-14*
-*Last updated: 2026-12-14 after v0.2 milestone definition (includes repo relocation to ogmodev/ogmo)*
+*Last updated: 2026-12-14 after v0.2 roadmap creation (traceability finalized: 6 phases, 9/9 mapped; includes repo relocation to ogmodev/ogmo)*
