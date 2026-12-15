@@ -160,6 +160,7 @@ def capability_reason(m: NormalizedModel, c: SelectionCriteria) -> str | None:
         return "reasoning not published (enable without --require-reasoning)"
     return None
 
+
 def health_reason(m: NormalizedModel, c: SelectionCriteria) -> str | None:
     # Unknown health NEVER excludes: absence of data is not an outage.
     # (status_source == "unavailable" therefore makes both flags inert.)
@@ -185,17 +186,20 @@ Neither ever reaches `pareto.py`. Nested models in `ingest/models.py`:
 ```python
 class Capabilities(BaseModel):
     """Tri-state model capabilities; None = not published (never inferred)."""
-    vision: bool | None = None            # models.dev modalities.input ⊇ {image} (fallback: attachment)
-    tool_calling: bool | None = None      # models.dev tool_call
-    reasoning: bool | None = None         # models.dev reasoning
-    structured_output: bool | None = None # models.dev structured_output ONLY when key present
+
+    vision: bool | None = None  # models.dev modalities.input ⊇ {image} (fallback: attachment)
+    tool_calling: bool | None = None  # models.dev tool_call
+    reasoning: bool | None = None  # models.dev reasoning
+    structured_output: bool | None = None  # models.dev structured_output ONLY when key present
+
 
 class ModelHealth(BaseModel):
     """Per-model provider status at snapshot time; absence = unknown, not operational."""
-    status: str = "unknown"               # operational | degraded | outage | maintenance | unknown
+
+    status: str = "unknown"  # operational | degraded | outage | maintenance | unknown
     reason: str | None = None
-    since: str | None = None              # ISO 8601, converted from upstream epoch-ms
-    fetched_at: str = ""                  # snapshot's status fetch time (staleness honesty)
+    since: str | None = None  # ISO 8601, converted from upstream epoch-ms
+    fetched_at: str = ""  # snapshot's status fetch time (staleness honesty)
 ```
 
 **When to use:** Always for these two signals. Key grounding facts from the 2026-12-14
@@ -240,8 +244,9 @@ transforms costs on copies (pricing.py:207-236, called from `tiers._prepare_mode
 # engine/pricing.py
 TOKEN_PROFILES: dict[str, tuple[int, int, int]] = {  # (input, cache_read, output) tokens/request
     "console": (...),  # sentinel: keep snapshot estimates untouched (default, zero behavior change)
-    "coding": (...),   # numbers are a phase-research decision — see Confidence
+    "coding": (...),  # numbers are a phase-research decision — see Confidence
 }
+
 
 def apply_token_profile(models, preset: str, plan: str) -> list[NormalizedModel]:
     """Copies with request_estimate recomputed from the preset mix (zero-cost untouched)."""

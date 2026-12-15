@@ -185,7 +185,7 @@ surfaced it. **No new math and no new types from pydantic are needed.**
 **Verified pydantic v2 API** (Context7 `/pydantic/pydantic`, executed locally on installed 2.14.3):
 
 ```python
-Model.model_json_schema(mode="serialization")   # ← REQUIRED for published payloads
+Model.model_json_schema(mode="serialization")  # ← REQUIRED for published payloads
 TypeAdapter(T).json_schema(mode="serialization")
 ```
 
