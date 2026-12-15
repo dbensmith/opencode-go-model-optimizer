@@ -61,7 +61,7 @@ Accurate Pareto tier selections at a stable public JSON endpoint, with transpare
 
 ## Context
 
-The CLI ingests the OpenCode API and docs, models.dev metadata and Artificial Analysis benchmarks into a normalized snapshot. Selection applies eligibility and privacy filters before Pareto ranking and renders CLI output; the same data feeds the Actions step summary, a single PR comment, Docsify pages with SVG/Mermaid charts, and raw JSON datasets. A separate monitor job watches benchmark health across scheduled runs and manages one GitHub issue. Offline tests use synthetic fixtures; live contract and browser verification are opt-in. Repository: `github.com/ogmodev/ogmo` (moved from `dbensmith/opencode-go-model-optimizer` on 2026-12-14; the Python package, CLI name, and module path `opencode_go_model_optimizer` are unchanged).
+The CLI ingests the OpenCode API and docs, models.dev metadata and Artificial Analysis benchmarks into a normalized snapshot. Selection applies eligibility and privacy filters before Pareto ranking and renders CLI output; the same data feeds the Actions step summary, a single PR comment, Docsify pages with SVG/Mermaid charts, and raw JSON datasets. A separate monitor job watches benchmark health across scheduled runs and manages one GitHub issue. Offline tests use synthetic fixtures; live contract and browser verification are opt-in. Repository: `github.com/ogmodev/ogmo` (moved from `dbensmith/opencode-go-model-optimizer` on 2026-12-14, landed on main via PR #109; canonical published URLs are `https://ogmo.dev/ogmo/…`; the Python package, CLI name, and module path `opencode_go_model_optimizer` are unchanged).
 
 ## Constraints
 
