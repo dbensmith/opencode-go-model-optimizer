@@ -10,6 +10,18 @@ Consumers read the published `select.json` on GitHub Pages instead of running th
 
 Accurate Pareto tier selections at a stable public JSON endpoint, with transparent provenance and an honest warning whenever the intelligence behind the picks is stale.
 
+## Current Milestone: v0.2 Control Plane & Ecosystem Signals
+
+**Goal:** Harden the published JSON control plane with live-contract CI, capability and health metadata as orthogonal (non-scoring) signals, coding token-mix presets, and frozen v1 schemas — without touching Pareto-only ranking or the additive `schema_version: 1` contract.
+
+**Target features:**
+- Live contract tests on the scheduled optimizer workflow, with transient AA exit `4` handled neutrally and the last-good Pages deploy preserved
+- Normalized model capabilities in snapshots, `models.json`, and `select.json`, with fail-closed `--require-vision` / `--require-tools` / `--require-reasoning` filters
+- Orthogonal OpenCode status ingestion (`GET https://status.opencode.ai/api/status` — corrected from brief after live verification) as non-scoring `health` metadata, with opt-in `--exclude-outage` / `--exclude-degraded` filters and graceful degradation
+- Coding token-mix presets (`--token-profile`) and `requests_per_week` alongside `requests_per_5h` / `requests_per_month`
+- Published versioned JSON Schemas for `select.json`, `models.json`, and `free-matrix.json`, validated in CI
+- Clean per-model ZDR fields in `free-matrix.json` and copy-paste `jq` consumer recipes in `docs/`
+
 ## Requirements
 
 ### Validated
@@ -33,7 +45,12 @@ Accurate Pareto tier selections at a stable public JSON endpoint, with transpare
 
 ### Active
 
-- [ ] Run the live contract tests on the Run Optimizer schedule
+- [ ] Run the live contract tests on the Run Optimizer schedule (v0.2)
+- [ ] Normalized model capabilities (`vision`, `tool_calling`, `reasoning`, `structured_output`, `max_output`) in snapshots, `models.json`, and `select.json`, with fail-closed `--require-vision` / `--require-tools` / `--require-reasoning` filters (v0.2)
+- [ ] Orthogonal OpenCode status ingestion as non-scoring `health` metadata, with `--exclude-outage` / `--exclude-degraded` filters (v0.2)
+- [ ] Coding token-mix presets (`--token-profile`) and `requests_per_week` in `select.json` and `rank.json` (v0.2)
+- [ ] Published versioned JSON Schemas (`select` / `models` / `free-matrix` v1) with CI contract tests (v0.2)
+- [ ] Clean per-model ZDR fields in `free-matrix.json` and `jq` consumer recipes in `docs/` (v0.2)
 - [ ] Code goals: modularity, DRY, and fewer lines of code without losing core functionality
 
 ### Out of Scope
@@ -44,7 +61,7 @@ Accurate Pareto tier selections at a stable public JSON endpoint, with transpare
 
 ## Context
 
-The CLI ingests the OpenCode API and docs, models.dev metadata and Artificial Analysis benchmarks into a normalized snapshot. Selection applies eligibility and privacy filters before Pareto ranking and renders CLI output; the same data feeds the Actions step summary, a single PR comment, Docsify pages with SVG/Mermaid charts, and raw JSON datasets. A separate monitor job watches benchmark health across scheduled runs and manages one GitHub issue. Offline tests use synthetic fixtures; live contract and browser verification are opt-in.
+The CLI ingests the OpenCode API and docs, models.dev metadata and Artificial Analysis benchmarks into a normalized snapshot. Selection applies eligibility and privacy filters before Pareto ranking and renders CLI output; the same data feeds the Actions step summary, a single PR comment, Docsify pages with SVG/Mermaid charts, and raw JSON datasets. A separate monitor job watches benchmark health across scheduled runs and manages one GitHub issue. Offline tests use synthetic fixtures; live contract and browser verification are opt-in. Repository: `github.com/ogmodev/ogmo` (moved from `dbensmith/opencode-go-model-optimizer` on 2026-12-14, landed on main via PR #109; canonical published URLs are `https://ogmo.dev/ogmo/…`; the Python package, CLI name, and module path `opencode_go_model_optimizer` are unchanged).
 
 ## Constraints
 
@@ -67,3 +84,23 @@ The CLI ingests the OpenCode API and docs, models.dev metadata and Artificial An
 | Publish the status of every catalogue model | unselected and dropped models must be auditable, including those without AA ranking |
 | One all-plan `select` collection, with per-plan aliases | plans are data, not routes; one snapshot gives consistent provenance and adding a plan stays additive |
 | Keep the engine consumer-agnostic | consumers parse the published JSON contract |
+
+## Evolution
+
+This document evolves at phase transitions and milestone boundaries.
+
+**After each phase transition** (via `/gsd-transition`):
+1. Requirements invalidated? → Move to Out of Scope with reason
+2. Requirements validated? → Move to Validated with phase reference
+3. New requirements emerged? → Add to Active
+4. Decisions to log? → Add to Key Decisions
+5. "What This Is" still accurate? → Update if drifted
+
+**After each milestone** (via `/gsd-complete-milestone`):
+1. Full review of all sections
+2. Core Value check — still the right priority?
+3. Audit Out of Scope — reasons still valid?
+4. Update Context with current state
+
+---
+*Last updated: 2026-12-14 after starting milestone v0.2*
