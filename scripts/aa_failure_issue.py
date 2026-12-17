@@ -24,8 +24,25 @@ STARTED_MARKER = "**Started failing**:"
 HEALTHY_SOURCES = {"aa_live", "aa_cache"}
 
 
+class _GhListError(RuntimeError):
+    """``gh issue list`` failed; distinct from "no open issue exists"."""
+
+
 def _gh(*args: str, body: str | None = None) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(["gh", *args], input=body, capture_output=True, text=True, check=False)
+    try:
+        result = subprocess.run(
+            ["gh", *args], input=body, capture_output=True, text=True, check=False, timeout=60
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        print(f"aa_failure_issue: gh invocation failed: {exc}", file=sys.stderr)
+        return subprocess.CompletedProcess(args, 127, "", str(exc))
+    if result.returncode != 0 and result.stderr:
+        print(
+            f"aa_failure_issue: gh {' '.join(args[:2])} rc={result.returncode}: "
+            f"{result.stderr.strip()}",
+            file=sys.stderr,
+        )
+    return result
 
 
 def _age(timestamp: str) -> str:
@@ -57,11 +74,13 @@ def _open_issue(label: str = LABEL) -> dict[str, object] | None:
         "number,body,url",
     )
     if result.returncode != 0:
-        return None
+        raise _GhListError(f"gh issue list failed (rc={result.returncode})")
     try:
         issues = json.loads(result.stdout or "[]")
-    except ValueError:
-        return None
+    except ValueError as exc:
+        raise _GhListError(f"gh issue list returned unparseable JSON: {exc}") from exc
+    if not isinstance(issues, list) or (issues and not isinstance(issues[0], dict)):
+        raise _GhListError("gh issue list did not return a JSON list of issues")
     return issues[0] if issues else None
 
 
@@ -119,7 +138,11 @@ def _main_live() -> int:
         live_status = "failure"
         failures = failures or "(live-tests job failed before reporting; see the run log)"
     run_url = os.environ.get("RUN_URL") or ""
-    issue = _open_issue(LIVE_LABEL)
+    try:
+        issue = _open_issue(LIVE_LABEL)
+    except _GhListError as exc:
+        print(f"aa_failure_issue: {exc}; not creating a duplicate issue", file=sys.stderr)
+        return 0
 
     if live_status == "success":
         if issue is not None:
@@ -178,7 +201,11 @@ def main() -> int:
     fetched_at = os.environ.get("INTELLIGENCE_FETCHED_AT") or ""
     run_url = os.environ.get("RUN_URL") or ""
     transient = os.environ.get("BENCHMARK_ERROR_TRANSIENT", "").lower() == "true"
-    issue = _open_issue()
+    try:
+        issue = _open_issue()
+    except _GhListError as exc:
+        print(f"aa_failure_issue: {exc}; not creating a duplicate issue", file=sys.stderr)
+        return 0
 
     if source in HEALTHY_SOURCES:
         if issue is not None:

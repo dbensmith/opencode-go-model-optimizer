@@ -11,18 +11,19 @@ _MOD = load_script("aa_failure_issue", _SCRIPT)
 
 
 class _Result:
-    def __init__(self, stdout: str = "", returncode: int = 0) -> None:
+    def __init__(self, stdout: str = "", returncode: int = 0, stderr: str = "") -> None:
         self.stdout = stdout
         self.returncode = returncode
+        self.stderr = stderr
 
 
-def _record(monkeypatch, issue: list[dict] | None) -> list[tuple]:
+def _record(monkeypatch, issue: list[dict] | None, *, list_result: _Result | None = None) -> list[tuple]:
     calls: list[tuple] = []
 
     def fake_gh(*args, body=None):
         calls.append((args, body))
         if args[:2] == ("issue", "list"):
-            return _Result(json.dumps(issue or []))
+            return list_result if list_result is not None else _Result(json.dumps(issue or []))
         return _Result()
 
     monkeypatch.setattr(_MOD, "_gh", fake_gh)
@@ -216,6 +217,18 @@ def test_explicit_aa_mode_is_unchanged(monkeypatch) -> None:
     creates = [c for c in calls if c[0][:2] == ("issue", "create")]
     assert len(creates) == 1
     assert _MOD.LABEL in creates[0][0]
+
+
+def test_live_list_failure_aborts_without_creating(monkeypatch, capsys) -> None:
+    for list_result in (_Result("", returncode=1, stderr="boom"), _Result("{not json")):
+        calls = _record(monkeypatch, [], list_result=list_result)
+        monkeypatch.setenv("MONITOR_MODE", "live")
+        monkeypatch.setenv("LIVE_STATUS", "failure")
+        monkeypatch.setenv("LIVE_FAILURES", "FAILED tests/live/test_contract.py::test_x")
+
+        assert _MOD.main() == 0
+        assert not any(c[0][:2] == ("issue", "create") for c in calls)
+    assert "not creating a duplicate issue" in capsys.readouterr().err
 
 
 def test_aa_default_mode_is_unchanged(monkeypatch) -> None:
