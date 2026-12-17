@@ -1,16 +1,20 @@
 ---
 gsd_state_version: "1.0"
 milestone: v0.2
-milestone_name: Control Plane & Ecosystem Signals
+current_phase: 1
+current_phase_name: Baseline — Live Contracts & Repo Relocation
 status: planning
-last_updated: "2026-12-14T14:40:28.811Z"
+stopped_at: Phase 1 context gathered
+last_updated: "2026-12-17T16:15:10.093Z"
 last_activity: 2026-12-14
+last_activity_desc: Roadmap created for milestone v0.2 (6 phases, 9/9 requirements mapped)
+state_head: 104397aa14c6e710c6928b497ec6773aab355237
 progress:
   total_phases: 6
   completed_phases: 0
   total_plans: 0
   completed_plans: 0
-  percent: 0
+milestone_name: Control Plane & Ecosystem Signals
 ---
 
 # Project State
@@ -76,6 +80,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-14
-Stopped at: Roadmap created for milestone v0.2; Phase 1 ready to discuss
-Resume file: None
+Last session: 2026-12-17T16:15:10.074Z
+Stopped at: Phase 1 context gathered
+Resume file: .planning/phases/01-baseline-live-contracts-repo-relocation/01-CONTEXT.md
