@@ -69,7 +69,8 @@ jobs:
     name: Live Contract Tests
     continue-on-error: true
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # Two attempts (first try + one retry) share this budget.
+    timeout-minutes: 20
     permissions:
       contents: read
     outputs:
@@ -484,5 +485,6 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           MONITOR_MODE: live
           LIVE_STATUS: ${{ needs.live-tests.outputs.live_status }}
+          LIVE_JOB_RESULT: ${{ needs.live-tests.result }}
           LIVE_FAILURES: ${{ needs.live-tests.outputs.live_failures }}
         run: python3 scripts/aa_failure_issue.py

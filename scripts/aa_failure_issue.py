@@ -112,6 +112,12 @@ def _live_issue_body(failures: str, run_url: str, started: str) -> str:
 def _main_live() -> int:
     live_status = os.environ.get("LIVE_STATUS") or ""
     failures = os.environ.get("LIVE_FAILURES") or ""
+    if not live_status and (os.environ.get("LIVE_JOB_RESULT") or "").strip().lower() in {
+        "failure",
+        "cancelled",
+    }:
+        live_status = "failure"
+        failures = failures or "(live-tests job failed before reporting; see the run log)"
     run_url = os.environ.get("RUN_URL") or ""
     issue = _open_issue(LIVE_LABEL)
 

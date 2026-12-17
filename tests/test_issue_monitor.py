@@ -83,6 +83,29 @@ def test_live_skipped_status_is_a_noop(monkeypatch) -> None:
     assert [c for c in calls if c[0][:2] != ("issue", "list")] == []
 
 
+def test_live_empty_status_with_failed_job_opens_issue(monkeypatch) -> None:
+    calls = _record(monkeypatch, [])
+    monkeypatch.setenv("MONITOR_MODE", "live")
+    monkeypatch.setenv("LIVE_STATUS", "")
+    monkeypatch.setenv("LIVE_JOB_RESULT", "failure")
+    monkeypatch.setenv("RUN_URL", "https://github.com/example/repo/actions/runs/333")
+
+    assert _MOD.main() == 0
+    creates = [c for c in calls if c[0][:2] == ("issue", "create")]
+    assert len(creates) == 1
+    assert "live-tests job failed before reporting" in creates[0][1]
+
+
+def test_live_empty_status_with_skipped_job_is_a_noop(monkeypatch) -> None:
+    calls = _record(monkeypatch, [])
+    monkeypatch.setenv("MONITOR_MODE", "live")
+    monkeypatch.setenv("LIVE_STATUS", "")
+    monkeypatch.setenv("LIVE_JOB_RESULT", "skipped")
+
+    assert _MOD.main() == 0
+    assert [c for c in calls if c[0][:2] != ("issue", "list")] == []
+
+
 def test_live_failure_updates_the_single_issue(monkeypatch) -> None:
     issue = [
         {
