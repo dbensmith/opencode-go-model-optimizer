@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Maintain the single GitHub issue that tracks Artificial Analysis failures.
+"""Maintain the single GitHub issue that tracks monitor failures.
 
-Runs from run-optimizer.yml on push/schedule/dispatch only. The issue is opened
-or updated while intelligence data is stale or unavailable, and closed with a
-comment once a run reports healthy live or cached AA benchmarks. Every command
-is best-effort: the optimizer run must stay green regardless of this script.
+Default (``MONITOR_MODE`` unset or ``aa``) tracks Artificial Analysis
+failures; ``MONITOR_MODE=live`` tracks live-contract-test failures. The
+issue is opened or updated while the tracked signal is unhealthy, and
+closed with a comment once a run reports healthy. Every command is
+best-effort: the optimizer run must stay green regardless of this script.
 """
 
 from __future__ import annotations
@@ -17,6 +18,8 @@ from datetime import UTC, datetime
 
 LABEL = "aa-failure"
 TITLE = "Artificial Analysis intelligence data is stale"
+LIVE_LABEL = "live-contract-failure"
+LIVE_TITLE = "Live contract tests are failing"
 STARTED_MARKER = "**Started failing**:"
 HEALTHY_SOURCES = {"aa_live", "aa_cache"}
 
@@ -39,7 +42,7 @@ def _age(timestamp: str) -> str:
     return f"{days}d {hours}h" if days else f"{hours}h {rest // 60}m"
 
 
-def _open_issue() -> dict[str, object] | None:
+def _open_issue(label: str = LABEL) -> dict[str, object] | None:
     """Return the open issue carrying the dedicated label, if any."""
     result = _gh(
         "issue",
@@ -47,7 +50,7 @@ def _open_issue() -> dict[str, object] | None:
         "--state",
         "open",
         "--label",
-        LABEL,
+        label,
         "--limit",
         "1",
         "--json",
@@ -88,7 +91,76 @@ def _issue_body(error: str, fetched_at: str, run_url: str, started: str, transie
     )
 
 
+def _live_issue_body(failures: str, run_url: str, started: str) -> str:
+    return "\n".join(
+        [
+            "The latest scheduled live contract test run failed (after one in-job retry).",
+            "",
+            f"{STARTED_MARKER} {started}",
+            "**Failures**:",
+            failures or "(no FAILED lines recorded; see the run log)",
+            f"**Latest run**: {run_url or 'unknown'}",
+            "",
+            "This issue is updated automatically by `run-optimizer.yml` and closes "
+            "when the live contract tests pass again.",
+        ]
+    )
+
+
+def _main_live() -> int:
+    live_status = os.environ.get("LIVE_STATUS") or ""
+    failures = os.environ.get("LIVE_FAILURES") or ""
+    run_url = os.environ.get("RUN_URL") or ""
+    issue = _open_issue(LIVE_LABEL)
+
+    if live_status == "success":
+        if issue is not None:
+            number = issue["number"]
+            _gh(
+                "issue",
+                "comment",
+                str(number),
+                "--body",
+                "Live contract tests recovered (passing again). Closing this issue. "
+                f"Latest run: {run_url or 'unknown'}",
+            )
+            _gh("issue", "close", str(number))
+        return 0
+
+    if live_status != "failure":
+        return 0
+
+    _gh(
+        "label",
+        "create",
+        LIVE_LABEL,
+        "--color",
+        "fbca04",
+        "--description",
+        "Live contract tests are failing",
+    )
+    started = _started_failing(str(issue.get("body") or "")) if issue is not None else ""
+    body = _live_issue_body(failures, run_url, started)
+    if issue is not None:
+        _gh("issue", "edit", str(issue["number"]), "--body-file", "-", body=body)
+    else:
+        _gh(
+            "issue",
+            "create",
+            "--title",
+            LIVE_TITLE,
+            "--label",
+            LIVE_LABEL,
+            "--body-file",
+            "-",
+            body=body,
+        )
+    return 0
+
+
 def main() -> int:
+    if (os.environ.get("MONITOR_MODE") or "aa").lower() == "live":
+        return _main_live()
     source = os.environ.get("BENCHMARK_SOURCE") or "none"
     error = os.environ.get("BENCHMARK_ERROR") or ""
     fetched_at = os.environ.get("INTELLIGENCE_FETCHED_AT") or ""

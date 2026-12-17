@@ -67,10 +67,14 @@ jobs:
   live-tests:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     name: Live Contract Tests
+    continue-on-error: true
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
+    outputs:
+      live_status: ${{ steps.live.outputs.live_status }}
+      live_failures: ${{ steps.live.outputs.live_failures }}
 
     steps:
       - uses: actions/checkout@v7
@@ -78,23 +82,63 @@ jobs:
       - name: Set up environment
         uses: ./.github/actions/setup-env
 
+      # Step-level continue-on-error is in-job scaffolding only (ci.yml
+      # collect-then-fail shape): the terminal fail step below is what
+      # actually fails this job, after the log artifact has uploaded.
       - name: Run live contract tests
+        id: live
         continue-on-error: true
         env:
           OCGO_LIVE: "1"
         run: |
           mkdir -p out
+          # PIPESTATUS[0] on the following line is pytest's own exit code.
+          # Disable pipefail for this step so `bash -e` cannot exit the
+          # step before the retry, summary, and outputs below have run:
+          # a tee pipeline otherwise reports tee's (or pipefail's) code.
+          set +o pipefail
           status=0
-          uv run pytest tests/live -m live 2>&1 | tee out/live-tests.txt || status=$?
+          uv run pytest tests/live -m live -rf 2>&1 | tee out/live-tests.txt
+          status=${PIPESTATUS[0]}
+          if [[ "$status" -ne 0 ]]; then
+            echo "::warning::Live contract tests failed on first attempt; retrying once."
+            uv run pytest tests/live -m live -rf 2>&1 | tee -a out/live-tests.txt
+            status=${PIPESTATUS[0]}
+          fi
+          if [[ "$status" -ne 0 ]]; then
+            live_status=failure
+          else
+            live_status=success
+          fi
           {
             echo "## Live contract tests"
-            cat out/live-tests.txt
+            grep '^FAILED ' out/live-tests.txt | sort -u || true
           } >> "$GITHUB_STEP_SUMMARY"
           if [[ "$status" -ne 0 ]]; then
             echo "::warning::Live contract tests failed; see Job Summary."
             echo "Live contract tests failed; see the output above." >> "$GITHUB_STEP_SUMMARY"
           fi
+          {
+            echo "live_status=$live_status"
+            echo "live_failures<<EOF"
+            grep '^FAILED ' out/live-tests.txt | sort -u || true
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
           exit "$status"
+
+      - name: Upload live contract test log
+        if: always() && hashFiles('out/live-tests.txt') != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: live-tests-log
+          path: out/live-tests.txt
+          retention-days: 7
+
+      - name: Fail if the live contract tests failed
+        if: steps.live.outcome != 'success'
+        run: |
+          echo "::error::Live contract tests failed; see the Job Summary and the live-tests-log artifact."
+          exit 1
 
   optimize:
     needs: test
@@ -411,4 +455,31 @@ jobs:
           BENCHMARK_ERROR: ${{ needs.optimize.outputs.benchmark_error }}
           BENCHMARK_ERROR_TRANSIENT: ${{ needs.optimize.outputs.benchmark_error_transient }}
           INTELLIGENCE_FETCHED_AT: ${{ needs.optimize.outputs.intelligence_fetched_at }}
+        run: python3 scripts/aa_failure_issue.py
+
+  monitor-live:
+    needs: live-tests
+    if: >-
+      always() && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'schedule' ||
+       github.event_name == 'workflow_dispatch')
+    name: Monitor live contract failures
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Open, update or close the live-contract-failure issue
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          MONITOR_MODE: live
+          LIVE_STATUS: ${{ needs.live-tests.outputs.live_status }}
+          LIVE_FAILURES: ${{ needs.live-tests.outputs.live_failures }}
         run: python3 scripts/aa_failure_issue.py
