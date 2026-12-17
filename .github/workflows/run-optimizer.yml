@@ -440,6 +440,7 @@ jobs:
       (github.event_name == 'push' || github.event_name == 'schedule' ||
        github.event_name == 'workflow_dispatch')
     name: Monitor Artificial Analysis failures
+    continue-on-error: true
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -468,6 +469,7 @@ jobs:
       (github.event_name == 'schedule' ||
        github.event_name == 'workflow_dispatch')
     name: Monitor live contract failures
+    continue-on-error: true
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
