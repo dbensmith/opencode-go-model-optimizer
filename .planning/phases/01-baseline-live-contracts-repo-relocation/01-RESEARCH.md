@@ -280,6 +280,7 @@ TITLE = "Artificial Analysis intelligence data is stale"
 STARTED_MARKER = "**Started failing**:"
 HEALTHY_SOURCES = {"aa_live", "aa_cache"}
 
+
 def _gh(*args: str, body: str | None = None) -> subprocess.CompletedProcess[str]:
     return subprocess.run(["gh", *args], input=body, capture_output=True, text=True, check=False)
 ```

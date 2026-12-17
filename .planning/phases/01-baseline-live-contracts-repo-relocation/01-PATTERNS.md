@@ -172,6 +172,7 @@ TITLE = "Artificial Analysis intelligence data is stale"
 STARTED_MARKER = "**Started failing**:"
 HEALTHY_SOURCES = {"aa_live", "aa_cache"}
 
+
 def _gh(*args: str, body: str | None = None) -> subprocess.CompletedProcess[str]:
     return subprocess.run(["gh", *args], input=body, capture_output=True, text=True, check=False)
 ```
@@ -182,8 +183,18 @@ Live mode adds its own triple beside these (RESEARCH Pattern 5): label `live-con
 # scripts/aa_failure_issue.py:42-70
 def _open_issue() -> dict[str, object] | None:
     """Return the open issue carrying the dedicated label, if any."""
-    result = _gh("issue", "list", "--state", "open", "--label", LABEL,
-                 "--limit", "1", "--json", "number,body,url")
+    result = _gh(
+        "issue",
+        "list",
+        "--state",
+        "open",
+        "--label",
+        LABEL,
+        "--limit",
+        "1",
+        "--json",
+        "number,body,url",
+    )
     if result.returncode != 0:
         return None
     try:
@@ -191,6 +202,7 @@ def _open_issue() -> dict[str, object] | None:
     except ValueError:
         return None
     return issues[0] if issues else None
+
 
 def _started_failing(body: str) -> str:
     """Keep the original failure timestamp when updating an existing issue."""
@@ -205,18 +217,20 @@ def _started_failing(body: str) -> str:
 # scripts/aa_failure_issue.py:73-88
 def _issue_body(error: str, fetched_at: str, run_url: str, started: str, transient: bool) -> str:
     age = f"{_age(fetched_at)} old ({fetched_at})" if fetched_at else "no AA data on the site"
-    return "\n".join([
-        "The latest optimizer run could not refresh Artificial Analysis benchmarks.",
-        "OpenCode picks are still published, but the intelligence rankings behind them are stale.",
-        "",
-        f"{STARTED_MARKER} {started}",
-        f"**Failure reason**: {error or 'no reason recorded'}",
-        f"**Classification**: {'transient' if transient else 'real failure'}",
-        f"**Data being served**: {age}",
-        f"**Latest run**: {run_url or 'unknown'}",
-        "",
-        "This issue is updated automatically by `run-optimizer.yml` and closes when AA recovers.",
-    ])
+    return "\n".join(
+        [
+            "The latest optimizer run could not refresh Artificial Analysis benchmarks.",
+            "OpenCode picks are still published, but the intelligence rankings behind them are stale.",
+            "",
+            f"{STARTED_MARKER} {started}",
+            f"**Failure reason**: {error or 'no reason recorded'}",
+            f"**Classification**: {'transient' if transient else 'real failure'}",
+            f"**Data being served**: {age}",
+            f"**Latest run**: {run_url or 'unknown'}",
+            "",
+            "This issue is updated automatically by `run-optimizer.yml` and closes when AA recovers.",
+        ]
+    )
 ```
 
 **Lifecycle core — healthy-close + label-create + edit/create; best-effort `return 0` always (docstring lines 6–7: "the optimizer run must stay green regardless of this script"). Generalize the predicate/strings, keep flow (lines 91–128):**
@@ -232,13 +246,25 @@ def main() -> int:
     if source in HEALTHY_SOURCES:
         if issue is not None:
             number = issue["number"]
-            _gh("issue", "comment", str(number), "--body",
+            _gh(
+                "issue",
+                "comment",
+                str(number),
+                "--body",
                 f"Artificial Analysis is healthy again (`{source}`). Closing this issue. "
-                f"Latest run: {run_url or 'unknown'}")
+                f"Latest run: {run_url or 'unknown'}",
+            )
             _gh("issue", "close", str(number))
         return 0
-    _gh("label", "create", LABEL, "--color", "d73a4a",
-        "--description", "Artificial Analysis intelligence data is stale or unavailable")
+    _gh(
+        "label",
+        "create",
+        LABEL,
+        "--color",
+        "d73a4a",
+        "--description",
+        "Artificial Analysis intelligence data is stale or unavailable",
+    )
     started = _started_failing(str(issue.get("body") or "")) if issue is not None else ""
     body = _issue_body(error, fetched_at, run_url, started, transient)
     if issue is not None:
@@ -259,6 +285,7 @@ Security note carried from source: body goes via stdin `--body-file -` (lines 12
 ```python
 # tests/test_aa_failure_issue.py:1-9
 """Tests for the AA-failure monitor issue helper."""
+
 import json
 from pathlib import Path
 from tests.conftest import load_script
@@ -285,13 +312,16 @@ class _Result:
         self.stdout = stdout
         self.returncode = returncode
 
+
 def _record(monkeypatch, issue: list[dict] | None) -> list[tuple]:
     calls: list[tuple] = []
+
     def fake_gh(*args, body=None):
         calls.append((args, body))
         if args[:2] == ("issue", "list"):
             return _Result(json.dumps(issue or []))
         return _Result()
+
     monkeypatch.setattr(_MOD, "_gh", fake_gh)
     return calls
 ```
@@ -339,6 +369,7 @@ def create_temp_snapshot(tmp_path: Path) -> Path:
     save_snapshot(snap, snap_path)
     return snap_path
 
+
 @pytest.fixture
 def snap_path(tmp_path: Path) -> Path:
     """Write the live snapshot fixture to a temporary path."""
@@ -362,7 +393,9 @@ def test_cli_select_json(snap_path, capsys):
 ```python
 # tests/test_cli.py:261-276
 def test_cli_select_all_plans_json_by_default(snap_path, capsys):
-    data = run_cli_json(capsys, "select", "--format", "json", "--snapshot", str(snap_path), "--top-n", "2")
+    data = run_cli_json(
+        capsys, "select", "--format", "json", "--snapshot", str(snap_path), "--top-n", "2"
+    )
     assert data["schema_version"] == 1
     assert list(data["plans"]) == ["go", "go-plus", "go-teams"]
     for plan, payload in data["plans"].items():

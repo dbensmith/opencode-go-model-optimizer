@@ -70,7 +70,9 @@ timestamp, and `test_live_failure_with_empty_failures_still_opens`
 def _started_failing(body: str) -> str:
     for line in body.splitlines():
         if line.startswith(STARTED_MARKER):
-            return line[len(STARTED_MARKER):].strip() or datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+            return line[len(STARTED_MARKER) :].strip() or datetime.now(UTC).strftime(
+                "%Y-%m-%dT%H:%M:%SZ"
+            )
     return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 ```
 and pass a generated timestamp (not `""`) on the create path at lines
@@ -182,14 +184,17 @@ uncaught `FileNotFoundError` before any status handling.
 ```python
 def _gh(*args: str, body: str | None = None) -> subprocess.CompletedProcess[str]:
     try:
-        result = subprocess.run(["gh", *args], input=body, capture_output=True,
-                                text=True, check=False, timeout=60)
+        result = subprocess.run(
+            ["gh", *args], input=body, capture_output=True, text=True, check=False, timeout=60
+        )
     except (OSError, subprocess.TimeoutExpired) as exc:
         print(f"aa_failure_issue: gh invocation failed: {exc}", file=sys.stderr)
         return subprocess.CompletedProcess(args, 127, "", str(exc))
     if result.returncode != 0 and result.stderr:
-        print(f"aa_failure_issue: gh {args[0]} {args[1]} rc={result.returncode}: {result.stderr.strip()}",
-              file=sys.stderr)
+        print(
+            f"aa_failure_issue: gh {args[0]} {args[1]} rc={result.returncode}: {result.stderr.strip()}",
+            file=sys.stderr,
+        )
     return result
 ```
 Distinguish list-error from no-issue (sentinel or exception caught in
@@ -300,9 +305,9 @@ injection; this is only about content rendering. There is also no
 length cap if many tests fail.
 **Fix:** Wrap the failures in a fenced block and truncate:
 ```python
-"```text",
-failures[:4000] or "(no FAILED/ERROR lines recorded; see the run log)",
-"```",
+("```text",)
+(failures[:4000] or "(no FAILED/ERROR lines recorded; see the run log)",)
+("```",)
 ```
 (update the fallback wording if WR-06 lands).
 
