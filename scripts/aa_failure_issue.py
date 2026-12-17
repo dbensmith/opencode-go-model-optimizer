@@ -119,7 +119,7 @@ def _live_issue_body(failures: str, run_url: str, started: str) -> str:
             "",
             f"{STARTED_MARKER} {started}",
             "**Failures**:",
-            failures or "(no FAILED lines recorded; see the run log)",
+            failures or "(no FAILED/ERROR lines recorded; see the run log)",
             f"**Latest run**: {run_url or 'unknown'}",
             "",
             "This issue is updated automatically by `run-optimizer.yml` and closes "

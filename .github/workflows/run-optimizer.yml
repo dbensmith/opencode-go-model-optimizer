@@ -100,12 +100,12 @@ jobs:
           set +o pipefail
           status=0
           attempt_log=out/live-tests.txt
-          uv run pytest tests/live -m live -rf 2>&1 | tee "$attempt_log"
+          uv run pytest tests/live -m live -rfE 2>&1 | tee "$attempt_log"
           status=${PIPESTATUS[0]}
           if [[ "$status" -ne 0 ]]; then
             echo "::warning::Live contract tests failed on first attempt; retrying once."
             attempt_log=out/live-tests-retry.txt
-            uv run pytest tests/live -m live -rf 2>&1 | tee "$attempt_log"
+            uv run pytest tests/live -m live -rfE 2>&1 | tee "$attempt_log"
             status=${PIPESTATUS[0]}
             cat "$attempt_log" >> out/live-tests.txt
           fi
@@ -116,7 +116,7 @@ jobs:
           fi
           {
             echo "## Live contract tests"
-            grep '^FAILED ' "$attempt_log" | sort -u || true
+            grep -E '^(FAILED|ERROR) ' "$attempt_log" | sort -u || true
           } >> "$GITHUB_STEP_SUMMARY"
           if [[ "$status" -ne 0 ]]; then
             echo "::warning::Live contract tests failed; see Job Summary."
@@ -125,7 +125,7 @@ jobs:
           {
             echo "live_status=$live_status"
             echo "live_failures<<EOF"
-            grep '^FAILED ' "$attempt_log" | sort -u || true
+            grep -E '^(FAILED|ERROR) ' "$attempt_log" | sort -u || true
             echo "EOF"
           } >> "$GITHUB_OUTPUT"
           exit "$status"
