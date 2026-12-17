@@ -3,17 +3,17 @@ gsd_state_version: "1.0"
 milestone: v0.2
 current_phase: 01
 current_phase_name: Baseline — Live Contracts & Repo Relocation
-status: executing
-stopped_at: Completed 01-03-PLAN.md
-last_updated: "2026-12-17T17:22:04.679Z"
+status: verifying
+stopped_at: Completed 01-02-PLAN.md
+last_updated: "2026-12-17T17:28:05.911Z"
 last_activity: 2026-12-17
 last_activity_desc: Phase 01 execution started
-state_head: c0aa5db66946e4c6dd013934cddbf338a8ee7a08
+state_head: da4bd789afba288ec2a9c806cb3284e96b7a4fcb
 progress:
   total_phases: 6
   completed_phases: 0
   total_plans: 3
-  completed_plans: 2
+  completed_plans: 3
 milestone_name: Control Plane & Ecosystem Signals
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-12-14)
 
 Phase: 01 (Baseline — Live Contracts & Repo Relocation) — EXECUTING
 Plan: 3 of 3
-Status: Ready to execute
+Status: Phase complete — ready for verification
 Last activity: 2026-12-17 — Phase 01 execution started
 
 Progress: [░░░░░░░░░░] 0%
@@ -57,6 +57,7 @@ Progress: [░░░░░░░░░░] 0%
 |------|----------|-------|-------|
 | Phase 01 P01 | 48min | 3 tasks | 3 files |
 | Phase 01 P03 | 2min | 2 tasks | 1 files |
+| Phase 01 P02 | 7min | 2 tasks | 0 files |
 
 ## Accumulated Context
 
@@ -72,6 +73,8 @@ Recent decisions affecting current work:
 - [Phase 01]: REQ-009 relocation proof is one-off verification recorded in 01-03-SUMMARY — no standing CI guard (CONTEXT discretion, ponytail default)
 - [Phase 01]: Fixture-refresh URL default stays origin-derived fork-friendly github.io form (redirects to canonical ogmo.dev) — no hardcoded owner/canonical-domain default
 - [Phase 01]: SC4 baseline frozen offline in tests/test_baseline_golden.py (publish-flag schema_version 1, go tiers, 14-key lock, httpx+pydantic deps lock on frozen fixture)
+- [Phase 01]: Plan 01-02 PRIMARY path executed: publish-pages.yml byte-untouched (V0 dispatch 50111671256 job failure + workflow success + docs-site present); Pattern 6 fallback NOT required, re-proved by dispatches A/B on scratch/01-02-smoke
+- [Phase 01]: Monitor-live live issue legs NOT-APPLICABLE off-main (ref guard refs/heads/main): dispatches A/B/C (50113098864, 50113317860, 50113617171) skipped with 0 issues; lifecycle proven offline, live proof deferred to first persistent failure on main post-merge (deferred-items.md)
 
 ### Pending Todos
 
@@ -91,6 +94,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-17T17:22:04.655Z
-Stopped at: Completed 01-03-PLAN.md
+Last session: 2026-12-17T17:28:05.888Z
+Stopped at: Completed 01-02-PLAN.md
 Resume file: None
