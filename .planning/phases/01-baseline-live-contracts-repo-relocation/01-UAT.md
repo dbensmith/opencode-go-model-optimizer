@@ -3,7 +3,7 @@ status: partial
 phase: 01-baseline-live-contracts-repo-relocation
 source: [01-01-SUMMARY.md, 01-02-SUMMARY.md, 01-03-SUMMARY.md, 01-VERIFICATION.md]
 started: 2026-12-17T17:40:00Z
-updated: 2026-12-17T21:13:59.417Z
+updated: 2026-12-17T21:18:38Z
 ---
 
 ## Current Test
@@ -16,13 +16,13 @@ updated: 2026-12-17T21:13:59.417Z
 expected: Publish Pages workflow_run run exists for the Run Optimizer run and deploys despite the red live job (D-08 publish leg)
 result: blocked
 blocked_by: prior-phase
-reason: "Standing post-merge watch on main (01-VERIFICATION.md truth #2, behavior-unverified); publish-pages.yml triggers only on main. Agent-verified 2026-12-17: phase branch docs/discuss-phase-1 not merged (29 commits branch-only, main tip eb6e8b183); latest main scheduled runs 50147235655/50080984856/50005318573 all Live Contract Tests=success with Publish Pages workflow_run legs success (green-live case); no red-live post-merge run has occurred yet."
+reason: "Standing post-merge watch on main (01-VERIFICATION.md truth #2, behavior-unverified); publish-pages.yml triggers only on main. UPDATE 2026-12-17: phase merged via PR #111 (main tip b2a67cc). Agent dispatch run 50159520078 on merged main: all jobs success; Publish Pages run 50159868419 log shows EVENT_RUN_ID=50159520078, downloaded its docs-site artifact, deploy success — trigger leg proven on merged code for the GREEN-live case. RED-live case still awaits a natural occurrence (cannot be fabricated without breaking live contracts); remains blocked until first main run with Live Contract Tests=failure still deploys."
 
 ### 2. First persistent live failure on main post-merge: confirm exactly one open live-contract-failure issue with FAILED lines + run URL; next passing run: confirm recovery comment + close
 expected: Single issue open/update/close lifecycle observed live on main (D-02)
 result: blocked
 blocked_by: prior-phase
-reason: "Standing post-merge watch on main (01-VERIFICATION.md truth #6, behavior-unverified); monitor-live requires refs/heads/main. Agent-verified 2026-12-17: gh issue list --label live-contract-failure (all states) = 0 issues; phase not yet on main so monitor-live leg has never executed live."
+reason: "Standing post-merge watch on main (01-VERIFICATION.md truth #6, behavior-unverified); monitor-live requires refs/heads/main. UPDATE 2026-12-17: phase merged via PR #111. Agent dispatch run 50159520078 on merged main: Monitor live contract failures job executed SUCCESS (first live execution, healthy no-op; Live Contract Tests green so zero issues opened — correct). Open/update/close legs still await a natural persistent live failure on main; remains blocked until observed live."
 
 ### 3. [01-01-D1] Persistent live failure renders red Live Contract Tests job, workflow stays success, docs-site uploads, live-tests-log artifact present; fail-then-pass retry absorbed with job success
 expected: Persistent live failure renders red Live Contract Tests job, workflow stays success, docs-site uploads, live-tests-log artifact present; fail-then-pass retry absorbed with job success
