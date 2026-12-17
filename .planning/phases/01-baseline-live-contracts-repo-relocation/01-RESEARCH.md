@@ -320,16 +320,21 @@ verdict = "success" if a.status == "0" else "neutral" if a.status == "4" else "f
 
 ## Open Questions
 
-1. **D-08(a) empirical result**
+> **Resolution status:** all three questions below are resolved at planning time — Q2 and Q3 by the explicit planner choices recorded in plan 01-01, and Q1 resolved-with-V0-pending by the execution-scheduled V0 smoke (plan 01-01 Task 3) with both outcome branches planned (primary design confirmed, or the Pattern 6 fallback in plan 01-02 Task 1). Only the empirical V0 observation itself remains pending execution; no question is left open for a planner decision.
+
+1. **D-08(a) empirical result** (RESOLVED)
    - What we know: (b) is docs-verified; step-level outcome/conclusion split is docs-verified; job-level red rendering is not stated in docs.
    - What's unclear: API `conclusion` + UI colour of a job-level-CoE failed job, and `needs.*.result` value.
    - Recommendation: V0 smoke task gates Patterns 5–6; record observed values in plan verification notes.
-2. **Live issue label colour/title exact strings**
+   - Resolution: (RESOLVED-WITH-V0-PENDING) the V0 smoke is scheduled as plan 01-01 Task 3, capturing the dispatched run id and recording job conclusion, workflow conclusion, publish trigger, and artifact presence; both branches are planned — primary one-line design if both legs pass, Pattern 6 fallback (plan 01-02 Task 1) if either leg fails.
+2. **Live issue label colour/title exact strings** (RESOLVED)
    - What we know: label suggested `live-contract-failure` (discretion); AA uses colour `d73a4a` (`aa_failure_issue.py:113-121` verbatim `label create ... --color d73a4a` [VERIFIED: scripts/aa_failure_issue.py:113-121]).
    - Recommendation: planner picks (suggest a distinct colour, e.g. standard `fbca04` yellow for contract drift); no research needed.
-3. **Artifact retention days for live log**
+   - Resolution: (RESOLVED) plan 01-01 Task 1 picks label `live-contract-failure`, title "Live contract tests are failing", label-create colour `fbca04`.
+3. **Artifact retention days for live log** (RESOLVED)
    - What we know: `docs-site` uses `retention-days: 1` [VERIFIED: run-optimizer.yml:378]; D-04 only requires upload.
    - Recommendation: 7 days (planner discretion, one line).
+   - Resolution: (RESOLVED) plan 01-01 Task 1 sets `retention-days: 7` on the `live-tests-log` artifact.
 
 ## Environment Availability
 
