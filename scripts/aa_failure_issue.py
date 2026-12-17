@@ -69,7 +69,9 @@ def _started_failing(body: str) -> str:
     """Keep the original failure timestamp when updating an existing issue."""
     for line in body.splitlines():
         if line.startswith(STARTED_MARKER):
-            return line[len(STARTED_MARKER) :].strip()
+            value = line[len(STARTED_MARKER) :].strip()
+            if value:
+                return value
     return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
@@ -139,7 +141,7 @@ def _main_live() -> int:
         "--description",
         "Live contract tests are failing",
     )
-    started = _started_failing(str(issue.get("body") or "")) if issue is not None else ""
+    started = _started_failing(str(issue.get("body") or "")) if issue is not None else _started_failing("")
     body = _live_issue_body(failures, run_url, started)
     if issue is not None:
         _gh("issue", "edit", str(issue["number"]), "--body-file", "-", body=body)
@@ -191,7 +193,7 @@ def main() -> int:
         "--description",
         "Artificial Analysis intelligence data is stale or unavailable",
     )
-    started = _started_failing(str(issue.get("body") or "")) if issue is not None else ""
+    started = _started_failing(str(issue.get("body") or "")) if issue is not None else _started_failing("")
     body = _issue_body(error, fetched_at, run_url, started, transient)
     if issue is not None:
         _gh("issue", "edit", str(issue["number"]), "--body-file", "-", body=body)

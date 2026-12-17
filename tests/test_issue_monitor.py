@@ -1,6 +1,7 @@
 """Tests for the generalized issue monitor (AA default and live modes)."""
 
 import json
+import re
 from pathlib import Path
 
 from tests.conftest import load_script
@@ -42,6 +43,35 @@ def test_live_failure_opens_an_issue(monkeypatch) -> None:
     assert "Live contract tests are failing" in creates[0][0]
     assert "FAILED tests/live/test_contract.py::test_x" in creates[0][1]
     assert "https://github.com/example/repo/actions/runs/123" in creates[0][1]
+
+
+def _started_from_body(body: str) -> str:
+    match = re.search(r"^\*\*Started failing\*\*: (.+)$", body or "", flags=re.MULTILINE)
+    return match.group(1).strip() if match else ""
+
+
+def test_live_failure_create_stamps_started_and_update_preserves_it(monkeypatch) -> None:
+    calls = _record(monkeypatch, [])
+    monkeypatch.setenv("MONITOR_MODE", "live")
+    monkeypatch.setenv("LIVE_STATUS", "failure")
+    monkeypatch.setenv("LIVE_FAILURES", "FAILED tests/live/test_contract.py::test_x")
+    monkeypatch.setenv("RUN_URL", "https://github.com/example/repo/actions/runs/123")
+
+    assert _MOD.main() == 0
+    creates = [c for c in calls if c[0][:2] == ("issue", "create")]
+    assert len(creates) == 1
+    created_body = creates[0][1]
+    started = _started_from_body(created_body)
+    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", started), started
+
+    calls = _record(
+        monkeypatch,
+        [{"number": 9, "body": created_body, "url": "https://github.com/example/repo/issues/9"}],
+    )
+    assert _MOD.main() == 0
+    edits = [c for c in calls if c[0][:2] == ("issue", "edit")]
+    assert len(edits) == 1
+    assert _started_from_body(edits[0][1]) == started
 
 
 def test_live_skipped_status_is_a_noop(monkeypatch) -> None:
