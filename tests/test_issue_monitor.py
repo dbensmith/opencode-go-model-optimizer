@@ -53,6 +53,84 @@ def test_live_skipped_status_is_a_noop(monkeypatch) -> None:
     assert [c for c in calls if c[0][:2] != ("issue", "list")] == []
 
 
+def test_live_failure_updates_the_single_issue(monkeypatch) -> None:
+    issue = [
+        {
+            "number": 9,
+            "body": "**Started failing**: 2026-11-28T00:00:00Z\nold body",
+            "url": "https://github.com/example/repo/issues/9",
+        }
+    ]
+    calls = _record(monkeypatch, issue)
+    monkeypatch.setenv("MONITOR_MODE", "live")
+    monkeypatch.setenv("LIVE_STATUS", "failure")
+    monkeypatch.setenv("LIVE_FAILURES", "FAILED tests/live/test_contract.py::test_y")
+    monkeypatch.setenv("RUN_URL", "https://github.com/example/repo/actions/runs/456")
+
+    assert _MOD.main() == 0
+    assert not any(c[0][:2] == ("issue", "create") for c in calls)
+    edits = [c for c in calls if c[0][:2] == ("issue", "edit")]
+    assert len(edits) == 1
+    body = edits[0][1]
+    assert "**Started failing**: 2026-11-28T00:00:00Z" in body
+    assert "FAILED tests/live/test_contract.py::test_y" in body
+    assert "https://github.com/example/repo/actions/runs/456" in body
+
+
+def test_live_recovery_comments_and_closes(monkeypatch) -> None:
+    issue = [{"number": 9, "body": "failing", "url": "https://github.com/example/repo/issues/9"}]
+    calls = _record(monkeypatch, issue)
+    monkeypatch.setenv("MONITOR_MODE", "live")
+    monkeypatch.setenv("LIVE_STATUS", "success")
+    monkeypatch.setenv("RUN_URL", "https://github.com/example/repo/actions/runs/789")
+
+    assert _MOD.main() == 0
+    kinds = [c[0][:2] for c in calls]
+    assert ("issue", "comment") in kinds
+    assert ("issue", "close") in kinds
+    assert kinds.index(("issue", "comment")) < kinds.index(("issue", "close"))
+    assert not any(c[0][:2] == ("label", "create") for c in calls)
+    assert not any(c[0][:2] == ("issue", "edit") for c in calls)
+    comment = next(c for c in calls if c[0][:2] == ("issue", "comment"))
+    assert "https://github.com/example/repo/actions/runs/789" in comment[0][-1]
+
+
+def test_live_healthy_without_an_issue_is_a_noop(monkeypatch) -> None:
+    calls = _record(monkeypatch, [])
+    monkeypatch.setenv("MONITOR_MODE", "live")
+    monkeypatch.setenv("LIVE_STATUS", "success")
+
+    assert _MOD.main() == 0
+    assert [c for c in calls if c[0][:2] != ("issue", "list")] == []
+
+
+def test_live_single_failure_lists_exactly_that_line(monkeypatch) -> None:
+    calls = _record(monkeypatch, [])
+    monkeypatch.setenv("MONITOR_MODE", "live")
+    monkeypatch.setenv("LIVE_STATUS", "failure")
+    monkeypatch.setenv("LIVE_FAILURES", "FAILED tests/live/test_contract.py::test_only")
+    monkeypatch.setenv("RUN_URL", "https://github.com/example/repo/actions/runs/111")
+
+    assert _MOD.main() == 0
+    creates = [c for c in calls if c[0][:2] == ("issue", "create")]
+    assert len(creates) == 1
+    assert creates[0][1].count("FAILED tests/live/test_contract.py::test_only") == 1
+
+
+def test_live_failure_with_empty_failures_still_opens(monkeypatch) -> None:
+    calls = _record(monkeypatch, [])
+    monkeypatch.setenv("MONITOR_MODE", "live")
+    monkeypatch.setenv("LIVE_STATUS", "failure")
+    monkeypatch.setenv("LIVE_FAILURES", "")
+    monkeypatch.setenv("RUN_URL", "https://github.com/example/repo/actions/runs/222")
+
+    assert _MOD.main() == 0
+    creates = [c for c in calls if c[0][:2] == ("issue", "create")]
+    assert len(creates) == 1
+    assert "**Started failing**:" in creates[0][1]
+    assert "https://github.com/example/repo/actions/runs/222" in creates[0][1]
+
+
 def test_aa_default_mode_is_unchanged(monkeypatch) -> None:
     calls = _record(monkeypatch, [])
     monkeypatch.delenv("MONITOR_MODE", raising=False)
