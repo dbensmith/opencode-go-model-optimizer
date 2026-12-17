@@ -4,16 +4,16 @@ milestone: v0.2
 current_phase: 01
 current_phase_name: Baseline — Live Contracts & Repo Relocation
 status: executing
-stopped_at: Completed 01-01-PLAN.md
-last_updated: "2026-12-17T17:20:23.915Z"
+stopped_at: Completed 01-03-PLAN.md
+last_updated: "2026-12-17T17:22:04.679Z"
 last_activity: 2026-12-17
 last_activity_desc: Phase 01 execution started
-state_head: 8620f0d24fc583830ffbf3e636e76d8c1df8c5e3
+state_head: c0aa5db66946e4c6dd013934cddbf338a8ee7a08
 progress:
   total_phases: 6
   completed_phases: 0
   total_plans: 3
-  completed_plans: 1
+  completed_plans: 2
 milestone_name: Control Plane & Ecosystem Signals
 ---
 
@@ -27,7 +27,7 @@ See: .planning/PROJECT.md (updated 2026-12-14)
 ## Current Position
 
 Phase: 01 (Baseline — Live Contracts & Repo Relocation) — EXECUTING
-Plan: 2 of 3
+Plan: 3 of 3
 Status: Ready to execute
 Last activity: 2026-12-17 — Phase 01 execution started
 
@@ -56,6 +56,7 @@ Progress: [░░░░░░░░░░] 0%
 | Plan | Duration | Tasks | Files |
 |------|----------|-------|-------|
 | Phase 01 P01 | 48min | 3 tasks | 3 files |
+| Phase 01 P03 | 2min | 2 tasks | 1 files |
 
 ## Accumulated Context
 
@@ -68,6 +69,9 @@ Recent decisions affecting current work:
 - [Research]: Canonical status URL is `https://status.opencode.ai/api/status`; capability gates fail closed, health filters fail open-but-labelled; Pareto-only ranking and additive `schema_version: 1` are binding.
 - [Phase 01]: D-08 V0 smoke proved job-level continue-on-error: Live Contract Tests job conclusion failure (red) with workflow conclusion success and docs-site uploaded (dispatch 50111671256) — primary path confirmed, Pattern 6 publish-pages fallback NOT required in plan 01-02
 - [Phase 01]: V0 publish-trigger leg NOT-APPLICABLE from feature branch (publish-pages workflow_run branches:[main]) per human decision 2026-12-17 — recorded N/A not failed; monitor-live issue leg likewise main-only by ref guard, proofs deferred to first scheduled main runs post-merge (.planning deferred-items.md)
+- [Phase 01]: REQ-009 relocation proof is one-off verification recorded in 01-03-SUMMARY — no standing CI guard (CONTEXT discretion, ponytail default)
+- [Phase 01]: Fixture-refresh URL default stays origin-derived fork-friendly github.io form (redirects to canonical ogmo.dev) — no hardcoded owner/canonical-domain default
+- [Phase 01]: SC4 baseline frozen offline in tests/test_baseline_golden.py (publish-flag schema_version 1, go tiers, 14-key lock, httpx+pydantic deps lock on frozen fixture)
 
 ### Pending Todos
 
@@ -87,6 +91,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-17T17:20:23.890Z
-Stopped at: Completed 01-01-PLAN.md
+Last session: 2026-12-17T17:22:04.655Z
+Stopped at: Completed 01-03-PLAN.md
 Resume file: None

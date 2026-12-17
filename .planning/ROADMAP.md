@@ -38,12 +38,12 @@ Decimal phases appear between their surrounding integers in numeric order.
   2. A transient AA outage still exits `4` and is handled neutrally (dedicated neutral PR check, not a real failure), while a real failure exits `1`; in both cases the previously published `select.json` remains the served/deployable artifact — no failed run replaces the last-good deploy.
   3. Relocation verified-and-closed (bulk landed on main via PR #109, `826ba81`): canonical published URLs in `README.md` and `docs/` consumer examples are `https://ogmo.dev/ogmo/…` (the `<owner>.github.io/<repo>` form appears only as a fork/dynamic template), a grep for `dbensmith` over tracked `README.md`/`docs/`/`scripts/` surfaces returns zero hits, and Pages deploy plus origin-derived fixture refresh (`scripts/refresh_test_fixtures.py`, no hardcoded `SNAPSHOT_URL`) succeed from the new origin. The Python package, CLI name, and `opencode_go_model_optimizer` module path are unchanged.
   4. Baseline JSON invariants hold before any later phase adds fields: `select.json` still carries `schema_version: 1`, paid-tier picks on the fixture snapshot are unchanged from the pre-v0.2 baseline (Pareto-only ranking), and no new runtime dependency appears in `pyproject.toml`.
-**Plans**: 1/3 plans executed
+**Plans**: 2/3 plans executed
 
 Plans:
 **Wave 1**
 - [x] 01-01-PLAN.md — Tracer: hardened live-tests job (job-level continue-on-error, one retry, trimmed -rf summary, artifact, outputs) wired to the generalized monitor + monitor-live job; V0 D-08 smoke gates the Pattern 6 fallback (REQ-001)
-- [ ] 01-03-PLAN.md — Baseline golden test (SC4 lock) + recorded REQ-009 relocation verification (REQ-001, REQ-009)
+- [x] 01-03-PLAN.md — Baseline golden test (SC4 lock) + recorded REQ-009 relocation verification (REQ-001, REQ-009)
 
 **Wave 2** *(blocked on Wave 1 completion)*
 - [ ] 01-02-PLAN.md — Conditional Pattern 6 publish decoupling (only if V0 fails) + two-dispatch single-issue/recovery/push-no-op smoke (REQ-001)
@@ -113,7 +113,7 @@ One sanctioned overlap: Phase 3 may run in parallel with Phase 2 after the Phase
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Baseline — Live Contracts & Repo Relocation | 1/3 | In Progress | - |
+| 1. Baseline — Live Contracts & Repo Relocation | 2/3 | In Progress | - |
 | 2. Capabilities End-to-End | 0/TBD | Not started | - |
 | 3. Status / Health End-to-End | 0/TBD | Not started | - |
 | 4. Token Profiles & requests_per_week | 0/TBD | Not started | - |

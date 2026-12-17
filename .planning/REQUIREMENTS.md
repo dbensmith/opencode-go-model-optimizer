@@ -12,7 +12,7 @@ Research basis: `.planning/research/SUMMARY.md` (STACK/FEATURES/ARCHITECTURE/PIT
 ### CI & Live Contracts
 
 - [x] **REQ-001**: Scheduled `run-optimizer.yml` executes `OCGO_LIVE=1 uv run pytest tests/live -m live` (the `live-tests` job exists — verify/harden it): failures surface in the job summary, transient AA exit `4` is handled neutrally, and a failed run never replaces the last-good Pages deploy. `uv run ruff check` and `uv run pytest` pass with zero regressions.
-- [ ] **REQ-009**: Verify-and-close the `ogmodev/ogmo` relocation (bulk completed on main by PR #109, `826ba81`): canonical published URLs are `https://ogmo.dev/ogmo/…` (`<owner>.github.io/<repo>` remains only as a fork/dynamic template); confirm zero `dbensmith` refs in tracked `README.md`/`docs/`/`scripts/` surfaces, Pages deploy succeeds from the new origin, and fixture refresh works via the origin-derived URL (`scripts/refresh_test_fixtures.py`, no hardcoded `SNAPSHOT_URL`). Python package/CLI/module names remain unchanged.
+- [x] **REQ-009**: Verify-and-close the `ogmodev/ogmo` relocation (bulk completed on main by PR #109, `826ba81`): canonical published URLs are `https://ogmo.dev/ogmo/…` (`<owner>.github.io/<repo>` remains only as a fork/dynamic template); confirm zero `dbensmith` refs in tracked `README.md`/`docs/`/`scripts/` surfaces, Pages deploy succeeds from the new origin, and fixture refresh works via the origin-derived URL (`scripts/refresh_test_fixtures.py`, no hardcoded `SNAPSHOT_URL`). Python package/CLI/module names remain unchanged.
 
 ### Capabilities
 
@@ -61,7 +61,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | Requirement | Phase | Status |
 |-------------|-------|--------|
 | REQ-001 | Phase 1 | Complete |
-| REQ-009 | Phase 1 | Pending |
+| REQ-009 | Phase 1 | Complete |
 | REQ-002 | Phase 2 | Pending |
 | REQ-003 | Phase 2 | Pending |
 | REQ-004 | Phase 3 | Pending |
