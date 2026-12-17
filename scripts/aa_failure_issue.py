@@ -110,7 +110,7 @@ def _live_issue_body(failures: str, run_url: str, started: str) -> str:
 
 
 def _main_live() -> int:
-    live_status = os.environ.get("LIVE_STATUS") or ""
+    live_status = (os.environ.get("LIVE_STATUS") or "").strip().lower()
     failures = os.environ.get("LIVE_FAILURES") or ""
     if not live_status and (os.environ.get("LIVE_JOB_RESULT") or "").strip().lower() in {
         "failure",
@@ -167,8 +167,12 @@ def _main_live() -> int:
 
 
 def main() -> int:
-    if (os.environ.get("MONITOR_MODE") or "aa").lower() == "live":
+    mode = (os.environ.get("MONITOR_MODE") or "aa").strip().lower()
+    if mode == "live":
         return _main_live()
+    if mode != "aa":
+        print(f"aa_failure_issue: unknown MONITOR_MODE {mode!r}; no-op", file=sys.stderr)
+        return 0
     source = os.environ.get("BENCHMARK_SOURCE") or "none"
     error = os.environ.get("BENCHMARK_ERROR") or ""
     fetched_at = os.environ.get("INTELLIGENCE_FETCHED_AT") or ""

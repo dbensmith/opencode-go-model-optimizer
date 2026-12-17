@@ -184,6 +184,40 @@ def test_live_failure_with_empty_failures_still_opens(monkeypatch) -> None:
     assert "https://github.com/example/repo/actions/runs/222" in creates[0][1]
 
 
+def test_unknown_monitor_mode_is_a_visible_noop(monkeypatch, capsys) -> None:
+    calls = _record(monkeypatch, [])
+    monkeypatch.setenv("MONITOR_MODE", "liv")
+    monkeypatch.setenv("BENCHMARK_SOURCE", "none")
+
+    assert _MOD.main() == 0
+    assert calls == []
+    assert "unknown MONITOR_MODE" in capsys.readouterr().err
+
+
+def test_live_mode_normalizes_case_and_whitespace(monkeypatch) -> None:
+    for mode in ("LIVE", " live "):
+        calls = _record(monkeypatch, [])
+        monkeypatch.setenv("MONITOR_MODE", mode)
+        monkeypatch.setenv("LIVE_STATUS", "Failure")
+        monkeypatch.setenv("LIVE_FAILURES", "FAILED tests/live/test_contract.py::test_x")
+        monkeypatch.setenv("RUN_URL", "https://github.com/example/repo/actions/runs/123")
+
+        assert _MOD.main() == 0
+        assert len([c for c in calls if c[0][:2] == ("issue", "create")]) == 1
+
+
+def test_explicit_aa_mode_is_unchanged(monkeypatch) -> None:
+    calls = _record(monkeypatch, [])
+    monkeypatch.setenv("MONITOR_MODE", "aa")
+    monkeypatch.setenv("BENCHMARK_SOURCE", "none")
+    monkeypatch.setenv("BENCHMARK_ERROR", "no Artificial Analysis benchmarks returned")
+
+    assert _MOD.main() == 0
+    creates = [c for c in calls if c[0][:2] == ("issue", "create")]
+    assert len(creates) == 1
+    assert _MOD.LABEL in creates[0][0]
+
+
 def test_aa_default_mode_is_unchanged(monkeypatch) -> None:
     calls = _record(monkeypatch, [])
     monkeypatch.delenv("MONITOR_MODE", raising=False)
