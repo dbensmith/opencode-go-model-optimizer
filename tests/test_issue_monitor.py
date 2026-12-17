@@ -17,21 +17,40 @@ class _Result:
         self.stderr = stderr
 
 
-def _record(monkeypatch, issue: list[dict] | None, *, list_result: _Result | None = None) -> list[tuple]:
+def _record(
+    monkeypatch,
+    issue: list[dict] | None,
+    *,
+    label: str | None = None,
+    list_result: _Result | None = None,
+) -> list[tuple]:
     calls: list[tuple] = []
 
     def fake_gh(*args, body=None):
         calls.append((args, body))
         if args[:2] == ("issue", "list"):
-            return list_result if list_result is not None else _Result(json.dumps(issue or []))
+            if list_result is not None:
+                return list_result
+            queried = args[args.index("--label") + 1] if "--label" in args else None
+            if label is not None and queried != label:
+                return _Result("[]")
+            return _Result(json.dumps(issue or []))
         return _Result()
 
     monkeypatch.setattr(_MOD, "_gh", fake_gh)
     return calls
 
 
+def _list_labels(calls: list[tuple]) -> list[str]:
+    labels: list[str] = []
+    for args, _body in calls:
+        if args[:2] == ("issue", "list") and "--label" in args:
+            labels.append(args[args.index("--label") + 1])
+    return labels
+
+
 def test_live_failure_opens_an_issue(monkeypatch) -> None:
-    calls = _record(monkeypatch, [])
+    calls = _record(monkeypatch, [], label=_MOD.LIVE_LABEL)
     monkeypatch.setenv("MONITOR_MODE", "live")
     monkeypatch.setenv("LIVE_STATUS", "failure")
     monkeypatch.setenv("LIVE_FAILURES", "FAILED tests/live/test_contract.py::test_x")
@@ -44,6 +63,7 @@ def test_live_failure_opens_an_issue(monkeypatch) -> None:
     assert "Live contract tests are failing" in creates[0][0]
     assert "FAILED tests/live/test_contract.py::test_x" in creates[0][1]
     assert "https://github.com/example/repo/actions/runs/123" in creates[0][1]
+    assert _list_labels(calls) == [_MOD.LIVE_LABEL]
 
 
 def _started_from_body(body: str) -> str:
@@ -52,7 +72,7 @@ def _started_from_body(body: str) -> str:
 
 
 def test_live_failure_create_stamps_started_and_update_preserves_it(monkeypatch) -> None:
-    calls = _record(monkeypatch, [])
+    calls = _record(monkeypatch, [], label=_MOD.LIVE_LABEL)
     monkeypatch.setenv("MONITOR_MODE", "live")
     monkeypatch.setenv("LIVE_STATUS", "failure")
     monkeypatch.setenv("LIVE_FAILURES", "FAILED tests/live/test_contract.py::test_x")
@@ -68,6 +88,7 @@ def test_live_failure_create_stamps_started_and_update_preserves_it(monkeypatch)
     calls = _record(
         monkeypatch,
         [{"number": 9, "body": created_body, "url": "https://github.com/example/repo/issues/9"}],
+        label=_MOD.LIVE_LABEL,
     )
     assert _MOD.main() == 0
     edits = [c for c in calls if c[0][:2] == ("issue", "edit")]
@@ -76,7 +97,7 @@ def test_live_failure_create_stamps_started_and_update_preserves_it(monkeypatch)
 
 
 def test_live_skipped_status_is_a_noop(monkeypatch) -> None:
-    calls = _record(monkeypatch, [])
+    calls = _record(monkeypatch, [], label=_MOD.LIVE_LABEL)
     monkeypatch.setenv("MONITOR_MODE", "live")
     monkeypatch.setenv("LIVE_STATUS", "skipped")
 
@@ -85,7 +106,7 @@ def test_live_skipped_status_is_a_noop(monkeypatch) -> None:
 
 
 def test_live_empty_status_with_failed_job_opens_issue(monkeypatch) -> None:
-    calls = _record(monkeypatch, [])
+    calls = _record(monkeypatch, [], label=_MOD.LIVE_LABEL)
     monkeypatch.setenv("MONITOR_MODE", "live")
     monkeypatch.setenv("LIVE_STATUS", "")
     monkeypatch.setenv("LIVE_JOB_RESULT", "failure")
@@ -98,7 +119,7 @@ def test_live_empty_status_with_failed_job_opens_issue(monkeypatch) -> None:
 
 
 def test_live_empty_status_with_skipped_job_is_a_noop(monkeypatch) -> None:
-    calls = _record(monkeypatch, [])
+    calls = _record(monkeypatch, [], label=_MOD.LIVE_LABEL)
     monkeypatch.setenv("MONITOR_MODE", "live")
     monkeypatch.setenv("LIVE_STATUS", "")
     monkeypatch.setenv("LIVE_JOB_RESULT", "skipped")
@@ -115,7 +136,7 @@ def test_live_failure_updates_the_single_issue(monkeypatch) -> None:
             "url": "https://github.com/example/repo/issues/9",
         }
     ]
-    calls = _record(monkeypatch, issue)
+    calls = _record(monkeypatch, issue, label=_MOD.LIVE_LABEL)
     monkeypatch.setenv("MONITOR_MODE", "live")
     monkeypatch.setenv("LIVE_STATUS", "failure")
     monkeypatch.setenv("LIVE_FAILURES", "FAILED tests/live/test_contract.py::test_y")
@@ -129,11 +150,12 @@ def test_live_failure_updates_the_single_issue(monkeypatch) -> None:
     assert "**Started failing**: 2026-11-28T00:00:00Z" in body
     assert "FAILED tests/live/test_contract.py::test_y" in body
     assert "https://github.com/example/repo/actions/runs/456" in body
+    assert _list_labels(calls) == [_MOD.LIVE_LABEL]
 
 
 def test_live_recovery_comments_and_closes(monkeypatch) -> None:
     issue = [{"number": 9, "body": "failing", "url": "https://github.com/example/repo/issues/9"}]
-    calls = _record(monkeypatch, issue)
+    calls = _record(monkeypatch, issue, label=_MOD.LIVE_LABEL)
     monkeypatch.setenv("MONITOR_MODE", "live")
     monkeypatch.setenv("LIVE_STATUS", "success")
     monkeypatch.setenv("RUN_URL", "https://github.com/example/repo/actions/runs/789")
@@ -147,10 +169,11 @@ def test_live_recovery_comments_and_closes(monkeypatch) -> None:
     assert not any(c[0][:2] == ("issue", "edit") for c in calls)
     comment = next(c for c in calls if c[0][:2] == ("issue", "comment"))
     assert "https://github.com/example/repo/actions/runs/789" in comment[0][-1]
+    assert _list_labels(calls) == [_MOD.LIVE_LABEL]
 
 
 def test_live_healthy_without_an_issue_is_a_noop(monkeypatch) -> None:
-    calls = _record(monkeypatch, [])
+    calls = _record(monkeypatch, [], label=_MOD.LIVE_LABEL)
     monkeypatch.setenv("MONITOR_MODE", "live")
     monkeypatch.setenv("LIVE_STATUS", "success")
 
@@ -159,7 +182,7 @@ def test_live_healthy_without_an_issue_is_a_noop(monkeypatch) -> None:
 
 
 def test_live_single_failure_lists_exactly_that_line(monkeypatch) -> None:
-    calls = _record(monkeypatch, [])
+    calls = _record(monkeypatch, [], label=_MOD.LIVE_LABEL)
     monkeypatch.setenv("MONITOR_MODE", "live")
     monkeypatch.setenv("LIVE_STATUS", "failure")
     monkeypatch.setenv("LIVE_FAILURES", "FAILED tests/live/test_contract.py::test_only")
@@ -172,7 +195,7 @@ def test_live_single_failure_lists_exactly_that_line(monkeypatch) -> None:
 
 
 def test_live_failure_with_empty_failures_still_opens(monkeypatch) -> None:
-    calls = _record(monkeypatch, [])
+    calls = _record(monkeypatch, [], label=_MOD.LIVE_LABEL)
     monkeypatch.setenv("MONITOR_MODE", "live")
     monkeypatch.setenv("LIVE_STATUS", "failure")
     monkeypatch.setenv("LIVE_FAILURES", "")
@@ -197,7 +220,7 @@ def test_unknown_monitor_mode_is_a_visible_noop(monkeypatch, capsys) -> None:
 
 def test_live_mode_normalizes_case_and_whitespace(monkeypatch) -> None:
     for mode in ("LIVE", " live "):
-        calls = _record(monkeypatch, [])
+        calls = _record(monkeypatch, [], label=_MOD.LIVE_LABEL)
         monkeypatch.setenv("MONITOR_MODE", mode)
         monkeypatch.setenv("LIVE_STATUS", "Failure")
         monkeypatch.setenv("LIVE_FAILURES", "FAILED tests/live/test_contract.py::test_x")
@@ -208,7 +231,7 @@ def test_live_mode_normalizes_case_and_whitespace(monkeypatch) -> None:
 
 
 def test_explicit_aa_mode_is_unchanged(monkeypatch) -> None:
-    calls = _record(monkeypatch, [])
+    calls = _record(monkeypatch, [], label=_MOD.LABEL)
     monkeypatch.setenv("MONITOR_MODE", "aa")
     monkeypatch.setenv("BENCHMARK_SOURCE", "none")
     monkeypatch.setenv("BENCHMARK_ERROR", "no Artificial Analysis benchmarks returned")
@@ -217,11 +240,12 @@ def test_explicit_aa_mode_is_unchanged(monkeypatch) -> None:
     creates = [c for c in calls if c[0][:2] == ("issue", "create")]
     assert len(creates) == 1
     assert _MOD.LABEL in creates[0][0]
+    assert _list_labels(calls) == [_MOD.LABEL]
 
 
 def test_live_list_failure_aborts_without_creating(monkeypatch, capsys) -> None:
     for list_result in (_Result("", returncode=1, stderr="boom"), _Result("{not json")):
-        calls = _record(monkeypatch, [], list_result=list_result)
+        calls = _record(monkeypatch, [], label=_MOD.LIVE_LABEL, list_result=list_result)
         monkeypatch.setenv("MONITOR_MODE", "live")
         monkeypatch.setenv("LIVE_STATUS", "failure")
         monkeypatch.setenv("LIVE_FAILURES", "FAILED tests/live/test_contract.py::test_x")
@@ -232,7 +256,7 @@ def test_live_list_failure_aborts_without_creating(monkeypatch, capsys) -> None:
 
 
 def test_aa_default_mode_is_unchanged(monkeypatch) -> None:
-    calls = _record(monkeypatch, [])
+    calls = _record(monkeypatch, [], label=_MOD.LABEL)
     monkeypatch.delenv("MONITOR_MODE", raising=False)
     monkeypatch.setenv("BENCHMARK_SOURCE", "none")
     monkeypatch.setenv("BENCHMARK_ERROR", "no Artificial Analysis benchmarks returned")
@@ -242,3 +266,19 @@ def test_aa_default_mode_is_unchanged(monkeypatch) -> None:
     assert len(creates) == 1
     assert _MOD.TITLE in creates[0][0]
     assert _MOD.LABEL in creates[0][0]
+    assert _list_labels(calls) == [_MOD.LABEL]
+
+
+def test_live_list_ignores_issue_under_other_label(monkeypatch) -> None:
+    # The canned issue sits under the AA label; a live-mode list query must
+    # not see it, so the live run creates instead of editing the AA issue.
+    issue = [{"number": 9, "body": "failing", "url": "https://github.com/example/repo/issues/9"}]
+    calls = _record(monkeypatch, issue, label=_MOD.LABEL)
+    monkeypatch.setenv("MONITOR_MODE", "live")
+    monkeypatch.setenv("LIVE_STATUS", "failure")
+    monkeypatch.setenv("LIVE_FAILURES", "FAILED tests/live/test_contract.py::test_x")
+
+    assert _MOD.main() == 0
+    assert _list_labels(calls) == [_MOD.LIVE_LABEL]
+    assert len([c for c in calls if c[0][:2] == ("issue", "create")]) == 1
+    assert not any(c[0][:2] == ("issue", "edit") for c in calls)
